@@ -52,6 +52,9 @@ class AttendanceController extends ApiController
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'accuracy' => ['nullable', 'numeric', 'min:0'],
+            // A punch the phone saved offline: how long ago it was pressed (phone clock), and its outbox id.
+            'age_seconds' => ['nullable', 'integer', 'min:0'],
+            'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
 
         $workspace = $this->workspace($request);
@@ -65,9 +68,13 @@ class AttendanceController extends ApiController
                 'accuracy' => $data['accuracy'] ?? null,
             ],
             $request->ip(),
+            isset($data['age_seconds']) ? (int) $data['age_seconds'] : null,
+            $data['client_id'] ?? null,
         );
         $day = $attendance->presentDay($result['day']);
-        $ably->publishShift($workspace->id, $request->user()->id, $day);
+        if (! ($result['replayed'] ?? false)) {
+            $ably->publishShift($workspace->id, $request->user()->id, $day);
+        }
 
         return response()->json([
             'day' => $day,

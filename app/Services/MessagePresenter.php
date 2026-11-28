@@ -31,6 +31,8 @@ class MessagePresenter
         return [
             'id' => $message->id,
             'ref' => OpaqueId::encode($message->id),
+            // The sender's own outbox id (random, never text), so the phone can match its pending copy.
+            'client_id' => $message->client_id,
             'channel_id' => $message->channel_id,
             'parent_id' => $message->parent_id,
             'parent_ref' => $message->parent_id ? OpaqueId::encode($message->parent_id) : null,

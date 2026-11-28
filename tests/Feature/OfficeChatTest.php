@@ -1571,6 +1571,201 @@ class OfficeChatTest extends TestCase
         ])->assertStatus(409);
     }
 
+    public function test_a_message_sent_again_with_the_same_client_id_is_saved_once(): void
+    {
+        $owner = $this->openOffice();
+        $other = User::factory()->create();
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $other, 'member');
+
+        $bag = new \stdClass;
+        $bag->events = [];
+        $this->app->instance(AblyPublisher::class, new class($bag) extends AblyPublisher
+        {
+            public function __construct(private object $bag) {}
+
+            public function publish(int $workspaceId, int $channelId, array $payload): void
+            {
+                $this->bag->events[] = $payload;
+            }
+        });
+
+        $first = $this->party($owner)->send($this, $workspace->slug, 'general', 'Queued on the train.', [
+            'client_id' => 'outbox-0001-abcd',
+        ])->assertCreated();
+        $this->assertSame('outbox-0001-abcd', $first->json('message.client_id'));
+        $this->assertNull($first->json('replayed'));
+
+        // The reply was lost; the outbox seals again and resends under the same id.
+        $again = $this->party($owner)->send($this, $workspace->slug, 'general', 'Queued on the train.', [
+            'client_id' => 'outbox-0001-abcd',
+        ])->assertOk();
+        $this->assertSame($first->json('message.id'), $again->json('message.id'));
+        $this->assertTrue($again->json('replayed'));
+        $this->assertStringNotContainsString('Queued on the train.', $again->getContent());
+
+        $this->assertSame(1, Message::query()->where('client_id', 'outbox-0001-abcd')->count());
+        $this->assertCount(1, array_filter($bag->events, fn ($event) => $event['event'] === 'message.created'));
+        $this->assertStringNotContainsString('Queued on the train.', Message::query()->findOrFail($first->json('message.id'))->ciphertext);
+
+        // The id belongs to its sender: someone else may use the same string.
+        $this->party($other);
+        $this->party($owner)->shareMissing($this, $workspace->slug, 'general');
+        $this->party($other)->send($this, $workspace->slug, 'general', 'Mine too.', [
+            'client_id' => 'outbox-0001-abcd',
+        ])->assertCreated();
+
+        // A thread reply resent keeps the parent's count right.
+        $parentId = $first->json('message.id');
+        $this->party($owner)->send($this, $workspace->slug, 'general', 'Reply from the tunnel.', [
+            'parent_id' => $parentId,
+            'client_id' => 'outbox-0002-abcd',
+        ])->assertCreated();
+        $this->party($owner)->send($this, $workspace->slug, 'general', 'Reply from the tunnel.', [
+            'parent_id' => $parentId,
+            'client_id' => 'outbox-0002-abcd',
+        ])->assertOk()->assertJsonPath('parent.reply_count', 1);
+        $this->assertSame(1, Message::query()->findOrFail($parentId)->reply_count);
+
+        // The same id cannot stand for a message in another conversation.
+        $dm = $this->actingAs($owner, 'sanctum')->postJson("/api/workspaces/{$workspace->slug}/dms", [
+            'user_id' => $other->id,
+        ])->assertOk()->json('slug');
+        $this->party($owner)->send($this, $workspace->slug, $dm, 'Wrong room.', [
+            'client_id' => 'outbox-0001-abcd',
+        ])->assertStatus(409);
+
+        $this->party($owner)->send($this, $workspace->slug, 'general', 'Bad id.', [
+            'client_id' => 'has spaces',
+        ])->assertStatus(422)->assertJsonValidationErrors(['client_id']);
+    }
+
+    public function test_a_reaction_sent_with_on_can_be_sent_twice_without_flipping(): void
+    {
+        $owner = $this->openOffice();
+        $workspace = $owner->currentWorkspace;
+        $message = $this->party($owner)->send($this, $workspace->slug, 'general', 'React twice.')
+            ->assertCreated()
+            ->json('message');
+        $url = "/api/workspaces/{$workspace->slug}/messages/{$message['id']}/reactions";
+
+        foreach ([1, 2] as $attempt) {
+            $this->actingAs($owner, 'sanctum')->postJson($url, ['emoji' => '🎉', 'on' => true])
+                ->assertOk()
+                ->assertJsonPath('message.reactions.0.count', 1)
+                ->assertJsonPath('message.reactions.0.mine', true);
+        }
+
+        foreach ([1, 2] as $attempt) {
+            $this->actingAs($owner, 'sanctum')->postJson($url, ['emoji' => '🎉', 'on' => false])
+                ->assertOk()
+                ->assertJsonCount(0, 'message.reactions');
+        }
+
+        // Without `on` it still toggles, as the web app expects.
+        $this->actingAs($owner, 'sanctum')->postJson($url, ['emoji' => '🎉'])
+            ->assertOk()->assertJsonPath('message.reactions.0.count', 1);
+        $this->actingAs($owner, 'sanctum')->postJson($url, ['emoji' => '🎉'])
+            ->assertOk()->assertJsonCount(0, 'message.reactions');
+    }
+
+    public function test_a_punch_made_offline_keeps_its_time_and_is_saved_once(): void
+    {
+        $owner = $this->openOffice();
+        $worker = User::factory()->create();
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $worker, 'member');
+        $url = "/api/workspaces/{$workspace->slug}/attendance/punch";
+
+        // The phone was offline all day and syncs at 17:30. It sends how long ago each punch was pressed.
+        Carbon::setTestNow(Carbon::parse('2026-11-04 17:30:00', 'UTC'));
+        $sync = Carbon::parse('2026-11-04 17:30:00', 'UTC');
+        $punch = fn (string $action, string $at, string $id) => $this->actingAs($worker, 'sanctum')->postJson($url, [
+            'action' => $action,
+            'age_seconds' => (int) Carbon::parse("2026-11-04 {$at}", 'UTC')->diffInSeconds($sync, true),
+            'client_id' => $id,
+        ]);
+
+        $punch('check_in', '09:00:00', 'punch-in-0001')->assertOk()->assertJsonPath('day.status', 'open');
+        // Sent again after a lost reply: the day is unchanged.
+        $punch('check_in', '09:00:00', 'punch-in-0001')->assertOk()->assertJsonPath('day.status', 'open');
+        $punch('break_in', '12:00:00', 'punch-br-0001')->assertOk()->assertJsonPath('day.status', 'on_break');
+        $punch('break_out', '12:30:00', 'punch-bo-0001')->assertOk()->assertJsonPath('day.status', 'open');
+        $punch('check_out', '17:00:00', 'punch-out-0001')->assertOk()->assertJsonPath('day.status', 'completed');
+        $done = $punch('check_out', '17:00:00', 'punch-out-0001')->assertOk()->assertJsonPath('day.status', 'completed');
+
+        $day = AttendanceDay::query()->where('user_id', $worker->id)->firstOrFail();
+        $this->assertSame('2026-11-04 09:00:00', $day->check_in_at->utc()->toDateTimeString());
+        $this->assertSame('2026-11-04 17:00:00', $day->check_out_at->utc()->toDateTimeString());
+        $this->assertSame(450, (int) $day->work_minutes);
+        $this->assertSame(30, (int) $day->break_minutes);
+        $this->assertSame(['check_in', 'break_in', 'break_out', 'check_out'], $day->events()->orderBy('happened_at')->pluck('type')->all());
+        $this->assertCount(4, $done->json('day.events'));
+
+        // A resend that comes much later (the phone stayed offline) still finds the saved punch.
+        Carbon::setTestNow(Carbon::parse('2026-11-05 08:00:00', 'UTC'));
+        $this->actingAs($worker, 'sanctum')->postJson($url, [
+            'action' => 'check_in',
+            'age_seconds' => 23 * 3600,
+            'client_id' => 'punch-in-0001',
+        ])->assertOk()->assertJsonPath('day.id', $day->id);
+        $this->assertSame(4, $day->events()->count());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_a_punch_made_offline_must_be_recent_in_order_and_not_at_a_checked_office(): void
+    {
+        $owner = $this->openOffice();
+        $worker = User::factory()->create();
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $worker, 'member');
+        $url = "/api/workspaces/{$workspace->slug}/attendance/punch";
+        Carbon::setTestNow(Carbon::parse('2026-11-04 18:00:00', 'UTC'));
+        $punch = fn (array $body) => $this->actingAs($worker, 'sanctum')->postJson($url, $body);
+
+        $punch(['action' => 'check_in', 'age_seconds' => -600])
+            ->assertStatus(422)->assertJsonValidationErrors(['age_seconds']);
+        // 12 hours and a minute.
+        $punch(['action' => 'check_in', 'age_seconds' => 12 * 3600 + 60])
+            ->assertStatus(422)->assertJsonValidationErrors(['age_seconds']);
+
+        // Pressed at 10:00.
+        $punch(['action' => 'check_in', 'age_seconds' => 8 * 3600])->assertOk();
+        $this->assertSame('2026-11-04 10:00:00', AttendanceDay::query()->where('user_id', $worker->id)->firstOrFail()->check_in_at->utc()->toDateTimeString());
+        // Pressed at 09:30: older than the check-in it would follow.
+        $punch(['action' => 'break_in', 'age_seconds' => 8 * 3600 + 1800])
+            ->assertStatus(422)->assertJsonValidationErrors(['age_seconds']);
+
+        // A minute old is a live punch, stamped with server time.
+        $punch(['action' => 'break_in', 'age_seconds' => 60])->assertOk();
+        $this->assertSame('2026-11-04 18:00:00', AttendanceDay::query()->where('user_id', $worker->id)->firstOrFail()->events()->where('type', 'break_in')->first()->happened_at->utc()->toDateTimeString());
+
+        // An office that checks presence takes check-in and checkout only live.
+        $workspace->forceFill([
+            'location_restricted' => true,
+            'location_latitude' => 25.2048,
+            'location_longitude' => 55.2708,
+            'location_radius_m' => 200,
+            'location_allowed_ips' => ['203.0.113.10'],
+        ])->save();
+        // Breaks are allowed late, but not before the last punch (18:00).
+        $punch(['action' => 'break_out', 'age_seconds' => 600])
+            ->assertStatus(422)->assertJsonValidationErrors(['age_seconds']);
+        $punch(['action' => 'break_out', 'age_seconds' => 0])->assertOk();
+        $this->actingAs($worker, 'sanctum')
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+            ->postJson($url, [
+                'action' => 'check_out',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+                'age_seconds' => 3600,
+            ])
+            ->assertStatus(422)->assertJsonValidationErrors(['network']);
+
+        Carbon::setTestNow();
+    }
+
     private function party(User $user): E2eParty
     {
         if (! isset($this->parties[$user->id])) {

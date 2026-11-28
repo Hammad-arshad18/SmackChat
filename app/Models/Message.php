@@ -12,6 +12,7 @@ class Message extends Model
     protected $fillable = [
         'channel_id',
         'user_id',
+        'client_id',
         'parent_id',
         'ciphertext',
         'cipher',
