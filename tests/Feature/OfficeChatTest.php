@@ -353,13 +353,32 @@ class OfficeChatTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-11-04 12:00:00', 'UTC'));
         $this->actingAs($worker, 'sanctum')
             ->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
-            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", ['action' => 'break_in'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_in',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['network']);
+
+        $this->actingAs($worker, 'sanctum')
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.44'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_in',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
             ->assertOk()
             ->assertJsonPath('day.status', 'on_break');
 
         Carbon::setTestNow(Carbon::parse('2026-11-04 12:30:00', 'UTC'));
         $this->actingAs($worker, 'sanctum')
-            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", ['action' => 'break_out'])
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.44'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_out',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
             ->assertOk()
             ->assertJsonPath('day.status', 'open');
 

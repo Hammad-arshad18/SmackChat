@@ -79,6 +79,13 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes the day's hours into Timesheets. Schedule defaults: Mon–Fri, 09:00–17:00, workspace timezone. Holidays can repeat yearly. Logic: `AttendanceService`, `AttendanceCalculator`, `ScheduleInspector`.
 
+Office presence (`OfficePresence`, set on the Schedule page, owner only):
+
+- `location_restricted` turns the rule on for all four punches. `location_mode` says what counts: `location` (inside the radius), `network` (an approved public IP), `either`, or `both`. Offices from before the modes are `both`.
+- `location_guards_login` also asks for it at sign-in, on the web and at `/api/mobile/*`: login, and an invite accepted with a new account. A password reset away from the office changes the password but does not sign in. The owner is never held back, so a changed office IP cannot lock everyone out. Sessions already open stay open. Someone in two guarded offices can sign in from either.
+- A browser cannot read a Wi-Fi name, so "office Wi-Fi" is the public IP. For IPv6 the approved entry is the /64.
+- The request goes out without coordinates first. A 422 with `errors.location` means "send `latitude`, `longitude`, `accuracy`"; `lib/place.js` then asks the device and sends again. The mobile app must do the same for breaks and sign-in.
+
 ## File map
 
 | Area | File |
@@ -93,13 +100,14 @@ Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes
 | People | `MemberController`, `InvitationController` |
 | Attendance | `AttendanceController`, `AttendanceService` |
 | Schedule | `ScheduleController` |
+| Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
 | Mobile | `MobileAuthController`, `Concerns/SignsPeopleIn`, `NativePushController`, `NativePushNotifier` |
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

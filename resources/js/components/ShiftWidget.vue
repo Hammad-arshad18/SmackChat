@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useToast } from '@/toast';
 import { errorText } from '@/api';
+import { placeNeeds } from '@/lib/place';
 import { useOfficeStore } from '@/stores/office';
 import { formatClock, isAttendanceOffDay, minutesLabel, shiftTotals, durationClock, wallClockLabel, workPortions } from '@/time';
 
@@ -83,7 +84,7 @@ const note = computed(() => {
     if (office.today?.holiday_name) return `Holiday · ${office.today.holiday_name}`;
     if (office.today?.non_working_day) return 'Outside the working week';
     if (office.today?.outside_hours) return 'Outside scheduled hours';
-    if (office.workspace?.location_restricted) return 'Office GPS and network required for check-in and checkout';
+    if (office.workspace?.location_restricted) return `Check-in, breaks, and checkout need ${placeNeeds(office.workspace.location_mode)}`;
     return '';
 });
 const eventLabel = computed(() => ({

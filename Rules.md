@@ -43,6 +43,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 ## Attendance, people, plans
 
 - Punches: `check_in`, `break_in`, `break_out`, `check_out`. Checkout posts hours into Timesheets.
+- Every punch, breaks included, and every new sign-in path goes through `OfficePresence`. Only the owner changes the place rule, and the owner can always sign in.
 - Schedule edits go through `ScheduleController`. Default week is Mon–Fri 09:00–17:00 in the workspace timezone.
 - Standard plan prunes history (`smackchat:prune-history`). Archive plan keeps it. Do not wire a fake card charge; billing only flips `workspaces.plan`.
 - Search for `e2e` rows is on the device. Do not send the search phrase to the server.
