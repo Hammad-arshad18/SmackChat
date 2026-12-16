@@ -73,12 +73,19 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - `NativePushNotifier` runs next to `WebPushNotifier` in the same `defer()`s, with the same payloads (`App\Support\PushPayloads`). Messages go to Expo tokens (iOS) and as FCM data messages to Android. Rings go to iOS as an APNs VoIP push and to Android as a high-priority FCM data message, so the phone rings while the app is closed; a person with only an Expo token gets an Expo notification instead (channel `calls`, category `incoming-call`). `cancelRing` sends `type: call-ended` the same ways, plus a "Missed call" Expo notification for people without FCM.
 - FCM data follows the expo-notifications Android shape, so the phone draws it with the app closed: `title`, `message` (the text), `channelId` (`messages` or `calls`), `categoryId`, `tag`, and `body` = the payload as JSON (the app's notification data). The other payload fields stay flat. The ring's `tag` (`smack-call-{id}`) lets "Missed call" replace it; a `call-ended` after someone answered has an empty `title` and `message`, so nothing is drawn and the app clears the ring.
 - A VoIP push must be reported to CallKit. The app ends the matching call on `call-ended`, or reports one and ends it at once if none is showing.
-- Offline outbox: the app queues sends, reactions, edits, deletes and punches while offline and replays them in order. A message send may carry `client_id` (8–64 of `A-Za-z0-9_-`, unique per sender); a resend returns the first copy with 200 and `replayed: true` and publishes nothing. A reaction may carry `on: true|false` to set instead of toggle. A punch may carry `client_id` and `age_seconds` (how long ago it was pressed, by the phone's own clock, so a wrong phone clock cancels out): over 120 seconds dates the punch that far back (at most 12 hours, never before the day's last punch); a resend with a known `client_id` returns the day before any of that is checked; a workspace with presence check refuses a late check-in or checkout (the network cannot be checked later). Deleting an already deleted message is 422, which the app counts as done.
+- Offline outbox: the app queues sends, reactions, edits, deletes and punches while offline and replays them in order. A message send may carry `client_id` (8–64 of `A-Za-z0-9_-`, unique per sender); a resend returns the first copy with 200 and `replayed: true` and publishes nothing. A reaction may carry `on: true|false` to set instead of toggle. A punch may carry `client_id` and `age_seconds` (how long ago it was pressed, by the phone's own clock, so a wrong phone clock cancels out): over 120 seconds dates the punch that far back (at most 12 hours, never before the day's last punch); a resend with a known `client_id` returns the day before any of that is checked; a workspace with `location_restricted` on refuses every late punch, breaks included, with `errors.network` (presence can only be checked live). Deleting an already deleted message is 422, which the app counts as done.
 - A missing APNs or FCM key skips that push, like a missing `ABLY_KEY`. Dead tokens (Expo `DeviceNotRegistered`, APNs 410/`BadDeviceToken`, FCM `UNREGISTERED`) are deleted.
 
 ## Attendance
 
 Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes the day's hours into Timesheets. Schedule defaults: Mon–Fri, 09:00–17:00, workspace timezone. Holidays can repeat yearly. Logic: `AttendanceService`, `AttendanceCalculator`, `ScheduleInspector`.
+
+Office presence (`OfficePresence`, set on the Schedule page, owner only):
+
+- `location_restricted` turns the rule on for all four punches. `location_mode` says what counts: `location` (inside the radius), `network` (an approved public IP), `either`, or `both`. Offices from before the modes are `both`.
+- `location_guards_login` also asks for it at sign-in, on the web and at `/api/mobile/*`: login, and an invite accepted with a new account. A password reset away from the office changes the password but does not sign in. The owner is never held back, so a changed office IP cannot lock everyone out. Sessions already open stay open. Someone in two guarded offices can sign in from either.
+- A browser cannot read a Wi-Fi name, so "office Wi-Fi" is the public IP. For IPv6 the approved entry is the /64.
+- The request goes out without coordinates first. A 422 with `errors.location` means "send `latitude`, `longitude`, `accuracy`"; `lib/place.js` then asks the device and sends again. The mobile app must do the same for breaks and sign-in.
 
 ## File map
 
@@ -94,13 +101,14 @@ Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes
 | People | `MemberController`, `InvitationController` |
 | Attendance | `AttendanceController`, `AttendanceService` |
 | Schedule | `ScheduleController` |
+| Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
 | Mobile | `MobileAuthController`, `Concerns/SignsPeopleIn`, `NativePushController`, `NativePushNotifier` |
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

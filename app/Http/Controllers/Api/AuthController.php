@@ -11,6 +11,7 @@ use App\Models\RegistrationChallenge;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AuditLogger;
+use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use Illuminate\Auth\Events\PasswordReset;
@@ -163,6 +164,7 @@ class AuthController extends ApiController
             'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', Password::min(8)],
         ]);
+        $location = $this->sharedLocation($request);
 
         $status = PasswordBroker::reset(
             [
@@ -171,7 +173,7 @@ class AuthController extends ApiController
                 'password_confirmation' => $data['password_confirmation'] ?? $data['password'],
                 'token' => $data['token'],
             ],
-            function (User $user, string $password) use ($request): void {
+            function (User $user, string $password) use ($request, $location): void {
                 $user->forceFill([
                     'password' => $password,
                     'remember_token' => Str::random(60),
@@ -181,7 +183,12 @@ class AuthController extends ApiController
                 $user->tokens()->delete();
 
                 event(new PasswordReset($user));
-                $this->establishSession($request, $user);
+
+                // The new password stands either way, but a reset link must
+                // not be a way past an office that guards sign-in.
+                if (app(OfficePresence::class)->maySignIn($user, $location, $request->ip())) {
+                    $this->establishSession($request, $user);
+                }
             }
         );
 

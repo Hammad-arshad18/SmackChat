@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import api from '@/api';
 import { ensureDevice, revealChannels, revealMessage, shareKnownChannelKeys, syncChannelKeys } from '@/e2e';
+import { sendFromPlace } from '@/lib/place';
 import { bindOffice, realtimeConnected, stopRealtime, subscribeChannel } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 
@@ -305,14 +306,8 @@ export const useOfficeStore = defineStore('office', {
             this.channels = this.channels.map((channel) => ({ ...channel, unread: 0 }));
         },
         async punch(action) {
-            const payload = { action };
-
-            if (this.workspace?.location_restricted && (action === 'check_in' || action === 'check_out')) {
-                const coords = await this.readLocation();
-                Object.assign(payload, coords);
-            }
-
-            const { data } = await api.post(`/workspaces/${this.slug}/attendance/punch`, payload);
+            const url = `/workspaces/${this.slug}/attendance/punch`;
+            const { data } = await sendFromPlace((coords) => api.post(url, { action, ...coords }));
             this.today = data.day;
 
             if (data.message) {
@@ -322,56 +317,6 @@ export const useOfficeStore = defineStore('office', {
             await Promise.all([this.refreshChannels(), this.refreshFloor()]);
 
             return data;
-        },
-        async readLocation() {
-            if (!navigator.geolocation) {
-                throw new Error('This browser cannot share your location.');
-            }
-
-            // High-accuracy GPS often times out indoors. Fall back to network location.
-            try {
-                return await this.probeLocation({ enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
-            } catch (first) {
-                if (first?.code === 1) {
-                    throw new Error(first.message);
-                }
-
-                try {
-                    return await this.probeLocation({ enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 });
-                } catch (second) {
-                    throw new Error(second?.message || first?.message || 'Could not read your location.');
-                }
-            }
-        },
-        probeLocation(options) {
-            return new Promise((resolve, reject) => {
-                navigator.geolocation.getCurrentPosition(
-                    (position) => {
-                        resolve({
-                            latitude: position.coords.latitude,
-                            longitude: position.coords.longitude,
-                            accuracy: position.coords.accuracy,
-                        });
-                    },
-                    (error) => {
-                        const code = error?.code;
-                        let message = 'Could not read your location. Try again near a window or on office Wi‑Fi.';
-
-                        if (code === 1) {
-                            message = 'Location is blocked. Allow it for SmackChat in the browser, and also in macOS System Settings → Privacy & Security → Location Services.';
-                        } else if (code === 2) {
-                            message = 'Location is unavailable right now. Check that Location Services is on for your browser, then try again.';
-                        } else if (code === 3) {
-                            message = 'Location timed out. Move closer to a window or wait a moment, then try check-in again.';
-                        }
-
-                        const wrapped = new Error(message);
-                        wrapped.code = code;
-                        reject(wrapped);
-                    },
-                    options,
-                );
-            });
         },
         reset() {
             clearTimeout(shiftPoll);

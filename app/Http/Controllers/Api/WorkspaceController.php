@@ -6,6 +6,7 @@ use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\CallIceServers;
+use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -61,6 +62,8 @@ class WorkspaceController extends ApiController
                 'work_end' => $workspace->clockLabel($workspace->work_end),
                 'work_days' => $workspace->work_days,
                 'location_restricted' => (bool) $workspace->location_restricted,
+                'location_mode' => app(OfficePresence::class)->mode($workspace),
+                'location_guards_login' => (bool) $workspace->location_guards_login,
                 'location_latitude' => $workspace->location_latitude,
                 'location_longitude' => $workspace->location_longitude,
                 'location_radius_m' => (int) ($workspace->location_radius_m ?? 250),

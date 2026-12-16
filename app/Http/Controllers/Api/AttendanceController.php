@@ -49,9 +49,6 @@ class AttendanceController extends ApiController
     {
         $data = $request->validate([
             'action' => ['required', Rule::in(['check_in', 'break_in', 'break_out', 'check_out'])],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'accuracy' => ['nullable', 'numeric', 'min:0'],
             // A punch the phone saved offline: how long ago it was pressed (phone clock), and its outbox id.
             'age_seconds' => ['nullable', 'integer', 'min:0'],
             'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
@@ -62,11 +59,7 @@ class AttendanceController extends ApiController
             $workspace,
             $request->user(),
             $data['action'],
-            [
-                'latitude' => $data['latitude'] ?? null,
-                'longitude' => $data['longitude'] ?? null,
-                'accuracy' => $data['accuracy'] ?? null,
-            ],
+            $this->sharedLocation($request),
             $request->ip(),
             isset($data['age_seconds']) ? (int) $data['age_seconds'] : null,
             $data['client_id'] ?? null,

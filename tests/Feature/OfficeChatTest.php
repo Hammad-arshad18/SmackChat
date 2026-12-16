@@ -353,13 +353,32 @@ class OfficeChatTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-11-04 12:00:00', 'UTC'));
         $this->actingAs($worker, 'sanctum')
             ->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
-            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", ['action' => 'break_in'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_in',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['network']);
+
+        $this->actingAs($worker, 'sanctum')
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.44'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_in',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
             ->assertOk()
             ->assertJsonPath('day.status', 'on_break');
 
         Carbon::setTestNow(Carbon::parse('2026-11-04 12:30:00', 'UTC'));
         $this->actingAs($worker, 'sanctum')
-            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", ['action' => 'break_out'])
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.44'])
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", [
+                'action' => 'break_out',
+                'latitude' => 25.2048,
+                'longitude' => 55.2708,
+            ])
             ->assertOk()
             ->assertJsonPath('day.status', 'open');
 
@@ -404,6 +423,29 @@ class OfficeChatTest extends TestCase
             ->assertJsonPath('day.check_out_ip', '203.0.113.44');
 
         Carbon::setTestNow();
+    }
+
+    public function test_heartbeats_and_key_backups_do_not_use_up_the_punch_limit(): void
+    {
+        $owner = $this->openOffice();
+        $worker = User::factory()->create();
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $worker, 'member');
+
+        for ($beat = 0; $beat < 20; $beat++) {
+            $this->actingAs($worker, 'sanctum')->postJson('/api/heartbeat')->assertSuccessful();
+        }
+        for ($backup = 0; $backup < 15; $backup++) {
+            $status = $this->actingAs($worker, 'sanctum')
+                ->putJson('/api/e2e/vault/channels', ['channels' => []])
+                ->status();
+            $this->assertNotSame(429, $status);
+        }
+
+        Carbon::setTestNow(Carbon::parse('2026-11-05 09:00:00', 'UTC'));
+        $this->actingAs($worker, 'sanctum')
+            ->postJson("/api/workspaces/{$workspace->slug}/attendance/punch", ['action' => 'check_in'])
+            ->assertOk();
     }
 
     public function test_unrestricted_attendance_still_checks_in_and_out_without_presence(): void
@@ -1741,7 +1783,7 @@ class OfficeChatTest extends TestCase
         $punch(['action' => 'break_in', 'age_seconds' => 60])->assertOk();
         $this->assertSame('2026-11-04 18:00:00', AttendanceDay::query()->where('user_id', $worker->id)->firstOrFail()->events()->where('type', 'break_in')->first()->happened_at->utc()->toDateTimeString());
 
-        // An office that checks presence takes check-in and checkout only live.
+        // An office that checks presence takes every punch live, breaks included.
         $workspace->forceFill([
             'location_restricted' => true,
             'location_latitude' => 25.2048,
@@ -1749,18 +1791,14 @@ class OfficeChatTest extends TestCase
             'location_radius_m' => 200,
             'location_allowed_ips' => ['203.0.113.10'],
         ])->save();
-        // Breaks are allowed late, but not before the last punch (18:00).
-        $punch(['action' => 'break_out', 'age_seconds' => 600])
-            ->assertStatus(422)->assertJsonValidationErrors(['age_seconds']);
-        $punch(['action' => 'break_out', 'age_seconds' => 0])->assertOk();
-        $this->actingAs($worker, 'sanctum')
+        $atOffice = fn (array $body) => $this->actingAs($worker, 'sanctum')
             ->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-            ->postJson($url, [
-                'action' => 'check_out',
-                'latitude' => 25.2048,
-                'longitude' => 55.2708,
-                'age_seconds' => 3600,
-            ])
+            ->postJson($url, ['latitude' => 25.2048, 'longitude' => 55.2708, ...$body]);
+
+        $atOffice(['action' => 'break_out', 'age_seconds' => 600])
+            ->assertStatus(422)->assertJsonValidationErrors(['network']);
+        $atOffice(['action' => 'break_out', 'age_seconds' => 0])->assertOk();
+        $atOffice(['action' => 'check_out', 'age_seconds' => 3600])
             ->assertStatus(422)->assertJsonValidationErrors(['network']);
 
         Carbon::setTestNow();

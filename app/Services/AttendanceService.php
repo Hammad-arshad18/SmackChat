@@ -8,7 +8,6 @@ use App\Models\Channel;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Support\Duration;
-use App\Support\OfficeNetwork;
 use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -21,6 +20,7 @@ class AttendanceService
         private AttendanceCalculator $calculator,
         private ScheduleInspector $inspector,
         private MessageWriter $messages,
+        private OfficePresence $presence,
     ) {}
 
     public function today(Workspace $workspace, User $user): ?AttendanceDay
@@ -70,15 +70,16 @@ class AttendanceService
             }
 
             $late = $ageSeconds !== null && $ageSeconds > self::LIVE_PUNCH_SECONDS;
-            $now = $this->punchTime($late ? $ageSeconds : null);
 
-            if ($late && $workspace->location_restricted && in_array($action, ['check_in', 'check_out'], true)) {
-                // Check-in and checkout prove presence, and the office network can only be checked live.
+            if ($late && $workspace->location_restricted) {
+                // Every punch proves presence, breaks included, and that can only be checked live.
+                // Refused here as well as in the app: older versions still queue breaks.
                 throw ValidationException::withMessages([
                     'network' => 'This office checks where you are when you punch, so a punch made offline cannot be saved. Punch again while you are connected at the office.',
                 ]);
             }
 
+            $now = $this->punchTime($late ? $ageSeconds : null);
             $day = $this->claimDay($workspace, $user, $now);
 
             if ($late && $day && $action !== 'check_in') {
@@ -91,7 +92,7 @@ class AttendanceService
             }
 
             if ($action === 'check_in') {
-                $presence = $this->requirePresence($workspace, $location, $clientIp, 'check in');
+                $presence = $this->presence->check($workspace, $location, $clientIp, 'check in');
                 // Copy: Carbon::timezone() mutates. $now is persisted below and must stay in app time.
                 $today = $now->copy()->timezone($workspace->timezone)->toDateString();
 
@@ -122,7 +123,7 @@ class AttendanceService
                         'check_in_at' => $now,
                         'check_in_latitude' => $presence['latitude'] ?? null,
                         'check_in_longitude' => $presence['longitude'] ?? null,
-                        'check_in_ip' => $presence['ip'] ?? $this->safeIp($clientIp),
+                        'check_in_ip' => $presence['ip'] ?? null,
                         'status' => 'open',
                         'outside_hours' => $context['outside_hours'],
                         'non_working_day' => $context['non_working_day'],
@@ -159,6 +160,7 @@ class AttendanceService
                 if ($day->status !== 'open') {
                     throw ValidationException::withMessages(['action' => 'You are already on a break.']);
                 }
+                $this->presence->check($workspace, $location, $clientIp, 'start a break');
                 $day->update(['status' => 'on_break']);
                 $this->event($day, 'break_in', $now, $clientId);
 
@@ -169,6 +171,7 @@ class AttendanceService
                 if ($day->status !== 'on_break') {
                     throw ValidationException::withMessages(['action' => 'Start a break before ending one.']);
                 }
+                $this->presence->check($workspace, $location, $clientIp, 'end your break');
                 $day->update(['status' => 'open']);
                 $this->event($day, 'break_out', $now, $clientId);
 
@@ -179,7 +182,7 @@ class AttendanceService
                 throw ValidationException::withMessages(['action' => 'Unknown attendance action.']);
             }
 
-            $presence = $this->requirePresence($workspace, $location, $clientIp, 'check out');
+            $presence = $this->presence->check($workspace, $location, $clientIp, 'check out');
             $this->event($day, 'check_out', $now, $clientId);
             $totals = $this->calculator->summarize($day->events()->get(), $now);
             $checkoutContext = $this->inspector->describe($workspace, $now);
@@ -187,7 +190,7 @@ class AttendanceService
                 'check_out_at' => $now,
                 'check_out_latitude' => $presence['latitude'] ?? null,
                 'check_out_longitude' => $presence['longitude'] ?? null,
-                'check_out_ip' => $presence['ip'] ?? $this->safeIp($clientIp),
+                'check_out_ip' => $presence['ip'] ?? null,
                 'status' => 'completed',
                 'work_minutes' => $totals['work_minutes'],
                 'break_minutes' => $totals['break_minutes'],
@@ -251,98 +254,6 @@ class AttendanceService
                 ])->values()->all()
                 : [],
         ];
-    }
-
-    /**
-     * When restriction is on, require office GPS radius AND office network IP.
-     * Either signal alone is too easy to fake from home.
-     *
-     * @return array{latitude?: float, longitude?: float, ip?: string}|null
-     */
-    private function requirePresence(Workspace $workspace, ?array $location, ?string $clientIp, string $verb): ?array
-    {
-        if (! $workspace->location_restricted) {
-            $ip = $this->safeIp($clientIp);
-
-            return $ip ? ['ip' => $ip] : null;
-        }
-
-        if ($workspace->location_latitude === null || $workspace->location_longitude === null) {
-            throw ValidationException::withMessages([
-                'location' => 'This workspace has presence check turned on, but no approved place is set yet.',
-            ]);
-        }
-
-        $allowedIps = OfficeNetwork::normalize($workspace->location_allowed_ips);
-        if ($allowedIps === []) {
-            throw ValidationException::withMessages([
-                'network' => 'This workspace has presence check turned on, but no office network IPs are set yet.',
-            ]);
-        }
-
-        $latitude = $location['latitude'] ?? null;
-        $longitude = $location['longitude'] ?? null;
-
-        if (! is_numeric($latitude) || ! is_numeric($longitude)) {
-            throw ValidationException::withMessages([
-                'location' => 'Share your location before you '.$verb.'.',
-            ]);
-        }
-
-        $latitude = (float) $latitude;
-        $longitude = (float) $longitude;
-
-        if ($latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180) {
-            throw ValidationException::withMessages(['location' => 'Those coordinates are not valid.']);
-        }
-
-        $radius = max(1, (int) ($workspace->location_radius_m ?? 250));
-        $distance = $this->distanceInMeters(
-            $latitude,
-            $longitude,
-            (float) $workspace->location_latitude,
-            (float) $workspace->location_longitude,
-        );
-
-        if ($distance > $radius) {
-            throw ValidationException::withMessages([
-                'location' => 'You are about '.round($distance).'m away from the approved location. The limit is '.$radius.'m.',
-            ]);
-        }
-
-        $ip = $this->safeIp($clientIp);
-        if (! OfficeNetwork::allows($ip, $allowedIps)) {
-            throw ValidationException::withMessages([
-                'network' => 'Join the office network before you '.$verb.'. Your connection is not on an approved IP.',
-            ]);
-        }
-
-        return [
-            'latitude' => $latitude,
-            'longitude' => $longitude,
-            'ip' => $ip,
-        ];
-    }
-
-    private function safeIp(?string $ip): ?string
-    {
-        if (! is_string($ip) || $ip === '') {
-            return null;
-        }
-
-        return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null;
-    }
-
-    private function distanceInMeters(float $lat1, float $lon1, float $lat2, float $lon2): float
-    {
-        $earth = 6371000;
-        $latFrom = deg2rad($lat1);
-        $latTo = deg2rad($lat2);
-        $deltaLat = deg2rad($lat2 - $lat1);
-        $deltaLon = deg2rad($lon2 - $lon1);
-        $a = sin($deltaLat / 2) ** 2 + cos($latFrom) * cos($latTo) * sin($deltaLon / 2) ** 2;
-
-        return 2 * $earth * asin(min(1, sqrt($a)));
     }
 
     /**

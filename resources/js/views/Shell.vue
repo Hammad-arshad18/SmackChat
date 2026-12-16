@@ -7,6 +7,7 @@ import BrandMark from '@/components/BrandMark.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
+import { placeNeeds } from '@/lib/place';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -103,7 +104,16 @@ async function maybeAskPermissions() {
     }
 }
 
+let lastBeat = 0;
+
 function beat() {
+    // Focus fires on every window switch; one beat per 10 s is plenty.
+    const now = Date.now();
+    if (now - lastBeat < 10000) {
+        return;
+    }
+    lastBeat = now;
+
     api.post('/heartbeat').catch(() => {});
     if (office.slug) {
         office.refreshMembers().catch(() => {});
@@ -348,7 +358,7 @@ const permissionItems = computed(() => [
         icon: 'pi pi-map-marker',
         title: 'Location',
         detail: office.workspace?.location_restricted
-            ? 'Needed with the office network to check in and out.'
+            ? `Check-in, breaks, and checkout need ${placeNeeds(office.workspace.location_mode)}.`
             : 'Used when this workspace turns on office presence checks.',
         state: locationState.value,
     },

@@ -30,6 +30,27 @@ abstract class ApiController extends Controller
         abort_unless($this->membership($request)->role === WorkspaceMember::OWNER, 403, 'Only the workspace owner can do that.');
     }
 
+    /**
+     * The position the device chose to send, if any. It only feeds the office
+     * presence check.
+     *
+     * @return array{latitude: mixed, longitude: mixed, accuracy: mixed}
+     */
+    protected function sharedLocation(Request $request): array
+    {
+        $data = $request->validate([
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        return [
+            'latitude' => $data['latitude'] ?? null,
+            'longitude' => $data['longitude'] ?? null,
+            'accuracy' => $data['accuracy'] ?? null,
+        ];
+    }
+
     protected function userPayload(User $user): array
     {
         $current = $user->currentWorkspace;
