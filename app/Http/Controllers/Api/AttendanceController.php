@@ -49,6 +49,9 @@ class AttendanceController extends ApiController
     {
         $data = $request->validate([
             'action' => ['required', Rule::in(['check_in', 'break_in', 'break_out', 'check_out'])],
+            // A punch the phone saved offline: how long ago it was pressed (phone clock), and its outbox id.
+            'age_seconds' => ['nullable', 'integer', 'min:0'],
+            'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
 
         $workspace = $this->workspace($request);
@@ -58,9 +61,13 @@ class AttendanceController extends ApiController
             $data['action'],
             $this->sharedLocation($request),
             $request->ip(),
+            isset($data['age_seconds']) ? (int) $data['age_seconds'] : null,
+            $data['client_id'] ?? null,
         );
         $day = $attendance->presentDay($result['day']);
-        $ably->publishShift($workspace->id, $request->user()->id, $day);
+        if (! ($result['replayed'] ?? false)) {
+            $ably->publishShift($workspace->id, $request->user()->id, $day);
+        }
 
         return response()->json([
             'day' => $day,

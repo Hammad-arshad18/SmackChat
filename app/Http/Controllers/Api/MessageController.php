@@ -12,6 +12,7 @@ use App\Services\MessagePresenter;
 use App\Services\MessageWriter;
 use App\Support\OpaqueId;
 use App\Support\RichText;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 
 class MessageController extends ApiController
@@ -184,6 +185,8 @@ class MessageController extends ApiController
             'parent_id' => ['nullable', 'integer'],
             'attachment_ids' => ['nullable', 'array', 'max:10'],
             'attachment_ids.*' => ['integer'],
+            // Made by the phone's offline outbox so a resend finds the first copy.
+            'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
         ]);
 
         $payload = $writer->postSealed(
@@ -191,10 +194,11 @@ class MessageController extends ApiController
             $request->user(),
             $data['sealed'],
             $data['parent_id'] ?? null,
-            $data['attachment_ids'] ?? []
+            $data['attachment_ids'] ?? [],
+            $data['client_id'] ?? null,
         );
 
-        return response()->json($payload, 201);
+        return response()->json($payload, ($payload['replayed'] ?? false) ? 200 : 201);
     }
 
     public function update(Request $request, string $workspace, Message $message, ChannelAccess $access, MessageWriter $writer)
@@ -232,20 +236,31 @@ class MessageController extends ApiController
 
         $data = $request->validate([
             'emoji' => ['required', 'string', 'max:16'],
+            // Without `on` this toggles. With it, the reaction ends up on or off,
+            // so the offline outbox can send it again without flipping it back.
+            'on' => ['sometimes', 'boolean'],
         ]);
 
         $existing = $message->reactions()
             ->where('user_id', $request->user()->id)
             ->where('emoji', $data['emoji'])
             ->first();
+        $want = array_key_exists('on', $data) ? (bool) $data['on'] : ! $existing;
 
-        if ($existing) {
+        if ($existing && ! $want) {
             $existing->delete();
-        } else {
-            $message->reactions()->create([
-                'user_id' => $request->user()->id,
-                'emoji' => $data['emoji'],
-            ]);
+        } elseif (! $existing && $want) {
+            try {
+                $message->reactions()->create([
+                    'user_id' => $request->user()->id,
+                    'emoji' => $data['emoji'],
+                ]);
+            } catch (QueryException $exception) {
+                // A second copy of the same request got there first; the reaction is on either way.
+                if (! array_key_exists('on', $data)) {
+                    throw $exception;
+                }
+            }
         }
 
         $message->load(['user', 'reactions', 'attachments', 'channel']);

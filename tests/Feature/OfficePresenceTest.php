@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\WorkspaceProvisioner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -77,6 +78,57 @@ class OfficePresenceTest extends TestCase
         }
 
         $response->assertJsonPath('day.status', 'completed');
+    }
+
+    #[DataProvider('rules')]
+    public function test_a_late_punch_is_refused_under_the_rule_even_from_the_office(string $mode): void
+    {
+        $this->guard(['location_mode' => $mode]);
+        $this->travelTo(Carbon::parse('2026-11-04 09:00:00', 'UTC'));
+
+        foreach (['check_in', 'break_in', 'break_out', 'check_out'] as $action) {
+            $this->travel(1)->hours();
+            $id = 'late-'.$action.'-0001';
+
+            // Ten minutes ago, and so long ago that its age alone would refuse it.
+            foreach ([600, 13 * 3600] as $age) {
+                $this->punch($action, self::OFFICE_IP, [...self::OFFICE, 'age_seconds' => $age, 'client_id' => $id])
+                    ->assertStatus(422)
+                    ->assertJsonValidationErrors(['network'])
+                    ->assertJsonPath('errors.network.0', fn (string $text) => str_contains($text, 'made offline cannot be saved'));
+            }
+            $this->assertDatabaseMissing('attendance_events', ['client_id' => $id]);
+
+            // A live punch moves the shift on, so each late one was refused for its age and not its order.
+            $this->punch($action, self::OFFICE_IP, [...self::OFFICE, 'age_seconds' => 5, 'client_id' => $id])->assertOk();
+        }
+    }
+
+    public function test_late_breaks_are_saved_at_their_own_time_without_the_rule(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-04 09:00:00', 'UTC'));
+        $this->punch('check_in', self::HOME_IP)->assertOk();
+
+        $this->travelTo(Carbon::parse('2026-11-04 13:00:00', 'UTC'));
+        $this->punch('break_in', self::HOME_IP, ['age_seconds' => 3600, 'client_id' => 'late-break-in'])
+            ->assertOk()->assertJsonPath('day.status', 'on_break');
+        $this->punch('break_out', self::HOME_IP, ['age_seconds' => 1800, 'client_id' => 'late-break-out'])
+            ->assertOk()->assertJsonPath('day.status', 'open');
+
+        $this->assertDatabaseHas('attendance_events', ['client_id' => 'late-break-in', 'happened_at' => '2026-11-04 12:00:00']);
+        $this->assertDatabaseHas('attendance_events', ['client_id' => 'late-break-out', 'happened_at' => '2026-11-04 12:30:00']);
+    }
+
+    public function test_a_break_saved_before_the_rule_is_still_answered_when_sent_again(): void
+    {
+        $this->punch('check_in', self::HOME_IP)->assertOk();
+        $this->travel(1)->hours();
+        $this->punch('break_in', self::HOME_IP, ['age_seconds' => 600, 'client_id' => 'late-break-in'])->assertOk();
+        $this->guard(['location_mode' => 'network']);
+
+        $this->punch('break_in', self::HOME_IP, ['age_seconds' => 900, 'client_id' => 'late-break-in'])
+            ->assertOk()->assertJsonPath('day.status', 'on_break');
+        $this->assertDatabaseCount('attendance_events', 2);
     }
 
     public function test_either_accepts_the_place_when_the_network_is_wrong(): void

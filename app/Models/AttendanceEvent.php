@@ -11,6 +11,7 @@ class AttendanceEvent extends Model
         'attendance_day_id',
         'type',
         'happened_at',
+        'client_id',
     ];
 
     protected function casts(): array
