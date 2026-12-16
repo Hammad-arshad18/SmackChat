@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Support\E2eSealer;
 use App\Support\RichText;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -82,31 +83,48 @@ class MessageWriter
         string $sealed,
         ?int $parentId = null,
         array $attachmentIds = [],
+        ?string $clientId = null,
     ): array {
         $this->access->assertCanView($channel, $author);
         E2eSealer::assertMessageBlob($sealed);
+
+        // A resend from the phone's outbox: answer with the first copy, post nothing.
+        if ($clientId !== null && ($existing = $this->sentBefore($channel, $author, $clientId))) {
+            return $existing;
+        }
+
         $parent = $this->parent($channel, $parentId);
 
-        $message = DB::transaction(function () use ($channel, $author, $sealed, $parent, $attachmentIds) {
-            $message = Message::query()->create([
-                'channel_id' => $channel->id,
-                'user_id' => $author->id,
-                'parent_id' => $parent?->id,
-                'ciphertext' => $sealed,
-                'cipher' => 'e2e',
-            ]);
-
-            $this->attach($channel, $author, $message, $attachmentIds);
-
-            if ($parent) {
-                $parent->update([
-                    'reply_count' => $parent->replies()->count(),
-                    'last_reply_at' => $message->created_at,
+        try {
+            $message = DB::transaction(function () use ($channel, $author, $sealed, $parent, $attachmentIds, $clientId) {
+                $message = Message::query()->create([
+                    'channel_id' => $channel->id,
+                    'user_id' => $author->id,
+                    'client_id' => $clientId,
+                    'parent_id' => $parent?->id,
+                    'ciphertext' => $sealed,
+                    'cipher' => 'e2e',
                 ]);
+
+                $this->attach($channel, $author, $message, $attachmentIds);
+
+                if ($parent) {
+                    $parent->update([
+                        'reply_count' => $parent->replies()->count(),
+                        'last_reply_at' => $message->created_at,
+                    ]);
+                }
+
+                return $message;
+            });
+        } catch (QueryException $exception) {
+            // Two copies raced; the other one won the unique index.
+            if ($clientId === null || ! ($existing = $this->sentBefore($channel, $author, $clientId))) {
+                throw $exception;
             }
 
-            return $message;
-        });
+            return $existing;
+        }
 
         $message->load(['user', 'reactions', 'attachments']);
         $payload = [
@@ -195,6 +213,38 @@ class MessageWriter
         $this->ably->publish($message->channel->workspace_id, $message->channel_id, $payload);
 
         return $payload;
+    }
+
+    /**
+     * The message this person already posted under that client id, presented
+     * like a fresh post with `replayed: true`. Nothing is published or pushed again.
+     */
+    private function sentBefore(Channel $channel, User $author, string $clientId): ?array
+    {
+        $message = Message::query()
+            ->where('user_id', $author->id)
+            ->where('client_id', $clientId)
+            ->first();
+
+        if (! $message) {
+            return null;
+        }
+
+        abort_if($message->channel_id !== $channel->id, 409, 'That client id was already used for a message in another conversation.');
+
+        $message->load(['user', 'reactions', 'attachments']);
+        $parent = $message->parent_id ? $message->parent()->first() : null;
+
+        return [
+            'event' => 'message.created',
+            'message' => $this->presenter->present($message, $author),
+            'parent' => $parent ? [
+                'id' => $parent->id,
+                'reply_count' => $parent->reply_count,
+                'last_reply_at' => optional($parent->last_reply_at)?->toIso8601String(),
+            ] : null,
+            'replayed' => true,
+        ];
     }
 
     private function attach(Channel $channel, User $author, Message $message, array $attachmentIds): void

@@ -41,11 +41,55 @@ class AttendanceService
             ->first();
     }
 
-    public function punch(Workspace $workspace, User $user, string $action, ?array $location = null, ?string $clientIp = null): array
-    {
-        return DB::transaction(function () use ($workspace, $user, $action, $location, $clientIp) {
-            $day = $this->claimDay($workspace, $user);
-            $now = now();
+    /** How far back a punch made offline may be dated. */
+    public const LATE_PUNCH_HOURS = 12;
+
+    /** A punch this many seconds old or less is live: it keeps server time and the usual checks. */
+    public const LIVE_PUNCH_SECONDS = 120;
+
+    /**
+     * @param  int|null  $ageSeconds  How long ago the phone recorded the punch, by the phone's
+     *                                own clock (so a phone clock that is off cancels out). A
+     *                                punch older than LIVE_PUNCH_SECONDS is "late" and dated by it.
+     * @param  string|null  $clientId  The phone's outbox id; a resend returns the day as it is.
+     */
+    public function punch(
+        Workspace $workspace,
+        User $user,
+        string $action,
+        ?array $location = null,
+        ?string $clientIp = null,
+        ?int $ageSeconds = null,
+        ?string $clientId = null,
+    ): array {
+        return DB::transaction(function () use ($workspace, $user, $action, $location, $clientIp, $ageSeconds, $clientId) {
+            // A resend of a punch that was saved (its reply was lost) is answered before
+            // anything else is checked: by now it may be too old to be accepted again.
+            if ($clientId !== null && ($replayed = $this->punchedBefore($workspace, $user, $clientId))) {
+                return ['day' => $replayed, 'message' => null, 'replayed' => true];
+            }
+
+            $late = $ageSeconds !== null && $ageSeconds > self::LIVE_PUNCH_SECONDS;
+
+            if ($late && $workspace->location_restricted) {
+                // Every punch proves presence, breaks included, and that can only be checked live.
+                // Refused here as well as in the app: older versions still queue breaks.
+                throw ValidationException::withMessages([
+                    'network' => 'This office checks where you are when you punch, so a punch made offline cannot be saved. Punch again while you are connected at the office.',
+                ]);
+            }
+
+            $now = $this->punchTime($late ? $ageSeconds : null);
+            $day = $this->claimDay($workspace, $user, $now);
+
+            if ($late && $day && $action !== 'check_in') {
+                $last = $day->events->max('happened_at');
+                if ($last && $now->lt($last)) {
+                    throw ValidationException::withMessages([
+                        'age_seconds' => 'That punch is older than your last one, so it was not recorded.',
+                    ]);
+                }
+            }
 
             if ($action === 'check_in') {
                 $presence = $this->presence->check($workspace, $location, $clientIp, 'check in');
@@ -91,7 +135,7 @@ class AttendanceService
                     }
 
                     // Lost a create race with another device; attach to the row that won.
-                    $day = $this->claimDay($workspace, $user);
+                    $day = $this->claimDay($workspace, $user, $now);
                     if ($day && in_array($day->status, ['open', 'on_break'], true)) {
                         return ['day' => $day->load('events'), 'message' => null];
                     }
@@ -101,7 +145,7 @@ class AttendanceService
                     ]);
                 }
 
-                $this->event($day, 'check_in', $now);
+                $this->event($day, 'check_in', $now, $clientId);
 
                 return ['day' => $day->load('events'), 'message' => null];
             }
@@ -118,7 +162,7 @@ class AttendanceService
                 }
                 $this->presence->check($workspace, $location, $clientIp, 'start a break');
                 $day->update(['status' => 'on_break']);
-                $this->event($day, 'break_in', $now);
+                $this->event($day, 'break_in', $now, $clientId);
 
                 return ['day' => $day->fresh('events'), 'message' => null];
             }
@@ -129,7 +173,7 @@ class AttendanceService
                 }
                 $this->presence->check($workspace, $location, $clientIp, 'end your break');
                 $day->update(['status' => 'open']);
-                $this->event($day, 'break_out', $now);
+                $this->event($day, 'break_out', $now, $clientId);
 
                 return ['day' => $day->fresh('events'), 'message' => null];
             }
@@ -139,7 +183,7 @@ class AttendanceService
             }
 
             $presence = $this->presence->check($workspace, $location, $clientIp, 'check out');
-            $this->event($day, 'check_out', $now);
+            $this->event($day, 'check_out', $now, $clientId);
             $totals = $this->calculator->summarize($day->events()->get(), $now);
             $checkoutContext = $this->inspector->describe($workspace, $now);
             $day->update([
@@ -245,19 +289,47 @@ class AttendanceService
         return $totals;
     }
 
-    private function event(AttendanceDay $day, string $type, Carbon $at): void
+    private function event(AttendanceDay $day, string $type, Carbon $at, ?string $clientId = null): void
     {
         $day->events()->create([
             'type' => $type,
             'happened_at' => $at,
+            'client_id' => $clientId,
         ]);
+    }
+
+    /** Server time for a live punch; for a late one, that many seconds ago (at most LATE_PUNCH_HOURS). */
+    private function punchTime(?int $ageSeconds): Carbon
+    {
+        if ($ageSeconds === null) {
+            return now();
+        }
+
+        if ($ageSeconds > self::LATE_PUNCH_HOURS * 3600) {
+            throw ValidationException::withMessages([
+                'age_seconds' => 'That punch is more than '.self::LATE_PUNCH_HOURS.' hours old, so it was not recorded. Ask an admin to correct the day.',
+            ]);
+        }
+
+        return now()->subSeconds($ageSeconds);
+    }
+
+    /** The day as it is now, when this person already sent a punch with that outbox id. */
+    private function punchedBefore(Workspace $workspace, User $user, string $clientId): ?AttendanceDay
+    {
+        $event = AttendanceEvent::query()
+            ->where('client_id', $clientId)
+            ->whereHas('day', fn ($query) => $query->where('workspace_id', $workspace->id)->where('user_id', $user->id))
+            ->first();
+
+        return $event ? AttendanceDay::query()->with('events')->find($event->attendance_day_id) : null;
     }
 
     /**
      * Lock open shifts for this person, keep the newest, and close any duplicates.
      * Stops a race (or bad data) from leaving the same user "live" twice.
      */
-    private function claimDay(Workspace $workspace, User $user): ?AttendanceDay
+    private function claimDay(Workspace $workspace, User $user, ?Carbon $at = null): ?AttendanceDay
     {
         $opens = $this->openDays($workspace, $user)->lockForUpdate()->get();
         $keep = $opens->shift();
@@ -270,7 +342,7 @@ class AttendanceService
             return $keep->load('events');
         }
 
-        $date = now()->timezone($workspace->timezone)->toDateString();
+        $date = ($at ?? now())->copy()->timezone($workspace->timezone)->toDateString();
 
         return AttendanceDay::query()
             ->with('events')
