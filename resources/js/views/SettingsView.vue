@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import {
@@ -22,10 +22,12 @@ import { minutesLabel, timeAgo } from '@/time';
 const auth = useAuthStore();
 const office = useOfficeStore();
 const ui = useUiStore();
+const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
 
+const pageEl = ref(null);
 const busy = ref(false);
 const avatarBusy = ref(false);
 const avatarInput = ref(null);
@@ -44,10 +46,23 @@ const form = reactive({
     timezone: 'UTC',
 });
 
+/* One section shows at a time. The hash names it, so a refresh or a shared link opens the same one. */
+const sections = [
+    { id: 'profile', label: 'Profile', icon: 'pi pi-user' },
+    { id: 'appearance', label: 'Appearance', icon: 'pi pi-palette' },
+    { id: 'notifications', label: 'Notifications', icon: 'pi pi-bell' },
+    { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
+    { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
+    { id: 'account', label: 'Account', icon: 'pi pi-shield' },
+];
+const current = computed(() => sections.find((item) => `#${item.id}` === route.hash) || sections[0]);
+
+watch(() => current.value.id, () => pageEl.value?.scrollTo({ top: 0 }));
+
 const themeOptions = [
-    { label: 'Light', value: 'light', icon: 'pi pi-sun' },
-    { label: 'Dark', value: 'dark', icon: 'pi pi-moon' },
-    { label: 'System', value: 'system', icon: 'pi pi-desktop' },
+    { label: 'Light', value: 'light', icon: 'pi pi-sun', tones: ['light'] },
+    { label: 'Dark', value: 'dark', icon: 'pi pi-moon', tones: ['dark'] },
+    { label: 'System', value: 'system', icon: 'pi pi-desktop', tones: ['light', 'dark'] },
 ];
 const densityOptions = [
     { label: 'Comfortable', value: 'comfortable' },
@@ -64,21 +79,24 @@ const statusPresets = [
 
 const locale = Intl.DateTimeFormat().resolvedOptions().locale;
 const roleLabel = computed(() => (office.workspace?.role || 'member').replace(/^\w/, (letter) => letter.toUpperCase()));
-const aiEngineName = computed(() => aiEngineLabel());
+const roleWithArticle = computed(() => ({ owner: 'the owner', admin: 'an admin' }[office.workspace?.role] || 'a member'));
+const archived = computed(() => office.workspace?.plan === 'archive');
+/* The label of a local model ends with its size, which has its own line here. */
+const aiEngineName = computed(() => aiEngineLabel().replace(/\s*\(.*\)$/, ''));
 const aiStatusLabel = computed(() => {
     if (ai.engine === 'unavailable') {
         return 'Not supported here';
     }
 
     if (ai.modelState === 'ready') {
-        return 'Downloaded & Ready';
+        return 'Ready';
     }
 
     if (ai.modelState === 'downloading') {
         return `Downloading ${ai.downloadPercent}%`;
     }
 
-    return 'Not Downloaded';
+    return 'Not downloaded';
 });
 const aiCanDownload = computed(() => ai.engine === 'transformers-local' && ai.modelState === 'not-downloaded');
 const aiCanDelete = computed(() => ai.engine === 'transformers-local' && (ai.modelState === 'ready' || ai.hasLocalCache));
@@ -205,12 +223,20 @@ function redownloadAiModel() {
     });
 }
 
+function savedProfile() {
+    return {
+        name: auth.user?.name || '',
+        title: auth.user?.title || '',
+        status_emoji: auth.user?.status_emoji || '',
+        status_text: auth.user?.status_text || '',
+        timezone: auth.user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    };
+}
+
+const profileDirty = computed(() => Object.entries(savedProfile()).some(([key, value]) => (form[key] || '') !== value));
+
 function syncForm() {
-    form.name = auth.user.name;
-    form.title = auth.user.title || '';
-    form.status_emoji = auth.user.status_emoji || '';
-    form.status_text = auth.user.status_text || '';
-    form.timezone = auth.user.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    Object.assign(form, savedProfile());
 }
 
 watch(() => auth.user, syncForm, { immediate: true });
@@ -383,6 +409,10 @@ async function removeLogo() {
     }
 }
 
+function isStatus(preset) {
+    return form.status_emoji === preset.emoji && form.status_text === preset.text;
+}
+
 async function applyStatus(preset) {
     form.status_emoji = preset.emoji;
     form.status_text = preset.text;
@@ -479,348 +509,471 @@ async function deleteAccount() {
 </script>
 
 <template>
-    <div class="page settings-page">
+    <div ref="pageEl" class="page settings-page">
         <header class="page-head">
             <div>
-                <p class="eyebrow">Settings <span class="dot-sep">·</span> Your account</p>
+                <p class="eyebrow">Settings <span class="dot-sep">·</span> {{ current.label }}</p>
                 <h1 class="display-title">Make SmackChat yours</h1>
-                <p class="lede">Tune how you appear, how the app feels, and the workspace you call home.</p>
-            </div>
-            <div class="page-tools">
-                <Button label="Save profile" icon="pi pi-check" :loading="busy" @click="saveProfile" />
             </div>
         </header>
 
-        <div class="settings-grid">
-            <section class="panel profile-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Profile</p><h2>How you show up</h2></div>
-                    <Tag :value="roleLabel" severity="secondary" />
-                </header>
+        <div class="settings-frame">
+            <div class="settings-layout">
+                <nav class="settings-nav" aria-label="Settings sections">
+                    <RouterLink
+                        v-for="item in sections"
+                        :key="item.id"
+                        :to="{ query: route.query, hash: `#${item.id}` }"
+                        replace
+                        class="settings-link"
+                        :class="{ active: item.id === current.id }"
+                        :aria-current="item.id === current.id ? 'page' : undefined"
+                    >
+                        <i :class="item.icon" aria-hidden="true" />
+                        <span>{{ item.label }}</span>
+                        <em v-if="item.id === 'profile' && profileDirty" class="settings-unsaved" title="Unsaved changes"><span class="p-hidden-accessible">Unsaved changes</span></em>
+                    </RouterLink>
+                </nav>
 
-                <div class="profile-hero">
-                    <div class="avatar-editor">
-                        <span class="presence-avatar online">
-                            <PersonAvatar :person="auth.user" :name="auth.user.name" size="xlarge" />
-                        </span>
-                        <div class="avatar-actions">
-                            <input ref="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden @change="uploadAvatar">
-                            <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" :loading="avatarBusy" @click="avatarInput?.click()" />
-                            <Button v-if="auth.user.avatar_url" label="Remove" icon="pi pi-times" size="small" text :disabled="avatarBusy" @click="removeAvatar" />
-                        </div>
-                    </div>
-                    <div>
-                        <h2>{{ form.name || auth.user.name }}</h2>
-                        <p>{{ form.status_emoji }} {{ form.status_text || form.title || 'Available' }}</p>
-                        <small>{{ auth.user.email }} · {{ auth.user.timezone }}</small>
-                    </div>
-                </div>
+                <div class="settings-body">
+                    <form v-if="current.id === 'profile'" class="panel settings-card" @submit.prevent="saveProfile">
+                        <header class="settings-card-head">
+                            <div>
+                                <h2>Profile</h2>
+                                <p>How you show up to your teammates.</p>
+                            </div>
+                            <Tag :value="roleLabel" severity="secondary" />
+                        </header>
 
-                <div class="form-grid two">
-                    <div class="field">
-                        <label>Display name</label>
-                        <InputText v-model="form.name" fluid />
-                    </div>
-                    <div class="field">
-                        <label>Role title</label>
-                        <InputText v-model="form.title" placeholder="e.g. Design lead" fluid />
-                    </div>
-                </div>
-
-                <div class="form-grid two">
-                    <div class="field small-field">
-                        <label>Status emoji</label>
-                        <InputText v-model="form.status_emoji" maxlength="4" placeholder="🎯" />
-                    </div>
-                    <div class="field">
-                        <label>Status message</label>
-                        <InputText v-model="form.status_text" placeholder="What are you up to?" fluid />
-                    </div>
-                </div>
-
-                <div class="field">
-                    <label>Timezone</label>
-                    <Select v-model="form.timezone" :options="zones" filter fluid />
-                </div>
-
-                <div class="preset-row">
-                    <span class="form-label">Quick status</span>
-                    <div class="chip-row">
-                        <button
-                            v-for="preset in statusPresets"
-                            :key="preset.text"
-                            type="button"
-                            class="status-chip"
-                            :class="{ active: form.status_text === preset.text && form.status_emoji === preset.emoji }"
-                            @click="applyStatus(preset)"
-                        >
-                            <span>{{ preset.emoji }}</span> {{ preset.text }}
-                        </button>
-                    </div>
-                </div>
-            </section>
-
-            <section class="panel appearance-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Appearance</p><h2>How the app feels</h2></div>
-                    <Tag :value="ui.isDark ? 'Dark' : 'Light'" :severity="ui.isDark ? 'contrast' : 'secondary'" />
-                </header>
-
-                <div class="field">
-                    <label>Theme</label>
-                    <div class="theme-options">
-                        <button
-                            v-for="option in themeOptions"
-                            :key="option.value"
-                            type="button"
-                            class="theme-card"
-                            :class="{ active: ui.theme === option.value, dark: option.value === 'dark' }"
-                            @click="ui.setTheme(option.value)"
-                        >
-                            <span class="theme-preview" :class="`preview-${option.value}`">
-                                <i class="preview-side" />
-                                <i class="preview-card" />
-                                <i class="preview-card short" />
+                        <div class="settings-identity">
+                            <span class="presence-avatar online">
+                                <PersonAvatar :person="auth.user" :name="auth.user.name" size="xlarge" />
                             </span>
-                            <span><i :class="option.icon" /> {{ option.label }}</span>
-                            <i v-if="ui.theme === option.value" class="pi pi-check active-check" />
-                        </button>
-                    </div>
-                </div>
-
-                <div class="field">
-                    <label>Message density</label>
-                    <SelectButton v-model="ui.density" :options="densityOptions" option-label="label" option-value="value" @update:model-value="ui.setDensity" />
-                </div>
-
-                <div class="switch-row">
-                    <div><strong>Reduce motion</strong><small>Turn off transitions and animated flourishes.</small></div>
-                    <ToggleSwitch :model-value="ui.reduceMotion" @update:model-value="ui.setReduceMotion" />
-                </div>
-
-                <div class="switch-row">
-                    <div><strong>Message sounds</strong><small>A soft chime when a teammate messages you.</small></div>
-                    <ToggleSwitch :model-value="ui.preferences.messageSounds" @update:model-value="ui.setPreference('messageSounds', $event)" />
-                </div>
-
-                <div class="switch-row ringtone-row">
-                    <div><strong>Ringtone</strong><small>What you hear when someone calls you. Pick one to listen.</small></div>
-                    <div class="ringtone-pick">
-                        <SelectButton
-                            :model-value="ui.preferences.ringtone"
-                            :options="RINGTONES"
-                            option-label="label"
-                            option-value="value"
-                            :allow-empty="false"
-                            aria-label="Ringtone"
-                            @update:model-value="chooseRingtone"
-                        />
-                        <Button
-                            icon="pi pi-play"
-                            text
-                            rounded
-                            aria-label="Play the ringtone"
-                            v-tooltip.top="'Play'"
-                            @click="previewRingtone(ui.preferences.ringtone)"
-                        />
-                    </div>
-                </div>
-
-                <div class="switch-row">
-                    <div><strong>Notifications</strong><small>Alert you for new messages and thread replies, including when SmackChat is closed.</small></div>
-                    <ToggleSwitch :model-value="ui.preferences.desktopNotifications" @update:model-value="setNotifications" />
-                </div>
-            </section>
-
-            <section class="panel ai-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">On-Device AI (Private &amp; E2E Safe)</p><h2>AI that stays on this device</h2></div>
-                    <Tag :value="aiStatusLabel" :severity="ai.modelState === 'ready' ? 'success' : 'secondary'" />
-                </header>
-
-                <div class="detail-rows">
-                    <div><span>Engine</span><strong>{{ aiEngineName }}</strong></div>
-                    <div><span>Status</span><strong>{{ aiStatusLabel }}</strong></div>
-                    <div v-if="ai.engine === 'transformers-local'"><span>Model size</span><strong>{{ ai.modelSizeHint }}</strong></div>
-                    <div><span>Data leaving your device</span><strong>None</strong></div>
-                </div>
-
-                <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-                    <div class="ai-download-copy">
-                        <i class="pi pi-cloud-download" />
-                        <span>{{ ai.downloadLabel }}</span>
-                    </div>
-                    <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
-                </div>
-
-                <p class="fine">
-                    Rewrites, drafts, summaries, and agent actions run inside this browser tab. Message text is
-                    end-to-end encrypted and is never sent to the server for the model to read. A drafted
-                    message is posted, and a clock change runs immediately. Re-downloading picks the fastest
-                    model this browser can run.
-                </p>
-
-                <div class="ai-actions">
-                    <Button
-                        v-if="aiCanDownload"
-                        label="Download Offline AI"
-                        icon="pi pi-download"
-                        size="small"
-                        :loading="aiBusy"
-                        @click="downloadAiModel"
-                    />
-                    <Button
-                        v-if="aiCanRedownload"
-                        label="Delete & Re-download"
-                        icon="pi pi-refresh"
-                        severity="secondary"
-                        outlined
-                        size="small"
-                        :disabled="aiBusy"
-                        @click="redownloadAiModel"
-                    />
-                    <Button
-                        v-if="aiCanDelete"
-                        label="Delete Downloaded Model"
-                        icon="pi pi-trash"
-                        severity="danger"
-                        text
-                        size="small"
-                        :disabled="aiBusy"
-                        @click="deleteAiModel"
-                    />
-                    <span v-if="ai.engine === 'gemini-nano' && ai.modelState === 'ready'" class="ai-ready-badge">⚡ Gemini Nano Ready</span>
-                </div>
-            </section>
-
-            <section class="panel workspace-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Workspace</p><h2>{{ office.workspace.name }}</h2></div>
-                    <Tag :value="office.workspace.plan === 'archive' ? 'Forever archive' : `${office.workspace.retention_days}-day history`" :severity="office.workspace.plan === 'archive' ? 'success' : 'secondary'" />
-                </header>
-
-                <div class="workspace-identity">
-                    <Avatar
-                        :image="office.workspace.logo_url || undefined"
-                        :label="!office.workspace.logo_url ? office.workspace.name.slice(0, 1) : undefined"
-                        shape="circle"
-                        size="xlarge"
-                        class="ws-mark"
-                    />
-                    <div>
-                        <strong>{{ office.workspace.name }}</strong>
-                        <small>{{ roleLabel }} · {{ office.workspace.seats }} seats · {{ office.workspace.timezone }}</small>
-                        <div v-if="office.manages" class="workspace-logo-actions">
-                            <input ref="logoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden @change="uploadLogo">
-                            <Button label="Upload company logo" icon="pi pi-image" size="small" severity="secondary" text :loading="logoBusy" @click="logoInput?.click()" />
-                            <Button v-if="office.workspace.logo_url" label="Remove" icon="pi pi-times" size="small" severity="danger" text :disabled="logoBusy" @click="removeLogo" />
+                            <div class="settings-identity-copy">
+                                <strong>{{ form.name || auth.user.name }}</strong>
+                                <span>{{ form.status_emoji }} {{ form.status_text || form.title || 'Available' }}</span>
+                                <small>{{ auth.user.email }}</small>
+                            </div>
+                            <div class="settings-actions">
+                                <input ref="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Profile photo" hidden @change="uploadAvatar">
+                                <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="avatarBusy" @click="avatarInput?.click()" />
+                                <Button v-if="auth.user.avatar_url" label="Remove" aria-label="Remove photo" size="small" severity="secondary" text :disabled="avatarBusy" @click="removeAvatar" />
+                            </div>
                         </div>
-                    </div>
+
+                        <div class="setting">
+                            <div class="setting-copy"><label for="set-name">Display name</label></div>
+                            <div class="setting-control wide"><InputText id="set-name" v-model="form.name" autocomplete="name" fluid /></div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy"><label for="set-title">Role title</label></div>
+                            <div class="setting-control wide"><InputText id="set-title" v-model="form.title" placeholder="e.g. Design lead" fluid /></div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label for="set-timezone">Timezone</label>
+                                <small>Yours, not the workspace's.</small>
+                            </div>
+                            <div class="setting-control wide"><Select v-model="form.timezone" label-id="set-timezone" aria-label="Timezone" :options="zones" filter reset-filter-on-hide fluid /></div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label for="set-status">Status</label>
+                                <small>Shown beside your name.</small>
+                            </div>
+                            <div class="setting-control wide status-fields">
+                                <InputText v-model="form.status_emoji" class="status-emoji" maxlength="4" placeholder="🎯" aria-label="Status emoji" />
+                                <InputText id="set-status" v-model="form.status_text" placeholder="What are you up to?" fluid />
+                            </div>
+                        </div>
+
+                        <div class="setting stacked">
+                            <div class="setting-copy">
+                                <strong id="set-quick">Quick status</strong>
+                                <small>Pick one to set it right away.</small>
+                            </div>
+                            <div class="chip-row" role="group" aria-labelledby="set-quick">
+                                <button
+                                    v-for="preset in statusPresets"
+                                    :key="preset.text"
+                                    type="button"
+                                    class="status-chip"
+                                    :class="{ active: isStatus(preset) }"
+                                    :aria-pressed="isStatus(preset)"
+                                    :disabled="busy"
+                                    @click="applyStatus(preset)"
+                                >
+                                    <span aria-hidden="true">{{ preset.emoji }}</span> {{ preset.text }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <footer class="settings-card-foot">
+                            <span role="status">{{ profileDirty ? 'You have unsaved changes.' : '' }}</span>
+                            <Button type="submit" label="Save profile" icon="pi pi-check" :loading="busy" />
+                        </footer>
+                    </form>
+
+                    <section v-else-if="current.id === 'appearance'" class="panel settings-card">
+                        <header class="settings-card-head">
+                            <div>
+                                <h2>Appearance</h2>
+                                <p>How the app looks on this device. Changes apply right away.</p>
+                            </div>
+                        </header>
+
+                        <div class="setting stacked">
+                            <div class="setting-copy"><strong id="set-theme">Theme</strong></div>
+                            <div class="theme-options" role="group" aria-labelledby="set-theme">
+                                <button
+                                    v-for="option in themeOptions"
+                                    :key="option.value"
+                                    type="button"
+                                    class="theme-card"
+                                    :class="{ active: ui.theme === option.value }"
+                                    :aria-pressed="ui.theme === option.value"
+                                    @click="ui.setTheme(option.value)"
+                                >
+                                    <span class="theme-preview" aria-hidden="true">
+                                        <span v-for="tone in option.tones" :key="tone" class="theme-mini" :class="tone"><i /><b /><b /></span>
+                                    </span>
+                                    <span class="theme-name">
+                                        <i :class="option.icon" aria-hidden="true" /> {{ option.label }}
+                                        <i v-if="ui.theme === option.value" class="pi pi-check theme-check" aria-hidden="true" />
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <strong id="set-density">Message density</strong>
+                                <small>Compact fits more messages on the screen.</small>
+                            </div>
+                            <div class="setting-control">
+                                <SelectButton
+                                    :model-value="ui.density"
+                                    :options="densityOptions"
+                                    option-label="label"
+                                    option-value="value"
+                                    :allow-empty="false"
+                                    aria-labelledby="set-density"
+                                    @update:model-value="ui.setDensity"
+                                />
+                            </div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label id="set-motion" for="set-motion-input">Reduce motion</label>
+                                <small>Turn off transitions and animated flourishes.</small>
+                            </div>
+                            <div class="setting-control">
+                                <ToggleSwitch input-id="set-motion-input" aria-labelledby="set-motion" :model-value="ui.reduceMotion" @update:model-value="ui.setReduceMotion" />
+                            </div>
+                        </div>
+                    </section>
+
+                    <section v-else-if="current.id === 'notifications'" class="panel settings-card">
+                        <header class="settings-card-head">
+                            <div>
+                                <h2>Notifications</h2>
+                                <p>What reaches you on this device. Changes apply right away.</p>
+                            </div>
+                        </header>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label id="set-push" for="set-push-input">Notifications</label>
+                                <small>Alert you for new messages and thread replies, including when SmackChat is closed.</small>
+                            </div>
+                            <div class="setting-control">
+                                <ToggleSwitch input-id="set-push-input" aria-labelledby="set-push" :model-value="ui.preferences.desktopNotifications" @update:model-value="setNotifications" />
+                            </div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label id="set-sounds" for="set-sounds-input">Message sounds</label>
+                                <small>A soft chime when a teammate messages you.</small>
+                            </div>
+                            <div class="setting-control">
+                                <ToggleSwitch input-id="set-sounds-input" aria-labelledby="set-sounds" :model-value="ui.preferences.messageSounds" @update:model-value="ui.setPreference('messageSounds', $event)" />
+                            </div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <strong id="set-ringtone">Ringtone</strong>
+                                <small>What you hear when someone calls you. Pick one to listen.</small>
+                            </div>
+                            <div class="setting-control">
+                                <SelectButton
+                                    :model-value="ui.preferences.ringtone"
+                                    :options="RINGTONES"
+                                    option-label="label"
+                                    option-value="value"
+                                    :allow-empty="false"
+                                    aria-labelledby="set-ringtone"
+                                    @update:model-value="chooseRingtone"
+                                />
+                                <Button
+                                    icon="pi pi-play"
+                                    severity="secondary"
+                                    text
+                                    rounded
+                                    aria-label="Play the ringtone"
+                                    v-tooltip.top="'Play'"
+                                    @click="previewRingtone(ui.preferences.ringtone)"
+                                />
+                            </div>
+                        </div>
+                    </section>
+
+                    <section v-else-if="current.id === 'ai'" class="panel settings-card">
+                        <header class="settings-card-head">
+                            <div>
+                                <h2>On-device AI</h2>
+                                <p>Rewrites, drafts, summaries, and Ask AI run inside this browser tab.</p>
+                            </div>
+                            <Tag :value="aiStatusLabel" :severity="ai.modelState === 'ready' ? 'success' : 'secondary'" />
+                        </header>
+
+                        <dl class="settings-facts">
+                            <div><dt>Engine</dt><dd>{{ aiEngineName }}</dd></div>
+                            <div v-if="ai.engine === 'transformers-local'"><dt>Model size</dt><dd>{{ ai.modelSizeHint }}</dd></div>
+                            <div><dt>Data leaving your device</dt><dd>None</dd></div>
+                        </dl>
+
+                        <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
+                            <div class="ai-download-copy">
+                                <i class="pi pi-cloud-download" aria-hidden="true" />
+                                <span>{{ ai.downloadLabel }}</span>
+                            </div>
+                            <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" aria-label="Model download" />
+                        </div>
+
+                        <p v-if="ai.engine === 'gemini-nano' && ai.modelState === 'not-downloaded'" class="fine">
+                            SmackChat offers to download Chrome's model the first time you use an AI tool in a chat.
+                        </p>
+
+                        <div v-if="aiCanDownload" class="setting">
+                            <div class="setting-copy">
+                                <strong>Offline model</strong>
+                                <small>Downloads once and stays in this browser.</small>
+                            </div>
+                            <div class="setting-control">
+                                <Button label="Download offline AI" icon="pi pi-download" size="small" :loading="aiBusy" @click="downloadAiModel" />
+                            </div>
+                        </div>
+
+                        <div v-if="aiCanRedownload" class="setting">
+                            <div class="setting-copy">
+                                <strong>Start fresh</strong>
+                                <small>Deletes the model, then downloads the fastest one this browser can run.</small>
+                            </div>
+                            <div class="setting-control">
+                                <Button label="Delete and re-download" icon="pi pi-refresh" severity="secondary" outlined size="small" :disabled="aiBusy" @click="redownloadAiModel" />
+                            </div>
+                        </div>
+
+                        <div v-if="aiCanDelete" class="setting">
+                            <div class="setting-copy">
+                                <strong>Free up space</strong>
+                                <small>Removes the model from this device. You can download it again later.</small>
+                            </div>
+                            <div class="setting-control">
+                                <Button label="Delete downloaded model" icon="pi pi-trash" severity="danger" outlined size="small" :disabled="aiBusy" @click="deleteAiModel" />
+                            </div>
+                        </div>
+
+                        <p class="settings-note">
+                            <i class="pi pi-lock" aria-hidden="true" />
+                            <span>
+                                Message text is end-to-end encrypted and is never sent to the server for the model to read.
+                                When you ask AI to draft a message it is posted, and a clock change runs immediately.
+                            </span>
+                        </p>
+                    </section>
+
+                    <template v-else-if="current.id === 'workspace'">
+                        <section class="panel settings-card">
+                            <header class="settings-card-head">
+                                <div>
+                                    <h2>Workspace</h2>
+                                    <p>{{ office.manages ? 'The office everyone here shares.' : 'The office you share. Owners and admins manage it.' }}</p>
+                                </div>
+                                <Tag :value="archived ? 'Forever archive' : `${office.workspace.retention_days}-day history`" :severity="archived ? 'success' : 'secondary'" />
+                            </header>
+
+                            <div class="settings-identity">
+                                <Avatar
+                                    :image="office.workspace.logo_url || undefined"
+                                    :label="!office.workspace.logo_url ? office.workspace.name.slice(0, 1) : undefined"
+                                    shape="circle"
+                                    size="xlarge"
+                                    class="ws-mark"
+                                />
+                                <div class="settings-identity-copy">
+                                    <strong>{{ office.workspace.name }}</strong>
+                                    <small>You are {{ roleWithArticle }} · {{ office.workspace.seats }} seats · {{ office.workspace.timezone }}</small>
+                                </div>
+                                <div v-if="office.manages" class="settings-actions">
+                                    <input ref="logoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Company logo" hidden @change="uploadLogo">
+                                    <Button label="Upload company logo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="logoBusy" @click="logoInput?.click()" />
+                                    <Button v-if="office.workspace.logo_url" label="Remove" aria-label="Remove company logo" size="small" severity="secondary" text :disabled="logoBusy" @click="removeLogo" />
+                                </div>
+                            </div>
+
+                            <dl class="settings-facts">
+                                <div><dt>Office hours</dt><dd>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}</dd></div>
+                                <div><dt>Working days</dt><dd>{{ office.workspace.work_days?.length || 5 }} days a week</dd></div>
+                                <div><dt>Expected day</dt><dd>{{ minutesLabel(office.workspace.standard_day_minutes || 480) }}</dd></div>
+                                <div><dt>Break allowance</dt><dd>{{ office.workspace.break_allowance_minutes ? minutesLabel(office.workspace.break_allowance_minutes) : 'None' }}</dd></div>
+                                <div><dt>History</dt><dd>{{ archived ? 'Kept forever' : `${office.workspace.retention_days} days` }}</dd></div>
+                                <div><dt>Huddles</dt><dd>{{ archived ? `Groups up to ${office.workspace.calls?.limit || 8}` : 'One to one (free)' }}</dd></div>
+                            </dl>
+
+                            <footer class="settings-card-foot links">
+                                <Button label="Schedule" icon="pi pi-calendar" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/hours`)" />
+                                <Button label="People" icon="pi pi-users" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/members`)" />
+                                <Button label="Plans" icon="pi pi-sparkles" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/billing`)" />
+                            </footer>
+                        </section>
+
+                        <section class="panel settings-card">
+                            <header class="settings-card-head">
+                                <div>
+                                    <h2>Live delivery</h2>
+                                    <p>How messages and calls arrive. If the live connection drops, chat falls back to polling and keeps working.</p>
+                                </div>
+                                <Tag :value="realtimeTagLabel" :severity="realtimeTagSeverity" />
+                            </header>
+
+                            <dl class="settings-facts">
+                                <div><dt>Messages and calls</dt><dd>{{ realtimeLabel }}</dd></div>
+                                <div v-if="office.workspace.realtime?.masked"><dt>Workspace key</dt><dd>{{ office.workspace.realtime.masked }}</dd></div>
+                            </dl>
+
+                            <form v-if="office.isOwner" class="setting stacked" @submit.prevent="saveAblyKey">
+                                <div class="setting-copy">
+                                    <label for="set-ably">Your own Ably key</label>
+                                    <small id="set-ably-help">
+                                        Stored encrypted, never shown again, and only used to mint short-lived tokens for people in this
+                                        workspace. Without one, the server key is used, or polling when there is none.
+                                    </small>
+                                </div>
+                                <Password
+                                    v-model="ablyKey"
+                                    input-id="set-ably"
+                                    :input-props="{ autocomplete: 'off', 'aria-describedby': 'set-ably-help' }"
+                                    toggle-mask
+                                    :feedback="false"
+                                    placeholder="appId.keyId:secret"
+                                    fluid
+                                />
+                                <div class="settings-actions">
+                                    <Button type="submit" label="Save key" icon="pi pi-check" size="small" :loading="ablyBusy" :disabled="!ablyKey.trim()" />
+                                    <Button label="Test connection" icon="pi pi-bolt" severity="secondary" outlined size="small" :loading="ablyTesting" v-tooltip.top="'Checks the saved key'" @click="testRealtime" />
+                                    <Button v-if="office.workspace.realtime?.custom" label="Remove key" icon="pi pi-trash" severity="danger" text size="small" @click="removeAblyKey" />
+                                </div>
+                            </form>
+                            <p v-else class="fine">Only the workspace owner can change the Ably key.</p>
+                        </section>
+
+                        <section v-if="!office.isOwner" class="panel settings-card danger">
+                            <div class="setting">
+                                <div class="setting-copy">
+                                    <h2>Leave this workspace</h2>
+                                    <small>Your messages stay. You lose access until you are invited again.</small>
+                                </div>
+                                <div class="setting-control">
+                                    <Button label="Leave" icon="pi pi-sign-out" severity="danger" outlined size="small" @click="leaveWorkspace" />
+                                </div>
+                            </div>
+                        </section>
+                        <p v-else class="fine settings-aside">The owner stays with the workspace. Transfer ownership is not available yet.</p>
+                    </template>
+
+                    <template v-else>
+                        <section class="panel settings-card">
+                            <header class="settings-card-head">
+                                <div>
+                                    <h2>Account</h2>
+                                    <p>Your sign-in and the data that belongs to you.</p>
+                                </div>
+                            </header>
+
+                            <dl class="settings-facts account-facts">
+                                <div><dt>Email</dt><dd>{{ auth.user.email }}</dd></div>
+                                <div><dt>Workspaces</dt><dd>{{ auth.user.workspaces?.length || 1 }}</dd></div>
+                                <div><dt>Last seen</dt><dd>{{ auth.user.last_seen_at ? timeAgo(auth.user.last_seen_at) : 'Just now' }}</dd></div>
+                                <div><dt>Locale</dt><dd>{{ locale }}</dd></div>
+                            </dl>
+
+                            <div class="setting">
+                                <div class="setting-copy">
+                                    <strong>Your data</strong>
+                                    <small>Your profile, messages, and attendance in one JSON file.</small>
+                                </div>
+                                <div class="setting-control">
+                                    <Button label="Download my data" icon="pi pi-download" severity="secondary" outlined size="small" @click="downloadMyData" />
+                                </div>
+                            </div>
+
+                            <div class="setting">
+                                <div class="setting-copy">
+                                    <strong>Command palette</strong>
+                                    <small>Search messages and people, or jump to any page.</small>
+                                </div>
+                                <div class="setting-control">
+                                    <Button label="Open command palette" icon="pi pi-search" severity="secondary" outlined size="small" @click="ui.openCommand()" />
+                                </div>
+                            </div>
+
+                            <p class="settings-note">
+                                <i class="pi pi-lock" aria-hidden="true" />
+                                <span>
+                                    Message text is encrypted on this device before it is sent. The server stores and delivers the
+                                    ciphertext, and only devices in the conversation can read it. The history window is controlled by
+                                    the workspace plan.
+                                </span>
+                            </p>
+                        </section>
+
+                        <section class="panel settings-card danger">
+                            <div class="setting">
+                                <div class="setting-copy">
+                                    <h2>Delete account</h2>
+                                    <small>Removes your profile and signs you out everywhere. This cannot be undone.</small>
+                                </div>
+                                <div class="setting-control">
+                                    <Button label="Delete account" icon="pi pi-trash" severity="danger" outlined size="small" @click="deleteOpen = true" />
+                                </div>
+                            </div>
+                        </section>
+                    </template>
                 </div>
-
-                <div class="detail-rows">
-                    <div><span>Your role</span><strong>{{ roleLabel }}</strong></div>
-                    <div><span>Office hours</span><strong>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}</strong></div>
-                    <div><span>Break allowance</span><strong>{{ office.workspace.break_allowance_minutes ? minutesLabel(office.workspace.break_allowance_minutes) : 'None' }}</strong></div>
-                    <div><span>Expected day</span><strong>{{ minutesLabel(office.workspace.standard_day_minutes || 480) }}</strong></div>
-                    <div><span>Working days</span><strong>{{ office.workspace.work_days?.length || 5 }} days a week</strong></div>
-                    <div><span>History</span><strong>{{ office.workspace.plan === 'archive' ? 'Kept forever' : `${office.workspace.retention_days} days` }}</strong></div>
-                    <div><span>Huddles</span><strong>{{ office.workspace.plan === 'archive' ? `Groups up to ${office.workspace.calls?.limit || 8}` : 'One to one (free)' }}</strong></div>
-                </div>
-
-                <div class="workspace-actions">
-                    <Button label="Schedule" icon="pi pi-calendar" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/hours`)" />
-                    <Button label="People" icon="pi pi-users" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/members`)" />
-                    <Button label="Plans" icon="pi pi-sparkles" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/billing`)" />
-                </div>
-
-                <Divider />
-
-                <div v-if="!office.isOwner" class="danger-zone">
-                    <div>
-                        <strong>Leave this workspace</strong>
-                        <p>Your messages stay. You lose access until you are invited again.</p>
-                    </div>
-                    <Button label="Leave" icon="pi pi-sign-out" severity="danger" text @click="leaveWorkspace" />
-                </div>
-                <p v-else class="fine">The owner stays with the workspace. Transfer ownership is not available yet.</p>
-            </section>
-
-            <section class="panel realtime-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Realtime</p><h2>Live delivery</h2></div>
-                    <Tag :value="realtimeTagLabel" :severity="realtimeTagSeverity" />
-                </header>
-
-                <div class="detail-rows">
-                    <div><span>Messages and calls</span><strong>{{ realtimeLabel }}</strong></div>
-                    <div v-if="office.workspace.realtime?.masked"><span>Workspace key</span><strong>{{ office.workspace.realtime.masked }}</strong></div>
-                    <div><span>Fallback</span><strong>Polling — chat always works</strong></div>
-                    <div><span>Ably app id</span><strong>{{ office.workspace.realtime?.mode === 'workspace' ? 'This workspace' : 'Server default' }}</strong></div>
-                </div>
-
-                <template v-if="office.isOwner">
-                    <div class="field realtime-key-field">
-                        <label>Your own Ably key</label>
-                        <Password
-                            v-model="ablyKey"
-                            toggle-mask
-                            :feedback="false"
-                            placeholder="appId.keyId:secret"
-                            autocomplete="off"
-                            fluid
-                        />
-                    </div>
-                    <p class="fine">
-                        Bring the office's own Ably app. The key is stored encrypted, never shown again, and only used to mint
-                        short-lived tokens for people in this workspace. Leave it empty to use the server key, or use polling
-                        when neither is set. Test connection checks the saved key.
-                    </p>
-                    <div class="workspace-actions">
-                        <Button label="Save key" icon="pi pi-check" size="small" :loading="ablyBusy" :disabled="!ablyKey.trim()" @click="saveAblyKey" />
-                        <Button label="Test connection" icon="pi pi-bolt" severity="secondary" outlined size="small" :loading="ablyTesting" @click="testRealtime" />
-                        <Button v-if="office.workspace.realtime?.custom" label="Remove key" icon="pi pi-trash" severity="danger" text size="small" @click="removeAblyKey" />
-                    </div>
-                </template>
-                <p v-else class="fine">Only the workspace owner can change the Ably key.</p>
-            </section>
-
-            <section class="panel activity-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Account</p><h2>At a glance</h2></div>
-                </header>
-                <div class="detail-rows">
-                    <div><span>Email</span><strong>{{ auth.user.email }}</strong></div>
-                    <div><span>Workspaces</span><strong>{{ auth.user.workspaces?.length || 1 }}</strong></div>
-                    <div><span>Last seen</span><strong>{{ auth.user.last_seen_at ? timeAgo(auth.user.last_seen_at) : 'Just now' }}</strong></div>
-                    <div><span>Locale</span><strong>{{ locale }}</strong></div>
-                </div>
-                <Divider />
-                <div class="account-note">
-                    <i class="pi pi-lock" />
-                    <p>Message text is encrypted on this device before it is sent. The server stores and delivers the ciphertext, and only devices in the conversation can read it. The history window is controlled by the workspace plan.</p>
-                </div>
-
-                <div class="workspace-actions">
-                    <Button label="Download my data" icon="pi pi-download" severity="secondary" outlined size="small" @click="downloadMyData" />
-                    <Button label="Delete account" icon="pi pi-trash" severity="danger" text size="small" @click="deleteOpen = true" />
-                    <Button label="Open command palette" icon="pi pi-search" severity="secondary" outlined size="small" @click="ui.openCommand()" />
-                </div>
-            </section>
+            </div>
         </div>
 
         <Dialog v-model:visible="deleteOpen" modal header="Delete account" :style="{ width: 'min(92vw, 440px)' }">
-            <p>
-                This removes your profile and signs you out everywhere. Workspaces where you are the only member are deleted.
-                Messages you sent stay in their conversations without your name.
-            </p>
-            <div class="field">
-                <label>Confirm with your password</label>
-                <Password v-model="deletePassword" toggle-mask :feedback="false" placeholder="Current password" fluid />
-            </div>
+            <form id="delete-account" class="form-stack" @submit.prevent="deleteAccount">
+                <p>
+                    This removes your profile and signs you out everywhere. Workspaces where you are the only member are deleted.
+                    Messages you sent stay in their conversations without your name.
+                </p>
+                <div class="field">
+                    <label for="delete-password">Confirm with your password</label>
+                    <Password v-model="deletePassword" input-id="delete-password" :input-props="{ autocomplete: 'current-password' }" toggle-mask :feedback="false" placeholder="Current password" fluid />
+                </div>
+            </form>
             <template #footer>
                 <Button label="Cancel" text severity="secondary" @click="deleteOpen = false" />
-                <Button label="Delete account" severity="danger" :loading="deleting" :disabled="!deletePassword" @click="deleteAccount" />
+                <Button type="submit" form="delete-account" label="Delete account" severity="danger" :loading="deleting" :disabled="!deletePassword" />
             </template>
         </Dialog>
     </div>
