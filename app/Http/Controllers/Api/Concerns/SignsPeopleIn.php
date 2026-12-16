@@ -7,6 +7,7 @@ use App\Models\Invitation;
 use App\Models\RegistrationChallenge;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ trait SignsPeopleIn
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+        $location = $this->sharedLocation($request);
 
         $email = strtolower($data['email']);
         $throttleKey = 'login|'.$email.'|'.$request->ip();
@@ -54,6 +56,8 @@ trait SignsPeopleIn
         }
 
         RateLimiter::clear($throttleKey);
+        // After the password, so a stranger learns nothing about the office.
+        app(OfficePresence::class)->assertMaySignIn($user, $location, $request->ip());
 
         return $user;
     }
@@ -149,6 +153,11 @@ trait SignsPeopleIn
                 'name' => ['required', 'string', 'max:80'],
                 'password' => ['required', 'confirmed', Password::min(8)],
             ]);
+            app(OfficePresence::class)->assertMayJoin(
+                $invitation->workspace,
+                $this->sharedLocation($request),
+                $request->ip(),
+            );
 
             $user = User::query()->create([
                 'name' => $data['name'],

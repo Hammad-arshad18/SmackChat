@@ -5,6 +5,7 @@ import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { readLocation } from '@/lib/place';
 import { dateFromTime, formatFullDay, isoDate, minutesLabel, timeFromDate, wallClockLabel } from '@/time';
 
 const office = useOfficeStore();
@@ -46,6 +47,8 @@ const holiday = reactive({ name: '', observed_on: null, repeats_yearly: false })
 const workspaceForm = reactive({ name: '', timezone: 'UTC' });
 const locationForm = reactive({
     location_restricted: false,
+    location_mode: 'either',
+    location_guards_login: false,
     location_latitude: null,
     location_longitude: null,
     location_radius_m: 250,
@@ -53,6 +56,13 @@ const locationForm = reactive({
 });
 const locating = ref(false);
 const viewerIp = ref('');
+const viewerNetwork = ref('');
+const placeModes = [
+    { label: 'Office Wi‑Fi or location', value: 'either' },
+    { label: 'Office Wi‑Fi only', value: 'network' },
+    { label: 'Location only', value: 'location' },
+    { label: 'Office Wi‑Fi and location', value: 'both' },
+];
 
 const today = computed(() => schedule.value?.today);
 const windowMinutes = computed(() => {
@@ -98,6 +108,11 @@ const liveRows = computed(() => {
     return [...byUser.values()];
 });
 const canEdit = computed(() => office.manages);
+const canEditPlace = computed(() => office.isOwner);
+const usesLocation = computed(() => locationForm.location_mode !== 'network');
+const usesNetwork = computed(() => locationForm.location_mode !== 'location');
+const hasPin = computed(() => locationForm.location_latitude !== null && locationForm.location_longitude !== null);
+const pinUrl = computed(() => `https://www.google.com/maps?q=${locationForm.location_latitude},${locationForm.location_longitude}`);
 
 onMounted(load);
 
@@ -124,11 +139,19 @@ function applySchedule(next) {
     breakAllowance.value = next.break_allowance_minutes ?? 0;
     timesheetIds.value = next.timesheet?.members.map((person) => person.id) || [];
     locationForm.location_restricted = !!next.location_restricted;
+    locationForm.location_guards_login = !!next.location_guards_login;
+    // `both` is also what an office has before anyone chose. Until that rule
+    // could work (a pin and an IP), offer the easier one.
+    const unchosen = !next.location_restricted
+        && next.location_mode === 'both'
+        && (next.location_latitude === null || !next.location_allowed_ips?.length);
+    locationForm.location_mode = unchosen ? 'either' : next.location_mode;
     locationForm.location_latitude = next.location_latitude ?? null;
     locationForm.location_longitude = next.location_longitude ?? null;
     locationForm.location_radius_m = next.location_radius_m ?? 250;
     locationForm.location_allowed_ips_text = (next.location_allowed_ips || []).join('\n');
     viewerIp.value = next.viewer_ip || '';
+    viewerNetwork.value = next.viewer_network || '';
 }
 
 function allowedIpsList() {
@@ -147,11 +170,15 @@ async function save() {
             work_end: timeFromDate(endTime.value),
             break_allowance_minutes: breakAllowance.value,
             work_days: form.work_days,
-            location_restricted: locationForm.location_restricted,
-            location_latitude: locationForm.location_latitude,
-            location_longitude: locationForm.location_longitude,
-            location_radius_m: locationForm.location_radius_m,
-            location_allowed_ips: allowedIpsList(),
+            ...(canEditPlace.value ? {
+                location_restricted: locationForm.location_restricted,
+                location_mode: locationForm.location_mode,
+                location_guards_login: locationForm.location_guards_login,
+                location_latitude: locationForm.location_latitude,
+                location_longitude: locationForm.location_longitude,
+                location_radius_m: locationForm.location_radius_m,
+                location_allowed_ips: allowedIpsList(),
+            } : {}),
         });
         applySchedule(data.schedule);
 
@@ -228,9 +255,18 @@ function holidayDate(item) {
 async function useMyLocation() {
     locating.value = true;
     try {
-        const coords = await office.readLocation();
+        const coords = await readLocation();
         locationForm.location_latitude = Number(coords.latitude.toFixed(7));
         locationForm.location_longitude = Number(coords.longitude.toFixed(7));
+        if (coords.accuracy > locationForm.location_radius_m) {
+            toast.add({
+                severity: 'warn',
+                summary: 'Check the pin',
+                detail: `This device only knows its position to within ${Math.round(coords.accuracy)} m. Open the map link and correct the numbers if the pin is off.`,
+                life: 6000,
+            });
+            return;
+        }
         toast.add({ severity: 'success', summary: 'Location captured', detail: 'Save the schedule to apply this checkpoint.', life: 2800 });
     } catch (error) {
         toast.add({ severity: 'warn', summary: 'Location', detail: error?.message || errorText(error), life: 3500 });
@@ -240,7 +276,7 @@ async function useMyLocation() {
 }
 
 function useViewerIp() {
-    if (!viewerIp.value) {
+    if (!viewerNetwork.value) {
         toast.add({
             severity: 'warn',
             summary: 'Network',
@@ -251,15 +287,15 @@ function useViewerIp() {
     }
 
     const existing = allowedIpsList();
-    if (!existing.includes(viewerIp.value)) {
-        existing.push(viewerIp.value);
+    if (!existing.includes(viewerNetwork.value)) {
+        existing.push(viewerNetwork.value);
         locationForm.location_allowed_ips_text = existing.join('\n');
     }
 
     toast.add({
         severity: 'success',
         summary: 'Office IP added',
-        detail: `${viewerIp.value} will be allowed after you save.`,
+        detail: `${viewerNetwork.value} will be allowed after you save.`,
         life: 2800,
     });
 }
@@ -476,108 +512,137 @@ function useViewerIp() {
             <section class="panel location-panel">
                 <header class="card-head">
                     <div><p class="card-kicker">Presence</p><h2>Office check-in guard</h2></div>
-                    <Tag :value="locationForm.location_restricted ? 'On' : 'Off by default'" :severity="locationForm.location_restricted ? 'warn' : 'secondary'" />
+                    <Tag :value="locationForm.location_restricted ? 'On' : 'Off'" :severity="locationForm.location_restricted ? 'warn' : 'secondary'" />
                 </header>
-                <p class="fine">When on, check-in and checkout need both GPS inside the radius and the office public IP. Either alone is too easy to fake from home.</p>
+                <p class="fine">Choose where people have to be to check in, start or end a break, and check out.</p>
+                <p v-if="!canEditPlace" class="fine">Only the workspace owner can change this.</p>
                 <div class="switch-row">
                     <div>
-                        <strong>Require office presence</strong>
-                        <small>GPS near the pin and connection from an approved office network IP.</small>
+                        <strong>Only allow punches from the office</strong>
+                        <small>Applies to everyone, including the owner.</small>
                     </div>
-                    <ToggleSwitch v-model="locationForm.location_restricted" :disabled="!canEdit" />
+                    <ToggleSwitch v-model="locationForm.location_restricted" :disabled="!canEditPlace" aria-label="Only allow punches from the office" />
                 </div>
-                <div class="form-grid two" :class="{ 'is-dimmed': !locationForm.location_restricted }">
+                <div v-if="locationForm.location_restricted" class="place-rule">
                     <div class="field">
-                        <label>Latitude</label>
-                        <InputNumber
-                            v-model="locationForm.location_latitude"
-                            :min-fraction-digits="4"
-                            :max-fraction-digits="7"
-                            :min="-90"
-                            :max="90"
-                            :disabled="!canEdit || !locationForm.location_restricted"
+                        <label id="place-mode">What counts as being at the office</label>
+                        <Select
+                            v-model="locationForm.location_mode"
+                            aria-labelledby="place-mode"
+                            :options="placeModes"
+                            option-label="label"
+                            option-value="value"
+                            :disabled="!canEditPlace"
                             fluid
                         />
+                        <small class="fine">Asking for both is the hardest to fake.</small>
                     </div>
-                    <div class="field">
-                        <label>Longitude</label>
-                        <InputNumber
-                            v-model="locationForm.location_longitude"
-                            :min-fraction-digits="4"
-                            :max-fraction-digits="7"
-                            :min="-180"
-                            :max="180"
-                            :disabled="!canEdit || !locationForm.location_restricted"
+                    <div class="switch-row">
+                        <div>
+                            <strong>Also require it to sign in</strong>
+                            <small>People can only sign in to SmackChat from the office. The owner can always sign in, and anyone already signed in stays signed in.</small>
+                        </div>
+                        <ToggleSwitch v-model="locationForm.location_guards_login" :disabled="!canEditPlace" aria-label="Also require it to sign in" />
+                    </div>
+
+                    <template v-if="usesLocation">
+                        <div class="form-grid two">
+                            <div class="field">
+                                <label for="place-latitude">Latitude</label>
+                                <InputNumber
+                                    v-model="locationForm.location_latitude"
+                                    input-id="place-latitude"
+                                    :min-fraction-digits="4"
+                                    :max-fraction-digits="7"
+                                    :min="-90"
+                                    :max="90"
+                                    :disabled="!canEditPlace"
+                                    fluid
+                                />
+                            </div>
+                            <div class="field">
+                                <label for="place-longitude">Longitude</label>
+                                <InputNumber
+                                    v-model="locationForm.location_longitude"
+                                    input-id="place-longitude"
+                                    :min-fraction-digits="4"
+                                    :max-fraction-digits="7"
+                                    :min="-180"
+                                    :max="180"
+                                    :disabled="!canEditPlace"
+                                    fluid
+                                />
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="place-radius">Allowed radius (meters)</label>
+                            <InputNumber
+                                v-model="locationForm.location_radius_m"
+                                input-id="place-radius"
+                                :min="25"
+                                :max="100000"
+                                suffix=" m"
+                                :disabled="!canEditPlace"
+                                fluid
+                            />
+                        </div>
+                        <div class="place-actions">
+                            <Button
+                                v-if="canEditPlace"
+                                type="button"
+                                label="Use my current location"
+                                icon="pi pi-map-marker"
+                                severity="secondary"
+                                outlined
+                                size="small"
+                                :loading="locating"
+                                @click="useMyLocation"
+                            />
+                            <a v-if="hasPin" :href="pinUrl" class="text-link" target="_blank" rel="noopener noreferrer">Check the pin on a map <i class="pi pi-external-link" /></a>
+                        </div>
+                    </template>
+
+                    <div v-if="usesNetwork" class="field">
+                        <label for="place-ips">Approved office Wi‑Fi (public IPs)</label>
+                        <Textarea
+                            id="place-ips"
+                            v-model="locationForm.location_allowed_ips_text"
+                            rows="4"
+                            auto-resize
+                            :disabled="!canEditPlace"
+                            placeholder="One public IP or CIDR per line"
                             fluid
                         />
+                        <div v-if="canEditPlace" class="place-actions">
+                            <Button
+                                type="button"
+                                label="Add the Wi‑Fi I am on now"
+                                icon="pi pi-wifi"
+                                severity="secondary"
+                                outlined
+                                size="small"
+                                :disabled="!viewerNetwork"
+                                @click="useViewerIp"
+                            />
+                        </div>
+                        <div class="presence-help">
+                            <p>A browser cannot see the name of a Wi‑Fi network, so SmackChat recognises yours by its public IP address.</p>
+                            <ol>
+                                <li>Connect this device to the <em>office Wi‑Fi</em> (not mobile data, not home Wi‑Fi).</li>
+                                <li>Open this page there and choose <strong>Add the Wi‑Fi I am on now</strong>.</li>
+                                <li>Save the schedule.</li>
+                            </ol>
+                            <p>
+                                If your internet provider changes the office IP, add the new one here. A fixed IP avoids that. For a whole range, paste a CIDR such as <code>203.0.113.0/24</code>.
+                            </p>
+                            <p v-if="viewerIp" class="presence-help-current">
+                                This device is currently seen as <code>{{ viewerIp }}</code><template v-if="viewerIp === '127.0.0.1' || viewerIp === '::1'">. That is local testing only. On the live site this will be your real office public IP</template>.
+                            </p>
+                            <p v-else class="presence-help-current">
+                                Could not read this device’s IP yet. Refresh the page while on office Wi‑Fi.
+                            </p>
+                        </div>
                     </div>
-                </div>
-                <div class="field" :class="{ 'is-dimmed': !locationForm.location_restricted }">
-                    <label>Allowed radius (meters)</label>
-                    <InputNumber
-                        v-model="locationForm.location_radius_m"
-                        :min="25"
-                        :max="100000"
-                        suffix=" m"
-                        :disabled="!canEdit || !locationForm.location_restricted"
-                        fluid
-                    />
-                </div>
-                <div class="field" :class="{ 'is-dimmed': !locationForm.location_restricted }">
-                    <label>Approved office IPs</label>
-                    <Textarea
-                        v-model="locationForm.location_allowed_ips_text"
-                        rows="4"
-                        auto-resize
-                        :disabled="!canEdit || !locationForm.location_restricted"
-                        placeholder="One public IP or CIDR per line"
-                        fluid
-                    />
-                    <div class="presence-help">
-                        <p><strong>How to get the office IP</strong></p>
-                        <ol>
-                            <li>Connect this device to the <em>office Wi‑Fi</em> (not mobile data, not home Wi‑Fi).</li>
-                            <li>Open this Schedule page here, then tap <strong>Add this device’s IP</strong>.</li>
-                            <li>Save the schedule. That public IP is what SmackChat sees on check-in.</li>
-                        </ol>
-                        <p>
-                            Prefer a whole office range? Ask IT for the office WAN/CIDR (example <code>203.0.113.0/24</code>) and paste one entry per line.
-                        </p>
-                        <p v-if="viewerIp" class="presence-help-current">
-                            This device is currently seen as <code>{{ viewerIp }}</code>
-                            <template v-if="viewerIp === '127.0.0.1' || viewerIp === '::1'">
-                                — local testing only. On a live site this will be your real office public IP.
-                            </template>
-                        </p>
-                        <p v-else class="presence-help-current">
-                            Could not read this device’s IP yet. Refresh the page while on office Wi‑Fi.
-                        </p>
-                    </div>
-                </div>
-                <div class="dialog-actions" style="justify-content: flex-start; margin-top: 4px; gap: 8px;">
-                    <Button
-                        v-if="canEdit"
-                        type="button"
-                        label="Use my current location"
-                        icon="pi pi-map-marker"
-                        severity="secondary"
-                        outlined
-                        size="small"
-                        :loading="locating"
-                        :disabled="!locationForm.location_restricted"
-                        @click="useMyLocation"
-                    />
-                    <Button
-                        v-if="canEdit"
-                        type="button"
-                        label="Add this device’s IP"
-                        icon="pi pi-wifi"
-                        severity="secondary"
-                        outlined
-                        size="small"
-                        :disabled="!locationForm.location_restricted || !viewerIp"
-                        @click="useViewerIp"
-                    />
                 </div>
             </section>
 

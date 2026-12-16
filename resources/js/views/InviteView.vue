@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api, { ensureCsrf, errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
+import { sendFromPlace } from '@/lib/place';
 import { useAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -31,7 +32,7 @@ async function accept() {
     try {
         await ensureCsrf();
         const payload = auth.user ? {} : form.value;
-        const { data } = await api.post(`/invitations/${route.params.token}/accept`, payload);
+        const { data } = await sendFromPlace((coords) => api.post(`/invitations/${route.params.token}/accept`, { ...payload, ...coords }));
         const password = auth.user ? null : form.value.password;
         await auth.adopt(data.user, password);
         router.push(`/w/${data.workspace_slug}`);

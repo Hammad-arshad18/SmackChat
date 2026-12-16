@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import api, { ensureCsrf } from '@/api';
 import { ensureDevice, forgetEncryption, unlockEncryption } from '@/e2e';
 import { clearAttachmentCache } from '@/lib/attachments';
+import { sendFromPlace } from '@/lib/place';
 import { disablePush } from '@/push';
 
 export const useAuthStore = defineStore('auth', {
@@ -59,7 +60,7 @@ export const useAuthStore = defineStore('auth', {
         },
         async login(payload) {
             await ensureCsrf();
-            const { data } = await api.post('/login', payload);
+            const { data } = await sendFromPlace((coords) => api.post('/login', { ...payload, ...coords }));
             this.user = data.user;
             this.ready = true;
             if (data.user?.id) {

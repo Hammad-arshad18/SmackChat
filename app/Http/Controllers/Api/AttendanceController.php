@@ -49,9 +49,6 @@ class AttendanceController extends ApiController
     {
         $data = $request->validate([
             'action' => ['required', Rule::in(['check_in', 'break_in', 'break_out', 'check_out'])],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'accuracy' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $workspace = $this->workspace($request);
@@ -59,11 +56,7 @@ class AttendanceController extends ApiController
             $workspace,
             $request->user(),
             $data['action'],
-            [
-                'latitude' => $data['latitude'] ?? null,
-                'longitude' => $data['longitude'] ?? null,
-                'accuracy' => $data['accuracy'] ?? null,
-            ],
+            $this->sharedLocation($request),
             $request->ip(),
         );
         $day = $attendance->presentDay($result['day']);

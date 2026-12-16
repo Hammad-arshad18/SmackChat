@@ -1660,6 +1660,31 @@ kbd {
     line-height: 1.5;
 }
 
+.place-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.place-rule {
+    display: grid;
+    gap: 14px;
+    margin-top: 4px;
+}
+
+.place-rule .presence-help {
+    margin-top: 4px;
+}
+
+.place-rule .presence-help p {
+    margin: 0;
+}
+
+.place-rule .presence-help p + p {
+    margin-top: 8px;
+}
+
 .presence-help {
     margin-top: 10px;
     padding: 12px 14px;
@@ -1942,6 +1967,10 @@ kbd {
 .switch-row > div {
     display: grid;
     gap: 2px;
+}
+
+.switch-row > .p-toggleswitch {
+    flex-shrink: 0;
 }
 
 .switch-row strong {
@@ -6543,11 +6572,6 @@ kbd {
 
 .auth-otp {
     width: 100%;
-}
-
-.is-dimmed {
-    opacity: 0.55;
-    pointer-events: none;
 }
 
 .thread-tools {
