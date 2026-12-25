@@ -16,6 +16,39 @@ return [
     // records to be destroyed after a fixed number of days.
     'attendance_retention_days' => (int) env('SMACKCHAT_ATTENDANCE_RETENTION_DAYS', 0),
 
+    // Files in chat. This is the allowlist: what is not here is refused. `mime` is
+    // what a file is stored and served as; `contents` is what its bytes must turn
+    // out to be (App\Support\UploadRules), whatever it is called.
+    'uploads' => [
+        // How long an upload or download link works.
+        'url_minutes' => 10,
+        'max_bytes' => [
+            'image' => 20 * 1024 * 1024,
+            'video' => 20 * 1024 * 1024,
+            'file' => 20 * 1024 * 1024,
+        ],
+        'types' => [
+            'jpg' => ['kind' => 'image', 'mime' => 'image/jpeg', 'contents' => ['image/jpeg']],
+            'jpeg' => ['kind' => 'image', 'mime' => 'image/jpeg', 'contents' => ['image/jpeg']],
+            'png' => ['kind' => 'image', 'mime' => 'image/png', 'contents' => ['image/png']],
+            'gif' => ['kind' => 'image', 'mime' => 'image/gif', 'contents' => ['image/gif']],
+            'webp' => ['kind' => 'image', 'mime' => 'image/webp', 'contents' => ['image/webp']],
+            'mp4' => ['kind' => 'video', 'mime' => 'video/mp4', 'contents' => ['video/mp4', 'video/x-m4v', 'video/quicktime', 'video/3gpp*']],
+            'mov' => ['kind' => 'video', 'mime' => 'video/quicktime', 'contents' => ['video/quicktime', 'video/mp4', 'video/x-m4v']],
+            'webm' => ['kind' => 'video', 'mime' => 'video/webm', 'contents' => ['video/webm', 'video/x-matroska']],
+            'pdf' => ['kind' => 'file', 'mime' => 'application/pdf', 'contents' => ['application/pdf']],
+            'txt' => ['kind' => 'file', 'mime' => 'text/plain', 'contents' => ['text/*']],
+            'md' => ['kind' => 'file', 'mime' => 'text/plain', 'contents' => ['text/*']],
+            'log' => ['kind' => 'file', 'mime' => 'text/plain', 'contents' => ['text/*']],
+            'csv' => ['kind' => 'file', 'mime' => 'text/csv', 'contents' => ['text/*']],
+            'doc' => ['kind' => 'file', 'mime' => 'application/msword', 'contents' => ['application/x-ole-storage', 'text/rtf']],
+            'docx' => ['kind' => 'file', 'mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'contents' => ['application/zip']],
+            'xls' => ['kind' => 'file', 'mime' => 'application/vnd.ms-excel', 'contents' => ['application/x-ole-storage']],
+            'xlsx' => ['kind' => 'file', 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'contents' => ['application/zip']],
+            'zip' => ['kind' => 'file', 'mime' => 'application/zip', 'contents' => ['application/zip']],
+        ],
+    ],
+
     // Huddles. The free (standard) plan is one-to-one; the archive plan adds
     // group huddles. Media is peer to peer, so this is a seat cap for the mesh.
     'call_group_limit' => (int) env('SMACKCHAT_CALL_GROUP_LIMIT', 8),

@@ -1,0 +1,352 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Attachment;
+use App\Models\AttachmentUpload;
+use App\Models\User;
+use App\Services\ChatFiles;
+use App\Services\WorkspaceProvisioner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use RuntimeException;
+use Tests\Support\E2eParty;
+use Tests\TestCase;
+
+/** Chat files in R2. The bucket is a fake disk: nothing here reaches the network. */
+class AttachmentStorageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $owner;
+
+    private User $member;
+
+    private string $slug;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'filesystems.disks.r2.key' => 'test-key',
+            'filesystems.disks.r2.secret' => 'test-secret',
+        ]);
+        Storage::fake('r2');
+
+        $this->owner = User::factory()->create();
+        $workspace = app(WorkspaceProvisioner::class)->create($this->owner, 'Northwind Studio', 'Asia/Dubai');
+        $this->slug = $workspace->slug;
+        $this->member = $this->join();
+    }
+
+    public function test_a_file_is_uploaded_confirmed_downloaded_and_deleted(): void
+    {
+        $link = $this->issue($this->owner, 'general', 'Q4 plan.png', strlen($this->png()))->assertCreated();
+        $link->assertJsonPath('method', 'PUT')->assertJsonPath('headers.Content-Type', 'image/png');
+
+        $upload = AttachmentUpload::query()->sole();
+        $this->assertMatchesRegularExpression('#^chats/'.$upload->channel_id.'/[0-9a-f-]{36}\.png$#', $upload->path);
+        $this->assertStringNotContainsString('plan', $upload->path);
+        $this->assertEqualsWithDelta(600, now()->diffInSeconds($upload->expires_at), 5);
+
+        Storage::disk('r2')->put($upload->path, $this->png());
+        $attachment = $this->confirm($this->owner, 'general', $link->json('upload'))
+            ->assertCreated()
+            ->assertJsonPath('attachment.name', 'Q4 plan.png')
+            ->assertJsonPath('attachment.mime', 'image/png')
+            ->assertJsonPath('attachment.width', 30)
+            ->assertJsonPath('attachment.direct', true)
+            ->json('attachment');
+
+        $row = Attachment::query()->sole();
+        $this->assertSame('r2', $row->disk);
+        $this->assertMatchesRegularExpression('#^chats/'.$row->channel_id.'/[0-9a-f-]{36}\.png$#', $row->path);
+        Storage::disk('r2')->assertExists($row->path);
+
+        // The key the upload link points at is empty again, so the link cannot change the file.
+        $this->assertNotSame($upload->path, $row->path);
+        Storage::disk('r2')->assertMissing($upload->path);
+
+        $this->actingAs($this->member, 'sanctum')->getJson("/api/attachments/{$attachment['ref']}/link")
+            ->assertOk()
+            ->assertJsonStructure(['url', 'expires_at']);
+        // The mobile app still loads it through this server.
+        $this->actingAs($this->member, 'sanctum')->get($attachment['url'])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+
+        $this->actingAs($this->owner, 'sanctum')->deleteJson("/api/attachments/{$attachment['ref']}")->assertOk();
+        Storage::disk('r2')->assertMissing($row->path);
+        $this->assertModelMissing($row);
+        $this->getJson("/api/attachments/{$attachment['ref']}/link")->assertNotFound();
+    }
+
+    public function test_someone_outside_the_chat_is_refused_everywhere(): void
+    {
+        $channel = $this->privateChannel();
+        $link = $this->issue($this->owner, $channel, 'salaries.pdf', 9)->assertCreated();
+        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, "%PDF-1.7\n");
+
+        $this->issue($this->member, $channel, 'a.pdf', 10)->assertForbidden();
+        $this->confirm($this->member, $channel, $link->json('upload'))->assertForbidden();
+
+        $ref = $this->confirm($this->owner, $channel, $link->json('upload'))->assertCreated()->json('attachment.ref');
+        $this->actingAs($this->member, 'sanctum')->getJson("/api/attachments/{$ref}/link")->assertForbidden();
+        $this->actingAs($this->member, 'sanctum')->deleteJson("/api/attachments/{$ref}")->assertForbidden();
+
+        // Another workspace does not even learn that the file is there.
+        $stranger = User::factory()->create();
+        app(WorkspaceProvisioner::class)->create($stranger, 'Other Studio', 'UTC');
+        $this->issue($stranger, 'general', 'a.pdf', 10)->assertStatus(403);
+        $this->actingAs($stranger, 'sanctum')->getJson("/api/attachments/{$ref}/link")->assertNotFound();
+        $this->actingAs($stranger, 'sanctum')->deleteJson("/api/attachments/{$ref}")->assertNotFound();
+
+        $this->assertSame(1, Attachment::query()->count());
+    }
+
+    public function test_signing_in_is_required(): void
+    {
+        $this->postJson("/api/workspaces/{$this->slug}/channels/general/attachments/uploads", ['name' => 'a.pdf', 'size' => 1])->assertUnauthorized();
+        $this->getJson('/api/attachments/v1.x/link')->assertUnauthorized();
+        $this->deleteJson('/api/attachments/v1.x')->assertUnauthorized();
+    }
+
+    public function test_disallowed_empty_and_oversized_files_get_no_link(): void
+    {
+        config(['smackchat.uploads.max_bytes.image' => 1000]);
+
+        foreach (['run.exe', 'page.html', 'logo.svg', 'photo.png.php', 'noextension'] as $name) {
+            $this->issue($this->owner, 'general', $name, 10)->assertUnprocessable()->assertJsonValidationErrors('file');
+        }
+
+        $this->issue($this->owner, 'general', 'a.png', 1001)->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->issue($this->owner, 'general', 'a.png', 0)->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->issue($this->owner, 'general', 'a.png', 1000)->assertCreated();
+        $this->assertSame(1, AttachmentUpload::query()->count());
+    }
+
+    public function test_a_file_that_is_not_what_was_promised_is_deleted(): void
+    {
+        $cases = [
+            'larger than promised' => ['a.png', 20, $this->png()],
+            'a page called a picture' => ['a.png', null, '<html><script>alert(1)</script></html>'],
+            'a program called a PDF' => ['a.pdf', null, "MZ\x90\x00\x03\x00\x00\x00\x04\x00"],
+            'a picture called a document' => ['a.docx', null, $this->png()],
+        ];
+
+        foreach ($cases as $case => [$name, $size, $contents]) {
+            $link = $this->issue($this->owner, 'general', $name, $size ?? strlen($contents))->assertCreated();
+            Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, $contents);
+
+            $this->confirm($this->owner, 'general', $link->json('upload'))->assertUnprocessable()->assertJsonValidationErrors('file');
+            $this->assertSame([], Storage::disk('r2')->allFiles(), $case);
+        }
+
+        $this->assertSame(0, Attachment::query()->count());
+    }
+
+    public function test_confirming_needs_the_file_and_the_person_who_asked(): void
+    {
+        $link = $this->issue($this->owner, 'general', 'notes.txt', 5)->assertCreated()->json('upload');
+
+        $this->confirm($this->owner, 'general', $link)->assertUnprocessable()->assertJsonValidationErrors('file');
+        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        $this->confirm($this->member, 'general', $link)->assertNotFound();
+        $this->confirm($this->owner, 'timesheets', $link)->assertNotFound();
+
+        // The answer can get lost on the way: asking again gives the same attachment.
+        $first = $this->confirm($this->owner, 'general', $link)->assertCreated()->json('attachment.id');
+        $this->assertSame($first, $this->confirm($this->owner, 'general', $link)->assertCreated()->json('attachment.id'));
+        $this->assertSame(1, Attachment::query()->count());
+    }
+
+    public function test_only_the_uploader_or_a_moderator_deletes_a_file_from_a_message(): void
+    {
+        $attachment = $this->uploaded($this->member);
+        $message = E2eParty::register($this->actingAs($this->member, 'sanctum'))
+            ->send($this, $this->slug, 'general', 'The file you wanted.', ['attachment_ids' => [$attachment->id]])
+            ->assertCreated()->json('message');
+        $this->assertCount(1, $message['attachments']);
+
+        $this->actingAs($this->join(), 'sanctum')->deleteJson('/api/attachments/'.$attachment->ref())->assertForbidden();
+        Storage::disk('r2')->assertExists($attachment->path);
+
+        $this->actingAs($this->owner, 'sanctum')->deleteJson('/api/attachments/'.$attachment->ref())
+            ->assertOk()
+            ->assertJsonPath('event', 'message.updated')
+            ->assertJsonPath('message.attachments', []);
+        Storage::disk('r2')->assertMissing($attachment->path);
+        $this->assertDatabaseHas('audit_events', ['action' => 'attachment.deleted_by_manager', 'actor_id' => $this->owner->id]);
+    }
+
+    public function test_the_row_stays_when_storage_cannot_delete_the_file(): void
+    {
+        $attachment = $this->uploaded($this->owner);
+        $secret = 'AKIA-should-not-be-logged';
+        Log::spy();
+        Storage::shouldReceive('disk')->andThrow(new RuntimeException('Request failed for '.$secret));
+
+        $this->actingAs($this->owner, 'sanctum')->deleteJson('/api/attachments/'.$attachment->ref())->assertStatus(503);
+
+        $this->assertModelExists($attachment);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => ! str_contains(json_encode([$message, $context]), $secret));
+    }
+
+    public function test_abandoned_uploads_and_late_writes_are_swept(): void
+    {
+        $abandoned = $this->issue($this->owner, 'general', 'a.txt', 5)->assertCreated();
+        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        $kept = $this->uploaded($this->owner);
+        // Sent through the old link after the file had been confirmed.
+        Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, 'changed');
+
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertCount(3, Storage::disk('r2')->allFiles());
+
+        $this->travel(2)->hours();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertSame([$kept->path], Storage::disk('r2')->allFiles());
+        $this->assertSame(0, AttachmentUpload::query()->count());
+        $this->assertModelExists($kept);
+        $this->confirm($this->owner, 'general', $abandoned->json('upload'))->assertNotFound();
+    }
+
+    public function test_pruned_history_and_a_deleted_account_take_their_files_along(): void
+    {
+        $old = $this->uploaded($this->member);
+        E2eParty::register($this->actingAs($this->member, 'sanctum'))
+            ->send($this, $this->slug, 'general', 'Old news.', ['attachment_ids' => [$old->id]])->assertCreated();
+        $this->travel(config('smackchat.retention_days') + 1)->days();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        Storage::disk('r2')->assertMissing($old->path);
+
+        $theirs = $this->uploaded($this->member);
+        $others = $this->uploaded($this->owner);
+        $this->actingAs($this->member, 'sanctum')->deleteJson('/api/me', ['password' => 'password'])->assertOk();
+        Storage::disk('r2')->assertMissing($theirs->path);
+        Storage::disk('r2')->assertExists($others->path);
+    }
+
+    public function test_a_file_sent_through_the_server_follows_the_same_rules(): void
+    {
+        $send = fn (string $name, string $contents): TestResponse => $this->actingAs($this->owner, 'sanctum')->post(
+            "/api/workspaces/{$this->slug}/channels/general/attachments",
+            ['file' => UploadedFile::fake()->createWithContent($name, $contents)],
+            ['Accept' => 'application/json'],
+        );
+
+        $send('page.html', '<html></html>')->assertUnprocessable();
+        $send('photo.png', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')->assertUnprocessable();
+        $send('photo.png', $this->png())->assertCreated()->assertJsonPath('attachment.direct', true);
+        $this->assertStringStartsWith('chats/', Attachment::query()->sole()->path);
+        Storage::disk('r2')->assertExists(Attachment::query()->sole()->path);
+    }
+
+    public function test_files_from_before_r2_are_moved_into_it(): void
+    {
+        Storage::fake('local');
+        $channel = $this->owner->currentWorkspace->channels()->where('slug', 'general')->sole();
+        [$first, $second, $lost] = array_map(fn (string $name) => Attachment::query()->create([
+            'channel_id' => $channel->id, 'user_id' => $this->owner->id, 'disk' => 'local', 'path' => 'attachments/1/1/'.$name,
+            'original_name' => $name, 'extension' => 'txt', 'mime_type' => 'text/plain', 'size' => 5,
+        ]), ['first.txt', 'second.txt', 'lost.txt']);
+        Storage::disk('local')->put($first->path, 'hello');
+        Storage::disk('local')->put($second->path, 'world');
+
+        $this->artisan('smackchat:move-files-to-r2 --dry-run')->assertSuccessful();
+        $this->assertSame('local', $first->fresh()->disk);
+
+        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
+        foreach ([[$first, 'hello'], [$second, 'world']] as [$old, $contents]) {
+            $this->assertSame('r2', $old->fresh()->disk);
+            $this->assertStringStartsWith('chats/'.$channel->id.'/', $old->fresh()->path);
+            $this->assertSame($contents, Storage::disk('r2')->get($old->fresh()->path));
+            Storage::disk('local')->assertExists($old->path);
+        }
+        $this->assertSame('local', $lost->fresh()->disk);
+
+        // Again: nothing is moved twice.
+        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
+        $this->assertCount(2, Storage::disk('r2')->allFiles());
+    }
+
+    public function test_without_keys_files_stay_on_the_server(): void
+    {
+        config(['filesystems.disks.r2.secret' => null]);
+
+        $this->issue($this->owner, 'general', 'a.pdf', 10)->assertStatus(409);
+        $this->actingAs($this->owner, 'sanctum')->getJson("/api/workspaces/{$this->slug}")
+            ->assertJsonPath('workspace.uploads.direct', false)
+            ->assertJsonPath('workspace.uploads.types.png', 20 * 1024 * 1024);
+    }
+
+    public function test_links_are_signed_for_the_private_bucket_and_carry_no_secret(): void
+    {
+        // The real driver. Signing happens here, so this needs no network either.
+        Storage::forgetDisk('r2');
+        $files = app(ChatFiles::class);
+        $channel = $this->owner->currentWorkspace->channels()->where('slug', 'general')->sole();
+        $link = $files->issue($channel, $this->owner, 'a.pdf', 10);
+        $path = AttachmentUpload::query()->sole()->path;
+
+        $this->assertStringStartsWith('https://r2.example.test/testing/'.$path.'?', $link['url']);
+        parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
+        $this->assertEqualsWithDelta(600, (int) $query['X-Amz-Expires'], 2);
+        $this->assertSame('host', $query['X-Amz-SignedHeaders']);
+        // A checksum of nothing would make R2 refuse every upload.
+        $this->assertStringNotContainsStringIgnoringCase('checksum', $link['url']);
+        $this->assertStringNotContainsString('test-secret', json_encode($link));
+
+        $attachment = Attachment::query()->create([
+            'channel_id' => $channel->id, 'user_id' => $this->owner->id, 'disk' => 'r2', 'path' => $path,
+            'original_name' => '100% "übersicht"/v2.pdf', 'extension' => 'pdf', 'mime_type' => 'application/pdf', 'size' => 10,
+        ]);
+        parse_str(parse_url($files->downloadLink($attachment)['url'], PHP_URL_QUERY), $query);
+        $this->assertSame('application/pdf', $query['response-content-type']);
+        $this->assertStringStartsWith('inline;', $query['response-content-disposition']);
+    }
+
+    private function join(): User
+    {
+        $person = User::factory()->create();
+        app(WorkspaceProvisioner::class)->admit($this->owner->fresh()->currentWorkspace, $person, 'member');
+
+        return $person;
+    }
+
+    private function privateChannel(): string
+    {
+        return $this->actingAs($this->owner, 'sanctum')
+            ->postJson("/api/workspaces/{$this->slug}/channels", ['name' => 'Payroll', 'private' => true, 'member_ids' => []])
+            ->assertCreated()->json('slug');
+    }
+
+    private function issue(User $person, string $channel, string $name, int $size): TestResponse
+    {
+        return $this->actingAs($person, 'sanctum')
+            ->postJson("/api/workspaces/{$this->slug}/channels/{$channel}/attachments/uploads", ['name' => $name, 'size' => $size]);
+    }
+
+    private function confirm(User $person, string $channel, string $upload): TestResponse
+    {
+        return $this->actingAs($person, 'sanctum')
+            ->postJson("/api/workspaces/{$this->slug}/channels/{$channel}/attachments/uploads/{$upload}");
+    }
+
+    private function uploaded(User $person): Attachment
+    {
+        $upload = $this->issue($person, 'general', 'notes.txt', 5)->assertCreated()->json('upload');
+        Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, 'hello');
+
+        return Attachment::query()->findOrFail($this->confirm($person, 'general', $upload)->assertCreated()->json('attachment.id'));
+    }
+
+    private function png(): string
+    {
+        return UploadedFile::fake()->image('a.png', 30, 20)->getContent();
+    }
+}

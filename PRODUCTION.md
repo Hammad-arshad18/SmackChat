@@ -20,6 +20,7 @@ business decisions that cannot live in the repository. Work top to bottom.
    your hosting provider's off-site backup or an rsync job. Back up `.env`
    separately: `APP_KEY` decrypts server-side posts and old URLs, and signs the
    office tokens. If it changes, every office needs a new connector token.
+   The backup does not contain chat files kept in R2; only their keys.
 5. **Scheduler** — add one cron entry:
    `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`.
    Without it, history pruning, audit retention, and backups never run, and
@@ -63,6 +64,17 @@ business decisions that cannot live in the repository. Work top to bottom.
   `APP_KEY` and never returned by the API. Keep `APP_KEY` backed up or that key
   becomes unreadable.
 
+- **Chat files (Cloudflare R2)** — a private bucket; no public URL or custom
+  domain. First add this CORS policy to the bucket (R2 → bucket → Settings →
+  CORS policy), with the exact origin of `APP_URL`:
+  `[{"AllowedOrigins": ["https://your-app-origin"], "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600}]`
+  Then set `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`,
+  `R2_REGION=auto` and `R2_ENDPOINT` in the server's `.env` and run
+  `php artisan config:cache`. In the other order, browser uploads fail until the
+  policy is there. Without both keys, files stay in `storage/app/private`. Files
+  from before stay there too and keep working; move them with
+  `php artisan smackchat:move-files-to-r2` (`--dry-run` first). It keeps the
+  local copies unless `--delete-local` is given.
 - **Mobile app push** — the native app signs in at `/api/mobile/*` for a
   bearer token and registers its push tokens at `PUT /api/push/native`.
   iPhones get message alerts through Expo, which needs no server keys; set

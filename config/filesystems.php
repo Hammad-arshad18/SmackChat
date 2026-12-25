@@ -60,6 +60,29 @@ return [
             'report' => false,
         ],
 
+        // Cloudflare R2, private. Chat files go here once the keys are set; until
+        // then they stay on the local disk (App\Services\ChatFiles).
+        'r2' => [
+            'driver' => 's3',
+            'key' => env('R2_ACCESS_KEY_ID'),
+            'secret' => env('R2_SECRET_ACCESS_KEY'),
+            'region' => env('R2_REGION', 'auto'),
+            'bucket' => env('R2_BUCKET'),
+            'endpoint' => env('R2_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            // The SDK's own checksums would be signed into an upload link for an
+            // empty body, and every upload would then be refused.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            // Read as it arrives: checking a file needs only its first bytes.
+            'stream_reads' => true,
+            // R2 has no per-file access lists, so do not ask for one when copying.
+            'visibility' => 'private',
+            'retain_visibility' => false,
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

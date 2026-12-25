@@ -73,6 +73,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/push/native', [NativePushController::class, 'destroy']);
     Route::post('/push/native/test', [NativePushController::class, 'test'])->middleware('throttle:push-test');
     Route::get('/attachments/{attachment}', [AttachmentController::class, 'show'])->middleware('throttle:attachments');
+    Route::get('/attachments/{attachment}/link', [AttachmentController::class, 'link'])->middleware('throttle:attachments');
+    Route::delete('/attachments/{attachment}', [AttachmentController::class, 'destroy'])->middleware('throttle:messages');
 
     Route::get('/workspaces', [WorkspaceController::class, 'index']);
     Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware('throttle:presence');
@@ -127,6 +129,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/channels/{channel}/messages', [MessageController::class, 'index']);
         Route::post('/channels/{channel}/messages', [MessageController::class, 'store'])->middleware('throttle:messages');
         Route::post('/channels/{channel}/attachments', [AttachmentController::class, 'store'])->middleware('throttle:uploads');
+        Route::post('/channels/{channel}/attachments/uploads', [AttachmentController::class, 'issue'])->middleware('throttle:uploads');
+        Route::post('/channels/{channel}/attachments/uploads/{upload}', [AttachmentController::class, 'confirm'])->middleware('throttle:messages');
         Route::patch('/messages/{message}', [MessageController::class, 'update'])->middleware('throttle:messages');
         Route::delete('/messages/{message}', [MessageController::class, 'destroy'])->middleware('throttle:messages');
         Route::post('/messages/{message}/reactions', [MessageController::class, 'react'])->middleware('throttle:messages');

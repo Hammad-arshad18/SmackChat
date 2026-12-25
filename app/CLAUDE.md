@@ -21,7 +21,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Ids in URLs
 
 - `OpaqueId::encode` / `decode` give the stable `v1.` token. Anything that reaches the address bar or a notification link uses it. `decode` returns null for a raw number, so a numeric id never resolves.
-- Attachments are fetched by opaque ref too; a numeric attachment id is a 404 by design.
+- Attachments are fetched by opaque ref too; a numeric attachment id is a 404 by design. An unconfirmed upload has a ref of its own that only its uploader can confirm.
 
 ## Crypto formats
 

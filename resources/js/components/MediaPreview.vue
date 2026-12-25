@@ -53,7 +53,7 @@ async function loadCurrent() {
     }
 
     loading.value = true;
-    const blob = id ? await fetchAttachmentBlobUrl(id, ref) : null;
+    const blob = id ? await fetchAttachmentBlobUrl(id, ref, item.direct) : null;
     src.value = blob || item.url;
     loading.value = false;
 }
