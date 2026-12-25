@@ -15,8 +15,11 @@ use Illuminate\Support\Collection;
  */
 class LeaveCalendar
 {
-    /** @return Collection<int, LeaveDay> */
-    public function between(Workspace $workspace, string $from, string $to, ?int $userId = null): Collection
+    /**
+     * @param  int|list<int>|null  $userId  one person, some, or everyone
+     * @return Collection<int, LeaveDay>
+     */
+    public function between(Workspace $workspace, string $from, string $to, int|array|null $userId = null): Collection
     {
         return LeaveDay::query()
             ->with(['type:id,name', 'request:id,half,end_date'])
@@ -24,7 +27,7 @@ class LeaveCalendar
             // Not whereDate(): every open tab asks who is away, and that would skip the index.
             ->where('date', '>=', $from)
             ->where('date', '<', Carbon::parse($to)->addDay()->toDateString())
-            ->when($userId, fn (Builder $query) => $query->where('user_id', $userId))
+            ->when($userId !== null, fn (Builder $query) => $query->whereIn('user_id', (array) $userId))
             ->orderBy('date')
             ->get();
     }

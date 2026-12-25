@@ -5268,6 +5268,7 @@ kbd {
 
 .ledger-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
 
@@ -5279,11 +5280,49 @@ kbd {
     flex-wrap: wrap;
 }
 
-.ledger-search,
 .directory-search {
     flex: 1;
     min-width: 200px;
     max-width: 360px;
+}
+
+.ledger-panel .attendance-table td {
+    white-space: nowrap;
+}
+
+.ledger-panel .attendance-table .table-empty {
+    white-space: normal;
+}
+
+.ledger-people {
+    min-width: 190px;
+    max-width: 320px;
+}
+
+.ledger-date {
+    width: 160px;
+}
+
+.ledger-range,
+.ledger-problem {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.ledger-problem {
+    color: var(--danger);
+}
+
+.heat-people {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.6rem;
+}
+
+.heat-people .pi {
+    font-size: 0.5rem;
 }
 
 .table-person {
@@ -11202,5 +11241,16 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
 @container settings (max-width: 560px) {
     .leave-person-tools {
         justify-content: space-between;
+    }
+}
+
+@media (max-width: 700px) {
+    .ledger-tools > .p-select,
+    .ledger-tools > .ledger-people,
+    .ledger-tools > .ledger-date {
+        flex: 1 1 140px;
+        width: auto;
+        min-width: 0;
+        max-width: none;
     }
 }

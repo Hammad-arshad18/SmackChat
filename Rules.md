@@ -39,6 +39,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
 - Attachments stay normal file uploads. Do not claim they are end to end.
 - Everything that touches a chat file or a profile photo goes through `ChatFiles`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link or a raw S3 error. Delete the object before the row that names it: when storage does not answer, that row is the only way to try again.
+- Put a message on the screen only through `timeline.put`. Never append one by hand: it may belong to a part that is not loaded.
+- Do not post a message outside `outbox.js`, and never drop what someone wrote because a request failed.
 - One conversation, one `ChannelView`. Do not remove its `:key` in `Shell.vue`: messages would show under another person's name.
 - Drafts stay in `localStorage` under `smack.draft.`. Do not send draft text to the server.
 
@@ -64,6 +66,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Every punch made in the app, breaks included, and every new sign-in path goes through `OfficePresence`. A punch from an attendance machine does not: the machine is in the office.
 - Never edit or delete an `attendance_punches` row to fix a day. Correct the day instead.
 - The office of a connector call comes from its token, never from the request. Only the owner changes the place rule, and the owner can always sign in.
+- Do not load the whole team's days to show one person or one page. A new list or total goes through `AttendanceLedger`.
+- When another person, month or filter is chosen, clear the old figures and drop a late answer.
 - Schedule edits go through `ScheduleController`. Default week is Mon–Fri 09:00–17:00 in the workspace timezone.
 - Standard plan prunes history (`smackchat:prune-history`). Archive plan keeps it. Do not wire a fake card charge; billing only flips `workspaces.plan`.
 - Search for `e2e` rows is on the device. Do not send the search phrase to the server.

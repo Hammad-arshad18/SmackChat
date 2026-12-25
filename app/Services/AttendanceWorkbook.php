@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AttendanceDay;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\LedgerFilter;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -24,18 +25,21 @@ class AttendanceWorkbook
     /**
      * @param  Collection<int, AttendanceDay>  $days
      */
-    public function render(Workspace $workspace, Carbon $start, Carbon $end, Collection $days): string
+    public function render(Workspace $workspace, LedgerFilter $filter, Collection $days): string
     {
         $presented = $this->attendance->presentDays($workspace, $days);
         $lines = $days->values()->map(fn (AttendanceDay $day, int $index) => ['day' => $day, 'presented' => $presented[$index]]);
 
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getProperties()
-            ->setTitle('Attendance '.$start->format('F Y'))
+            ->setTitle('Attendance '.$this->period($filter))
             ->setSubject($workspace->name);
 
         $this->ledger($spreadsheet->getActiveSheet(), $workspace, $lines);
-        $this->summary($spreadsheet->createSheet(), $workspace, $start, $end, $lines);
+        // Expected hours mean nothing next to only the days of one status.
+        if (! $filter->status) {
+            $this->summary($spreadsheet->createSheet(), $workspace, $filter, $lines);
+        }
         $spreadsheet->setActiveSheetIndex(0);
 
         $path = tempnam(sys_get_temp_dir(), 'attendance');
@@ -115,22 +119,23 @@ class AttendanceWorkbook
     /**
      * @param  Collection<int, array{day: AttendanceDay, presented: array<string, mixed>}>  $lines
      */
-    private function summary(Worksheet $sheet, Workspace $workspace, Carbon $start, Carbon $end, Collection $lines): void
+    private function summary(Worksheet $sheet, Workspace $workspace, LedgerFilter $filter, Collection $lines): void
     {
+        [$start, $end] = [$filter->from, $filter->to];
         $sheet->setTitle('Summary');
         $workingDates = $this->schedule->workingDates($workspace, $start, $end);
         $workingDays = count($workingDates);
-        $leave = $this->leave->between($workspace, $start->toDateString(), $end->toDateString())->groupBy('user_id');
+        $leave = $this->leave->between($workspace, $start->toDateString(), $end->toDateString(), $filter->people)->groupBy('user_id');
         $standardHours = $this->hours($workspace->standardDayMinutes());
         $expectedHours = $this->hours($workingDays * $workspace->standardDayMinutes());
-        $people = $this->people($workspace, $lines);
+        $people = $this->people($workspace, $filter, $lines);
 
-        $this->write($sheet, 1, ['Month', $start->format('F Y')]);
+        $this->write($sheet, 1, [$filter->wholeMonth() ? 'Month' : 'Dates', $this->period($filter)]);
         $this->write($sheet, 2, ['Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end)]);
         $this->write($sheet, 3, ['Standard day (hours)', $standardHours]);
         $this->write($sheet, 4, ['Working days', $workingDays]);
         $this->write($sheet, 5, ['Expected hours each', $expectedHours]);
-        $this->write($sheet, 6, ['Expected hours are the office schedule for this month. Holidays, days off the working week, and each person\'s approved leave are left out. Difference is worked hours minus expected hours.']);
+        $this->write($sheet, 6, ['Expected hours are the office schedule for '.($filter->wholeMonth() ? 'this month' : 'these dates').'. Holidays, days off the working week, and each person\'s approved leave are left out. Difference is worked hours minus expected hours.']);
 
         $header = 8;
         $this->write($sheet, $header, ['Employee', 'Email', 'Expected hours', 'Worked hours', 'Difference', 'Paid leave (days)', 'Unpaid leave (days)']);
@@ -191,11 +196,11 @@ class AttendanceWorkbook
      * @param  Collection<int, array{day: AttendanceDay, presented: array<string, mixed>}>  $lines
      * @return list<array{id: int, name: string, email: string, worked: int}>
      */
-    private function people(Workspace $workspace, Collection $lines): array
+    private function people(Workspace $workspace, LedgerFilter $filter, Collection $lines): array
     {
         $people = [];
 
-        foreach ($workspace->members()->orderBy('users.name')->get() as $user) {
+        foreach ($workspace->members()->when($filter->people !== null, fn ($query) => $query->whereIn('users.id', $filter->people))->orderBy('users.name')->get() as $user) {
             $people[$user->id] = $this->person($user, 0);
         }
 
@@ -217,6 +222,11 @@ class AttendanceWorkbook
         usort($rows, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
 
         return $rows;
+    }
+
+    private function period(LedgerFilter $filter): string
+    {
+        return $filter->wholeMonth() ? $filter->from->format('F Y') : $filter->from->format('j M Y').' to '.$filter->to->format('j M Y');
     }
 
     /**

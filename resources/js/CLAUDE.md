@@ -19,7 +19,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - Send with `sealDocument(office, channel, document)` and post the result as `sealed`. Never post a plaintext `document`.
 - A message from the API or Ably is unreadable until `revealMessage(office, message)` has run on it. Any new place that shows message text must reveal first.
 - Search uses `searchMessages` in `e2e.js`: the server returns recent rows and the filter runs here. The search phrase must not go into a request.
-- Drafts stay in `localStorage` under `smack.draft.`. The device key is in `localStorage` (`smackchat.e2e.v1.{userId}`) and the unlocked master key in `sessionStorage` (`smackchat.e2e.master.v1.{userId}`). Do not log them or send them anywhere.
+- Drafts stay in `localStorage` under `smack.draft.`, unsent messages under `smack.outbox.`. The device key is in `localStorage` (`smackchat.e2e.v1.{userId}`) and the unlocked master key in `sessionStorage` (`smackchat.e2e.master.v1.{userId}`). Do not log them or send them anywhere.
 
 ## URLs
 
@@ -37,7 +37,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Realtime
 
-- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels, people and the shift, `stores/calls.js` polls active calls and signals. All of it goes through `createPoll` (`lib/poll.js`): slow while Ably is connected, stopped or slow in a hidden tab, and slower after every failure. Its tests: `node --test resources/js/lib/poll.test.js`.
+- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels, people and the shift, `stores/calls.js` polls active calls and signals. All of it goes through `createPoll` (`lib/poll.js`): slow while Ably is connected, stopped or slow in a hidden tab, and slower after every failure. The tests of everything in `lib/`: `node --test resources/js/lib/*.test.js`. A tested file has no `@/` imports, so it runs without a browser.
 - On `message.reacted`, keep the viewer's own `mine` flag unless `actor_id` is the viewer.
 
 ## Layout

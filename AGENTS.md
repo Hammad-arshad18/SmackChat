@@ -48,6 +48,11 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - User posts send `sealed`, not a plaintext document. `messages.cipher` is `e2e` or `server`. Server posts (welcome, attendance checkout) stay `server`.
 - Presenter returns `ref` and `parent_ref` (`OpaqueId`, `v1.` token). Address bar uses those. Numeric ids stay in JSON only.
 - Every conversation has its own `ChannelView`: `Shell.vue` keys it by workspace and channel, so a slow answer or a send can never land in the chat opened next. After an `await`, ask `here()` before touching the address or a read mark.
+- What is loaded of a conversation is in `lib/conversation.js` (one `lib/timeline.js` for the conversation and one for each opened thread); `conversations.js` keeps the 12 opened last in memory, so going back shows one at once. `ChannelView` only draws it.
+- `GET …/messages` answers with a page: the newest 40, `before=<id>`, `after=<id>` (100) or `focus=<ref>` (around a message, in a thread too with `parent_id`). `has_more` is older, `has_newer` is newer. `since=<synced_at of the last answer>` brings everything that changed, replies, deletions and reactions included, or `reset: true` when that is over 200 messages. So whatever changes a message must change its `updated_at`.
+- Loading a conversation marks it read unless `peek=1`. The web always peeks and posts `/read` when the newest message is on the screen of a focused window. `first_unread_id` is where the "New" line goes.
+- Sending goes through `outbox.js` (`localStorage`, `smack.outbox.{userId}`): the message shows at once, waits without a connection, and is sent in order with a `client_id`. Only SmackChat's own refusal is final; then it stays with Retry and Delete. Logging out asks first and clears it.
+- Pictures download when they are scrolled near, videos and documents when they are opened.
 - Open thread sets `?thread=<parent ref>` so refresh reopens it. Search and notifications use `m` and `reply` refs, then the thread replaces them.
 - Desktop: thread is the right column; its reply field is inside the panel; the channel composer stays under the transcript. At `max-width: 1080px` the thread is `position: fixed; inset: 0` and the channel composer is hidden.
 - Reactions broadcast `message.reacted` with `actor_id`. The client keeps the viewer's `mine` flag unless they are the actor.
@@ -143,6 +148,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - An office token (`ConnectorTokens`) is a JWT with no `exp`. `jti` is looked up on every call, so cancelling works at once. It locks to the first computer that uses it and opens only `/api/connector/*`. The signing key is drawn from `APP_KEY`: changing `APP_KEY` cancels every office token.
 - `attendance_punches` keeps every original punch and is never edited. `MachineAttendance::rebuild` works a day out from all its punches each time, so arrival order does not matter. While a day runs, punches alternate in and out and `completed` with `provisional: true` only means "out right now". After the cutoff (04:00, `attendance_cutoff_minutes`) the first is the check-in and the last that counted the check-out, and `smackchat:close-days` posts it to Timesheets once. Breaks count only when the machine recorded a break.
 - Once the office's working hours have ended (`work_end`, on a day the office is open) a punch is always a check-out, never a way back in. Another within 5 minutes of being out changes nothing; a later one moves the check-out to its own time, so the time between is worked. The cutoff then settles the same hours the day showed. On a day off there is no end of day and punches go on alternating.
+- The Attendance page loads what it shows: `GET attendance?month=&user_id=` one person's month, `attendance/summary` (per person, per date, totals) for Everyone and Team, `attendance/ledger` one page of days. Ledger, summary and export take the same filters: `from` and `to` (a year at most) or `month`, `people[]`, `status`. The export holds 5,000 days at most, and no Summary sheet when a status is chosen. Without `attendance.view` all of them answer with the viewer's own days, whoever is asked for. `attendance/former` names people who left and still have days.
 - `GET attendance?month=` lists days without coordinates, IPs, `events`, `version`, `office_id` or `standard_day_minutes`; `GET attendance/days/{day}` has one day in full. `mine=1` gives only the viewer's own days: use it wherever the team is not shown, as Today does.
 - `GET attendance/days/{day}/touches` lists every punch of a day with `counted`: the event it became (`check_in`, `check_out`, `break_in`, `break_out`) or null when it changed nothing. It is for the person's own day and for `attendance.view`; the day card shows it.
 - While someone is in on machine punches alone (`source: machine`, `open` or `on_break`), `hours_pending` is true and the hours are as of the connector's last healthy heartbeat (`attendance_connectors.synced_at`), because the check-out can arrive late. Clients show the same card with that figure standing still: no running clock.
@@ -173,7 +179,8 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Area | File |
 | --- | --- |
 | Routes | `routes/api.php` |
-| Messages | `MessageController`, `MessageWriter`, `MessagePresenter` |
+| Messages | `MessageController`, `MessageHistory`, `MessageWriter`, `MessagePresenter` |
+| Chat in the browser | `lib/conversation.js`, `lib/timeline.js`, `lib/scroll.js`, `conversations.js`, `outbox.js`, `MessageRow.vue`, `PendingMessage.vue` |
 | E2E | `app/Support/E2eSealer.php`, `resources/js/e2e.js`, `E2eController` |
 | URL tokens | `app/Support/OpaqueId.php` |
 | Chat files | `AttachmentController`, `ChatFiles`, `UploadRules`, `resources/js/lib/uploads.js`, `attachments.js` |
@@ -183,7 +190,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | People | `MemberController`, `InvitationController` |
 | Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
 | Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
-| Attendance | `AttendanceController`, `AttendanceService` |
+| Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |

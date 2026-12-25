@@ -4,19 +4,28 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\AttendanceDay;
 use App\Models\LeaveDay;
+use App\Models\User;
+use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
+use App\Services\AttendanceLedger;
 use App\Services\AttendanceService;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
 use App\Services\LeaveCalendar;
 use App\Services\MachineAttendance;
+use App\Support\LedgerFilter;
+use App\Support\OpaqueId;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AttendanceController extends ApiController
 {
+    private const MOST_EXPORTED = 5000;
+
     public function today(Request $request, AttendanceService $attendance)
     {
         $day = $attendance->today($this->workspace($request), $request->user());
@@ -150,24 +159,89 @@ class AttendanceController extends ApiController
         abort_unless($day->workspace_id === $this->workspace($request)->id, 404);
     }
 
-    public function month(Request $request, AttendanceService $attendance, LeaveCalendar $calendar)
+    /**
+     * A month of days: one person's with `user_id`, your own with `mine`. Someone who may not see
+     * attendance always gets their own.
+     */
+    public function month(Request $request, AttendanceService $attendance, AttendanceLedger $ledger, LeaveCalendar $calendar)
     {
-        [$start, $end] = $this->range($request);
+        $data = $request->validate([
+            'mine' => ['sometimes', 'boolean'],
+            'user_id' => ['sometimes', 'integer'],
+        ]);
         $workspace = $this->workspace($request);
-        // `mine=1`: Today shows a person their own week, and does not need the whole team's month for it.
-        $mine = (bool) ($request->validate(['mine' => ['sometimes', 'boolean']])['mine'] ?? false)
-            || ! $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW);
-        $rows = $this->query($request, $start, $end)
-            ->when($mine, fn ($query) => $query->where('user_id', $request->user()->id))
+        [$start, $end] = $this->range($request);
+        $person = match (true) {
+            (bool) ($data['mine'] ?? false), ! $this->seesEveryone($request) => $request->user()->id,
+            default => isset($data['user_id']) ? (int) $data['user_id'] : null,
+        };
+        $rows = $ledger->days($workspace, new LedgerFilter($start, $end, $person === null ? null : [$person]))
+            ->orderBy('work_date')
+            ->orderBy('user_id')
             ->get();
-        $leave = $calendar->between($workspace, $start->toDateString(), $end->toDateString(), $mine ? $request->user()->id : null);
+        $leave = $calendar->between($workspace, $start->toDateString(), $end->toDateString(), $person);
 
         return response()->json([
             'month' => $start->format('Y-m'),
             'rows' => $attendance->listDays($rows, $leave),
-            // Days off have no attendance row, so they come on their own.
-            'leave' => $leave->map(fn (LeaveDay $off) => ['user_id' => $off->user_id, 'date' => $off->date->toDateString(), ...$off->forAttendance()]),
+            'leave' => $this->presentLeave($leave),
         ]);
+    }
+
+    /** One page of days, for any people, dates and status. */
+    public function ledger(Request $request, AttendanceLedger $ledger)
+    {
+        $data = $request->validate([
+            'sort' => ['sometimes', Rule::in(['date', 'person', 'worked', 'overtime'])],
+            'direction' => ['sometimes', Rule::in(['asc', 'desc'])],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', Rule::in([10, 25, 50, 100])],
+        ]);
+
+        return response()->json($ledger->page(
+            $this->workspace($request),
+            $this->filter($request),
+            $data['sort'] ?? 'date',
+            $data['direction'] ?? 'desc',
+            (int) ($data['page'] ?? 1),
+            (int) ($data['per_page'] ?? 25),
+        ));
+    }
+
+    /** What those days add up to, for each person and each date. */
+    public function summary(Request $request, AttendanceLedger $ledger, LeaveCalendar $calendar)
+    {
+        $workspace = $this->workspace($request);
+        $filter = $this->filter($request);
+
+        return response()->json([
+            ...$ledger->summary($workspace, $filter),
+            'leave' => $this->presentLeave($calendar->between($workspace, $filter->from->toDateString(), $filter->to->toDateString(), $filter->people)),
+        ]);
+    }
+
+    /** People with attendance here who have left: their days are still in the ledger, so they can be chosen. */
+    public function former(Request $request)
+    {
+        $workspace = $this->workspace($request);
+
+        if (! $this->seesEveryone($request)) {
+            return response()->json(['people' => []]);
+        }
+
+        $people = User::query()
+            ->whereIn('id', AttendanceDay::query()->where('workspace_id', $workspace->id)->select('user_id'))
+            ->whereNotIn('id', WorkspaceMember::query()->where('workspace_id', $workspace->id)->select('user_id'))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'avatar_color']);
+
+        return response()->json(['people' => $people->map(fn (User $person) => [
+            'id' => $person->id,
+            'ref' => OpaqueId::encode($person->id),
+            'name' => $person->name,
+            'email' => $person->email,
+            'avatar_color' => $person->avatar_color,
+        ])]);
     }
 
     /** One day with its timeline: your own, or anyone's for those who see attendance. */
@@ -178,41 +252,71 @@ class AttendanceController extends ApiController
         return response()->json(['day' => $attendance->presentDay($day->load(['events', 'user', 'workspace', 'office.connector']))]);
     }
 
-    public function export(Request $request, AttendanceWorkbook $workbook, AuditLogger $audit)
+    public function export(Request $request, AttendanceLedger $ledger, AttendanceWorkbook $workbook, AuditLogger $audit)
     {
         $this->requirePermission($request, Permissions::ATTENDANCE_EXPORT);
-        [$start, $end] = $this->range($request);
         $workspace = $this->workspace($request);
-        $rows = $this->query($request, $start, $end)->get();
-        $filename = 'attendance-'.$workspace->slug.'-'.$start->format('Y-m').'.xlsx';
-        $bytes = $workbook->render($workspace, $start, $end, $rows);
+        $filter = $this->filter($request);
+        $days = $ledger->days($workspace, $filter);
+        $count = (clone $days)->count();
 
-        $audit->record('attendance.exported', $workspace, $request->user(), [
-            'month' => $start->format('Y-m'),
-            'rows' => $rows->count(),
-        ], null, $request);
+        // The workbook is made in memory.
+        if ($count > self::MOST_EXPORTED) {
+            throw ValidationException::withMessages([
+                'from' => 'That is '.number_format($count).' days, and one file holds '.number_format(self::MOST_EXPORTED).'. Choose fewer people or a shorter period.',
+            ]);
+        }
+
+        $bytes = $workbook->render($workspace, $filter, $days->orderBy('work_date')->orderBy('user_id')->get());
+
+        $audit->record('attendance.exported', $workspace, $request->user(), array_filter([
+            'month' => $filter->wholeMonth() ? $filter->from->format('Y-m') : null,
+            'from' => $filter->from->toDateString(),
+            'to' => $filter->to->toDateString(),
+            'member_ids' => $filter->people,
+            'status' => $filter->status,
+            'rows' => $count,
+        ], fn ($value) => $value !== null), null, $request);
 
         return response()->streamDownload(function () use ($bytes) {
             echo $bytes;
-        }, $filename, [
+        }, 'attendance-'.$workspace->slug.'-'.$filter->period().'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }
 
-    private function query(Request $request, Carbon $start, Carbon $end)
+    private function seesEveryone(Request $request): bool
     {
-        $query = AttendanceDay::query()
-            ->with(['user', 'events', 'workspace', 'office.connector'])
-            ->where('workspace_id', $this->workspace($request)->id)
-            ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
-            ->orderBy('work_date')
-            ->orderBy('user_id');
+        return $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW);
+    }
 
-        if (! $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW)) {
-            $query->where('user_id', $request->user()->id);
+    /** Days off have no attendance row, so they come on their own. */
+    private function presentLeave(Collection $leave): Collection
+    {
+        return $leave->map(fn (LeaveDay $off) => ['user_id' => $off->user_id, 'date' => $off->date->toDateString(), ...$off->forAttendance()]);
+    }
+
+    /** `from` and `to`, or a whole `month`. Someone who may not see attendance gets only their own days. */
+    private function filter(Request $request): LedgerFilter
+    {
+        $data = $request->validate([
+            'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'people' => ['sometimes', 'array', 'max:500'],
+            'people.*' => ['integer'],
+            'status' => ['nullable', Rule::in(LedgerFilter::STATUSES)],
+        ]);
+        [$from, $to] = empty($data['from'])
+            ? $this->range($request)
+            : [Carbon::parse($data['from'])->startOfDay(), Carbon::parse($data['to'])->endOfDay()];
+
+        if ($from->copy()->addYear()->lte($to)) {
+            throw ValidationException::withMessages(['to' => 'Choose a period of one year or less.']);
         }
 
-        return $query;
+        $people = empty($data['people']) ? null : array_map(intval(...), array_values($data['people']));
+
+        return new LedgerFilter($from, $to, $this->seesEveryone($request) ? $people : [$request->user()->id], $data['status'] ?? null);
     }
 
     private function range(Request $request): array

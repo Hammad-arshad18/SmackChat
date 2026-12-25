@@ -329,6 +329,32 @@ class AttendanceService
         return $days->map(fn (AttendanceDay $day) => $this->summary($day))->values();
     }
 
+    /**
+     * Only the minutes of each day, for adding many of them up.
+     *
+     * @param  Collection<int, AttendanceDay>  $days
+     * @param  Collection<int, LeaveDay>  $leave  the approved leave of those people on those dates
+     * @return Collection<int, array{day: AttendanceDay, worked: int, breaks: int, overtime: int, full_workday: bool}>
+     */
+    public function figures(Collection $days, Collection $leave): Collection
+    {
+        $this->fillLeave($days, $leave);
+
+        return $days->map(function (AttendanceDay $day) {
+            $totals = $this->totalsFor($day);
+            $off = $this->offDay($day);
+
+            return [
+                'day' => $day,
+                'worked' => $totals['work_minutes'],
+                'breaks' => $totals['break_minutes'],
+                'overtime' => $this->calculator->portions($totals['work_minutes'], $this->standardMinutes($day), $off)['overtime_minutes'],
+                // What an average day is made of: finished, and on a day they had to work in full.
+                'full_workday' => $day->status === 'completed' && $totals['work_minutes'] > 0 && ! $off && ! $this->leaveOn($day),
+            ];
+        })->values();
+    }
+
     public function presentDay(AttendanceDay $day): array
     {
         return [
