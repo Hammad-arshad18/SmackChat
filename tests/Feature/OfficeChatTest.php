@@ -72,6 +72,32 @@ class OfficeChatTest extends TestCase
         );
     }
 
+    public function test_someone_removed_from_their_only_workspace_can_sign_in_and_open_a_new_one(): void
+    {
+        $owner = $this->openOffice();
+        $person = User::factory()->create(['email' => 'grace@northwind.test']);
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $person, 'member');
+
+        $this->actingAs($owner, 'sanctum')
+            ->deleteJson("/api/workspaces/{$workspace->slug}/members/{$person->id}")
+            ->assertOk();
+
+        // The page at /app reads exactly this to say "You are not in a workspace".
+        $this->actingAs($person->fresh(), 'sanctum')->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.current_workspace', null)
+            ->assertJsonPath('user.workspaces', []);
+
+        $slug = $this->actingAs($person->fresh(), 'sanctum')
+            ->postJson('/api/workspaces', ['name' => 'Second Studio', 'timezone' => 'Asia/Dubai'])
+            ->assertCreated()->json('slug');
+
+        $this->actingAs($person->fresh(), 'sanctum')->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.current_workspace.slug', $slug);
+    }
+
     public function test_unauthenticated_attachment_access_returns_unauthorized(): void
     {
         $this->get('/api/attachments/1')->assertUnauthorized();

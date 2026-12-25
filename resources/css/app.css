@@ -7398,6 +7398,10 @@ kbd {
     width: min(430px, 100%);
 }
 
+.no-workspace {
+    min-height: 100dvh;
+}
+
 .invite-state {
     display: grid;
     justify-items: center;
