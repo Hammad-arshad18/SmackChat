@@ -52,10 +52,7 @@ class MessageWriter
             $this->attach($channel, $author, $message, $attachmentIds);
 
             if ($parent) {
-                $parent->update([
-                    'reply_count' => $parent->replies()->count(),
-                    'last_reply_at' => $message->created_at,
-                ]);
+                $parent->countReplies();
             }
 
             return $message;
@@ -65,11 +62,7 @@ class MessageWriter
         $payload = [
             'event' => 'message.created',
             'message' => $this->presenter->present($message, $author),
-            'parent' => $parent ? [
-                'id' => $parent->id,
-                'reply_count' => $parent->fresh()->reply_count,
-                'last_reply_at' => optional($parent->fresh()->last_reply_at)?->toIso8601String(),
-            ] : null,
+            'parent' => $this->replies($parent),
         ];
 
         $this->ably->publish($channel->workspace_id, $channel->id, $payload);
@@ -112,10 +105,7 @@ class MessageWriter
                 $this->attach($channel, $author, $message, $attachmentIds);
 
                 if ($parent) {
-                    $parent->update([
-                        'reply_count' => $parent->replies()->count(),
-                        'last_reply_at' => $message->created_at,
-                    ]);
+                    $parent->countReplies();
                 }
 
                 return $message;
@@ -133,11 +123,7 @@ class MessageWriter
         $payload = [
             'event' => 'message.created',
             'message' => $this->presenter->present($message, $author),
-            'parent' => $parent ? [
-                'id' => $parent->id,
-                'reply_count' => $parent->fresh()->reply_count,
-                'last_reply_at' => optional($parent->fresh()->last_reply_at)?->toIso8601String(),
-            ] : null,
+            'parent' => $this->replies($parent),
         ];
 
         $this->ably->publish($channel->workspace_id, $channel->id, $payload);
@@ -202,17 +188,14 @@ class MessageWriter
             'deleted_at' => now(),
         ]);
 
-        if ($message->parent_id) {
-            $parent = $message->parent;
-            $parent?->update([
-                'reply_count' => $parent->replies()->whereNull('deleted_at')->count(),
-            ]);
-        }
+        $parent = $message->parent_id ? $message->parent : null;
+        $parent?->countReplies();
 
         $message->load(['user', 'reactions', 'attachments']);
         $payload = [
             'event' => 'message.updated',
             'message' => $this->presenter->present($message, $actor),
+            'parent' => $this->replies($parent),
         ];
         $this->ably->publish($message->channel->workspace_id, $message->channel_id, $payload);
         // After the response, so deleting a message never waits on file storage.
@@ -224,6 +207,7 @@ class MessageWriter
     /** Tells open tabs that a message has one file fewer. */
     public function attachmentRemoved(Message $message, User $actor): array
     {
+        $message->touch();
         $message->load(['user', 'reactions', 'attachments', 'channel']);
         $payload = [
             'event' => 'message.updated',
@@ -257,11 +241,7 @@ class MessageWriter
         return [
             'event' => 'message.created',
             'message' => $this->presenter->present($message, $author),
-            'parent' => $parent ? [
-                'id' => $parent->id,
-                'reply_count' => $parent->reply_count,
-                'last_reply_at' => optional($parent->last_reply_at)?->toIso8601String(),
-            ] : null,
+            'parent' => $this->replies($parent),
             'replayed' => true,
         ];
     }
@@ -332,6 +312,16 @@ class MessageWriter
         }
 
         return $parent;
+    }
+
+    /** @return array{id: int, reply_count: int, last_reply_at: string|null}|null */
+    private function replies(?Message $parent): ?array
+    {
+        return $parent ? [
+            'id' => $parent->id,
+            'reply_count' => $parent->reply_count,
+            'last_reply_at' => $parent->last_reply_at?->toIso8601String(),
+        ] : null;
     }
 
     private function guardAuthor(Message $message, User $editor): void

@@ -2843,7 +2843,6 @@ kbd {
     overflow: auto;
     position: relative;
     padding: 16px 22px 26px;
-    scroll-behavior: smooth;
     overflow-anchor: auto;
     background-image: radial-gradient(color-mix(in srgb, var(--line) 55%, transparent) 0.7px, transparent 0.7px);
     background-size: 19px 19px;
@@ -2854,9 +2853,31 @@ kbd {
     margin: 0 auto;
 }
 
-.older-button {
+.history-edge {
+    display: grid;
+    place-items: center;
+    min-height: 32px;
+    margin: 4px 0 14px;
+    color: var(--muted);
+}
+
+.unread-divider {
     display: flex;
-    margin: 0 auto 14px;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0;
+    color: var(--danger);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.unread-divider::before,
+.unread-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.45;
 }
 
 .message-skeletons {
@@ -3425,10 +3446,14 @@ kbd {
 .thread-scroll {
     overflow: auto;
     padding: 14px 16px 18px;
+    background: var(--surface-2);
+}
+
+.thread-inner {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: var(--surface-2);
+    min-width: 0;
 }
 
 .thread-parent {
@@ -3942,9 +3967,24 @@ kbd {
     opacity: 1;
 }
 
+/* Not downloaded yet: it is there to be tapped, so it shows without hovering. */
+.msg-attach-video:not(.ready) .attach-overlay {
+    opacity: 1;
+}
+
 .attach-overlay.video {
     background: rgba(23, 24, 28, 0.34);
     font-size: 1.6rem;
+    align-content: center;
+    gap: 8px;
+}
+
+.attach-overlay.video small {
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.7rem;
 }
 
 .msg-attach-file {
