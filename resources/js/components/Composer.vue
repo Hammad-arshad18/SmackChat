@@ -20,7 +20,7 @@ import AgentAsk from '@/components/AgentAsk.vue';
 import axios from 'axios';
 import api, { errorText } from '@/api';
 import { warmAttachmentCache } from '@/lib/attachments';
-import { refusal, sendFile } from '@/lib/uploads';
+import { discardFile, refusal, sendFile } from '@/lib/uploads';
 import { useOfficeStore } from '@/stores/office';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 
@@ -62,6 +62,7 @@ const charCount = ref(0);
 const fileInput = ref(null);
 const attachments = ref([]);
 const uploading = ref(false);
+let gone = false;
 const dragOver = ref(false);
 const aiBusy = ref(false);
 const aiMode = ref('');
@@ -770,6 +771,9 @@ async function queueFiles(files) {
 
     const batch = files.slice(0, remaining);
     for (const file of batch) {
+        // The person left while an earlier file was uploading.
+        if (gone) return;
+
         const problem = refusal(file, uploadTypes.value);
         if (problem) {
             toast.add({ severity: 'warn', summary: file.name, detail: problem, life: 3200 });
@@ -827,11 +831,15 @@ async function uploadFile(item) {
 }
 
 function removeAttachment(item) {
+    attachments.value = attachments.value.filter((entry) => entry.localId !== item.localId);
+    takeBack(item);
+}
+
+/** Not part of a message yet, so nobody else has seen it. */
+function takeBack(item) {
     item.stop?.abort();
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    attachments.value = attachments.value.filter((entry) => entry.localId !== item.localId);
-    // Not part of a message yet, so nobody else has seen it.
-    if (item.ref) api.delete(`/attachments/${item.ref}`).catch(() => {});
+    discardFile({ api, path: item.path, job: item.job, ref: item.ref });
 }
 
 function uploadLabel(item) {
@@ -878,10 +886,9 @@ function submit() {
 defineExpose({ insertText, focus, clear });
 
 onBeforeUnmount(() => {
-    attachments.value.forEach((item) => {
-        item.stop?.abort();
-        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    });
+    gone = true;
+    // Files are not part of a draft. What was sent has already left this list.
+    attachments.value.forEach(takeBack);
     editor.value?.destroy();
 });
 </script>

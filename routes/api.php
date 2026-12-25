@@ -134,6 +134,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/channels/{channel}/attachments', [AttachmentController::class, 'store'])->middleware('throttle:uploads');
         Route::post('/channels/{channel}/attachments/uploads', [AttachmentController::class, 'issue'])->middleware('throttle:uploads');
         Route::post('/channels/{channel}/attachments/uploads/{upload}', [AttachmentController::class, 'confirm'])->middleware('throttle:messages');
+        Route::delete('/channels/{channel}/attachments/uploads/{upload}', [AttachmentController::class, 'cancel'])->middleware('throttle:messages');
         Route::patch('/messages/{message}', [MessageController::class, 'update'])->middleware('throttle:messages');
         Route::delete('/messages/{message}', [MessageController::class, 'destroy'])->middleware('throttle:messages');
         Route::post('/messages/{message}/reactions', [MessageController::class, 'react'])->middleware('throttle:messages');

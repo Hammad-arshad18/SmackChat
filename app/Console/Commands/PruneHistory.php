@@ -42,6 +42,14 @@ class PruneHistory extends Command
         $messageIds = $oldRoots->merge($oldReplies)->merge($cascadeReplies)->unique()->values();
         $files = $this->forgetAttachmentFiles($messageIds, $chatFiles);
 
+        // A file that storage did not delete keeps its message, and the thread around it, until the next run.
+        $kept = Message::query()
+            ->whereIn('id', Attachment::query()->whereIn('message_id', $messageIds)->pluck('message_id'))
+            ->get(['id', 'parent_id'])
+            ->flatMap(fn (Message $message) => [$message->id, $message->parent_id]);
+        $oldRoots = $oldRoots->diff($kept);
+        $oldReplies = $oldReplies->diff($kept);
+
         $roots = $oldRoots->isEmpty()
             ? 0
             : Message::query()->whereIn('id', $oldRoots)->delete();
@@ -89,8 +97,9 @@ class PruneHistory extends Command
         }
 
         $uploads = $chatFiles->sweep();
+        $unused = $chatFiles->sweepUnused();
 
-        $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
+        $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$unused.' unused files, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
     }
 
     /**
@@ -106,13 +115,9 @@ class PruneHistory extends Command
 
         Attachment::query()
             ->whereIn('message_id', $messageIds)
-            ->get(['disk', 'path'])
+            ->get()
             ->each(function (Attachment $attachment) use (&$removed, $chatFiles) {
-                if ($attachment->path === '' || $attachment->path === null) {
-                    return;
-                }
-
-                if ($chatFiles->erase($attachment->disk, $attachment->path)) {
+                if ($chatFiles->discard($attachment)) {
                     $removed++;
                 }
             });

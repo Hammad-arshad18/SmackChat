@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Attachment;
 use App\Models\AttachmentUpload;
+use App\Models\Message;
 use App\Models\User;
 use App\Services\ChatFiles;
 use App\Services\WorkspaceProvisioner;
@@ -215,6 +216,122 @@ class AttachmentStorageTest extends TestCase
         $this->confirm($this->owner, 'general', $abandoned->json('upload'))->assertNotFound();
     }
 
+    public function test_deleting_a_message_deletes_its_files_and_no_others(): void
+    {
+        $party = E2eParty::register($this->actingAs($this->member, 'sanctum'));
+        [$first, $second, $other] = [$this->uploaded($this->member), $this->uploaded($this->member), $this->uploaded($this->member)];
+        $send = fn (array $ids, array $extra = []) => $party
+            ->send($this->actingAs($this->member, 'sanctum'), $this->slug, 'general', 'Files.', ['attachment_ids' => $ids, ...$extra])
+            ->assertCreated()->json('message.id');
+        $message = $send([$first->id, $second->id]);
+        $send([$other->id], ['parent_id' => $message]);
+
+        $this->deleteJson("/api/workspaces/{$this->slug}/messages/{$message}")
+            ->assertOk()
+            ->assertJsonPath('message.deleted', true)
+            ->assertJsonPath('message.attachments', []);
+
+        // The reply is still there, and so is its file.
+        $this->assertSame([$other->path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$other->id], Attachment::query()->pluck('id')->all());
+        $this->getJson('/api/attachments/'.$first->ref().'/link')->assertNotFound();
+    }
+
+    public function test_files_storage_could_not_delete_go_with_the_next_clean_up(): void
+    {
+        $party = E2eParty::register($this->actingAs($this->member, 'sanctum'));
+        $send = fn (Attachment $file, array $extra = []) => $party
+            ->send($this->actingAs($this->member, 'sanctum'), $this->slug, 'general', 'A file.', ['attachment_ids' => [$file->id], ...$extra])
+            ->assertCreated()->json('message.id');
+        $deleted = $send($this->uploaded($this->member));
+        $root = $send($this->uploaded($this->member));
+        $reply = $send($this->uploaded($this->member), ['parent_id' => $root]);
+
+        $storage = Storage::getFacadeRoot();
+        $away = fn () => Storage::shouldReceive('disk')->andThrow(new RuntimeException('Storage is away.'));
+        $away();
+        $this->deleteJson("/api/workspaces/{$this->slug}/messages/{$deleted}")->assertOk()->assertJsonPath('message.attachments', []);
+        $this->assertSame(3, Attachment::query()->count());
+
+        // Old history waits as well: without its rows nobody would know which files are left.
+        $this->travel(config('smackchat.retention_days') + 1)->days();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertDatabaseHas('messages', ['id' => $root]);
+        $this->assertDatabaseHas('messages', ['id' => $reply]);
+
+        Storage::swap($storage);
+        $this->assertCount(3, Storage::disk('r2')->allFiles());
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame(0, Attachment::query()->count());
+        $this->assertDatabaseMissing('messages', ['id' => $root]);
+    }
+
+    public function test_the_archive_plan_also_clears_files_of_deleted_messages(): void
+    {
+        $this->owner->currentWorkspace->update(['plan' => 'archive']);
+        $kept = $this->uploaded($this->member);
+        $gone = $this->uploaded($this->member);
+        $party = E2eParty::register($this->actingAs($this->member, 'sanctum'));
+        $party->send($this, $this->slug, 'general', 'Kept.', ['attachment_ids' => [$kept->id]])->assertCreated();
+        $message = $party->send($this, $this->slug, 'general', 'Gone.', ['attachment_ids' => [$gone->id]])->assertCreated()->json('message.id');
+        // As messages were deleted before their files went with them.
+        Message::query()->whereKey($message)->update(['deleted_at' => now(), 'ciphertext' => '']);
+
+        $this->travel(400)->days();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertSame([$kept->path], Storage::disk('r2')->allFiles());
+    }
+
+    public function test_a_cancelled_upload_is_deleted_however_far_it_got(): void
+    {
+        $cancel = fn (User $person, string $upload) => $this->actingAs($person, 'sanctum')
+            ->deleteJson("/api/workspaces/{$this->slug}/channels/general/attachments/uploads/{$upload}");
+
+        // Sent to storage but not checked yet.
+        $waiting = $this->issue($this->member, 'general', 'a.txt', 5)->assertCreated()->json('upload');
+        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        $cancel($this->owner, $waiting)->assertNotFound();
+        $this->assertCount(1, Storage::disk('r2')->allFiles());
+        $cancel($this->member, $waiting)->assertOk();
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->confirm($this->member, 'general', $waiting)->assertUnprocessable();
+
+        // Checked, but the browser had stopped listening for the answer.
+        $checked = $this->uploaded($this->member);
+        $upload = AttachmentUpload::query()->latest('id')->first();
+        $cancel($this->member, $upload->ref())->assertOk();
+        $this->assertModelMissing($checked);
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+        // The row stays: its link can still put something there.
+        $this->assertModelExists($upload);
+
+        // Too late once it is in a message.
+        $sent = $this->uploaded($this->member);
+        E2eParty::register($this->actingAs($this->member, 'sanctum'))
+            ->send($this, $this->slug, 'general', 'Here.', ['attachment_ids' => [$sent->id]])->assertCreated();
+        $cancel($this->member, AttachmentUpload::query()->latest('id')->first()->ref())->assertStatus(409);
+        Storage::disk('r2')->assertExists($sent->path);
+    }
+
+    public function test_a_file_that_was_never_sent_is_cleared_after_three_days(): void
+    {
+        $unsent = $this->uploaded($this->member);
+        $sent = $this->uploaded($this->member);
+        E2eParty::register($this->actingAs($this->member, 'sanctum'))
+            ->send($this, $this->slug, 'general', 'Here.', ['attachment_ids' => [$sent->id]])->assertCreated();
+
+        // A phone may still have the message waiting in its outbox.
+        $this->travel(2)->days();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        Storage::disk('r2')->assertExists($unsent->path);
+
+        $this->travel(2)->days();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertSame([$sent->path], Storage::disk('r2')->allFiles());
+        $this->assertModelMissing($unsent);
+    }
+
     public function test_pruned_history_and_a_deleted_account_take_their_files_along(): void
     {
         $old = $this->uploaded($this->member);
@@ -360,6 +477,31 @@ class AttachmentStorageTest extends TestCase
 
         $this->assertNull($this->owner->fresh()->avatar_path);
         Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => ! str_contains(json_encode([$message, $context]), $secret));
+    }
+
+    public function test_a_removed_photo_stays_known_until_storage_deletes_it(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')->post('/api/me/avatar', ['avatar' => UploadedFile::fake()->image('me.png')])->assertOk();
+        $path = $this->owner->fresh()->avatar_path;
+
+        $storage = Storage::getFacadeRoot();
+        Storage::shouldReceive('disk')->andThrow(new RuntimeException('Storage is away.'));
+        $this->deleteJson('/api/me/avatar')->assertStatus(503);
+        $this->assertSame($path, $this->owner->fresh()->avatar_path);
+
+        Storage::swap($storage);
+        $this->deleteJson('/api/me/avatar')->assertOk();
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+    }
+
+    public function test_of_two_photos_sent_at_once_only_the_last_is_kept(): void
+    {
+        // Both requests read the account before either had stored its photo.
+        [$one, $two] = [User::query()->find($this->owner->id), User::query()->find($this->owner->id)];
+        app(ChatFiles::class)->keepAvatar($one, UploadedFile::fake()->image('one.png'));
+        app(ChatFiles::class)->keepAvatar($two, UploadedFile::fake()->image('two.png'));
+
+        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk('r2')->allFiles());
     }
 
     public function test_without_keys_files_stay_on_the_server(): void

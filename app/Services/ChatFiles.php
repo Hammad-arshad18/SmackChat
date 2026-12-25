@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Attachment;
 use App\Models\AttachmentUpload;
 use App\Models\Channel;
+use App\Models\Message;
 use App\Models\User;
 use App\Support\UploadRules;
 use Aws\Exception\AwsException;
@@ -36,6 +37,9 @@ class ChatFiles
 
     /** A link that ran out may still have an upload in flight. */
     private const GRACE_MINUTES = 60;
+
+    /** A phone can hold a message in its outbox this long before its files count as never sent. */
+    private const UNSENT_DAYS = 3;
 
     /** Apps upload to and download from R2 themselves. */
     public function direct(): bool
@@ -84,6 +88,25 @@ class ChatFiles
         });
     }
 
+    /**
+     * The person took the file back before sending it. Its link may still work and an upload may
+     * still be on its way, so the row stays for `sweep`.
+     */
+    public function cancel(AttachmentUpload $upload): void
+    {
+        // The same lock as `confirm`: a file being checked right now is deleted once that is done.
+        Cache::lock('attachment-upload:'.$upload->id, 60)->block(15, function () use ($upload) {
+            $upload = AttachmentUpload::query()->findOrFail($upload->id);
+            abort_if($upload->attachment?->message_id !== null, 409, 'That file was already sent.');
+
+            if ($upload->attachment) {
+                $this->delete($upload->attachment);
+            }
+
+            $this->erase(self::R2, $upload->path);
+        });
+    }
+
     /** A file that came through this server, as the mobile app sends it. */
     public function keep(Channel $channel, User $user, UploadedFile $file): Attachment
     {
@@ -103,7 +126,13 @@ class ChatFiles
         ]));
         abort_if($stored === false, 503, 'That file could not be stored. Try again in a moment.');
 
-        return $this->record($channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head);
+        try {
+            return $this->record($channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head);
+        } catch (Throwable $exception) {
+            $this->erase($disk, $path);
+
+            throw $exception;
+        }
     }
 
     /** @return array{url: string, expires_at: string|null} */
@@ -141,6 +170,18 @@ class ChatFiles
     {
         abort_unless($this->erase($attachment->disk, $attachment->path), 503, 'That file could not be deleted. Try again in a moment.');
         $attachment->delete();
+    }
+
+    /** The files of a deleted message. One that storage does not delete now is left to `sweep`. */
+    public function deleteFrom(Message $message): void
+    {
+        $message->attachments()->get()->each(fn (Attachment $attachment) => $this->discard($attachment));
+    }
+
+    /** Like `delete`, for when nobody is waiting for the answer. */
+    public function discard(Attachment $attachment): bool
+    {
+        return $this->erase($attachment->disk, $attachment->path) && $attachment->delete();
     }
 
     /** A file from before R2. The row points at the copy only after the copy was checked. */
@@ -189,22 +230,33 @@ class ChatFiles
         ]));
         abort_if($stored === false, 503, 'That photo could not be stored. Try again in a moment.');
 
-        [$oldDisk, $oldPath] = [$user->avatar_disk ?: 'local', $user->avatar_path];
-        $user->forceFill(['avatar_disk' => $disk, 'avatar_path' => $path])->save();
+        try {
+            // Read again under a lock: of two photos sent at once, the first must not be left behind.
+            [$oldDisk, $oldPath] = DB::transaction(function () use ($user, $disk, $path) {
+                $current = User::query()->lockForUpdate()->findOrFail($user->id);
+                $user->forceFill(['avatar_disk' => $disk, 'avatar_path' => $path])->save();
+
+                return [$current->avatar_disk ?: 'local', $current->avatar_path];
+            });
+        } catch (Throwable $exception) {
+            $this->erase($disk, $path);
+
+            throw $exception;
+        }
 
         if ($oldPath) {
             $this->erase($oldDisk, $oldPath);
         }
     }
 
+    /** The photo, then the account's note of it. If the photo cannot be deleted both stay, so it can be tried again. */
     public function clearAvatar(User $user): void
     {
-        [$disk, $path] = [$user->avatar_disk ?: 'local', $user->avatar_path];
-        $user->forceFill(['avatar_disk' => 'local', 'avatar_path' => null])->save();
-
-        if ($path) {
-            $this->erase($disk, $path);
+        if ($user->avatar_path) {
+            abort_unless($this->erase($user->avatar_disk ?: 'local', $user->avatar_path), 503, 'That photo could not be deleted. Try again in a moment.');
         }
+
+        $user->forceFill(['avatar_disk' => 'local', 'avatar_path' => null])->save();
     }
 
     public function hasAvatar(User $user): bool
@@ -293,6 +345,24 @@ class ChatFiles
             ->eachById(function (AttachmentUpload $upload) use (&$cleared) {
                 if ($this->erase(self::R2, $upload->path)) {
                     $upload->delete();
+                    $cleared++;
+                }
+            });
+
+        return $cleared;
+    }
+
+    /** Files nobody can see any more: uploaded but never sent, or still there after their message was deleted. */
+    public function sweepUnused(): int
+    {
+        $cleared = 0;
+
+        Attachment::query()
+            ->where(fn ($query) => $query
+                ->where(fn ($unsent) => $unsent->whereNull('message_id')->where('created_at', '<', now()->subDays(self::UNSENT_DAYS)))
+                ->orWhereHas('message', fn ($message) => $message->whereNotNull('deleted_at')))
+            ->eachById(function (Attachment $attachment) use (&$cleared) {
+                if ($this->discard($attachment)) {
                     $cleared++;
                 }
             });

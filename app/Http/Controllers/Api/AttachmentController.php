@@ -47,14 +47,19 @@ class AttachmentController extends ApiController
     /** The app says the upload is done. The file is checked before anyone can use it. */
     public function confirm(Request $request, string $workspace, string $channel, string $upload)
     {
-        $channelModel = $this->channel($request, $channel);
-        $model = AttachmentUpload::query()
-            ->where('channel_id', $channelModel->id)
-            ->where('user_id', $request->user()->id)
-            ->find(OpaqueId::decode($upload));
-        abort_unless($model, 404, 'That upload is no longer waiting. Upload the file again.');
+        $model = $this->upload($request, $this->channel($request, $channel), $upload);
 
         return response()->json(['attachment' => $this->files->confirm($model)->present()], 201);
+    }
+
+    /** The person removed the file before sending it. Someone who can no longer send here may still take theirs back. */
+    public function cancel(Request $request, string $workspace, string $channel, string $upload)
+    {
+        $channelModel = $this->access->find($this->workspace($request), $channel);
+        $this->access->assertCanView($channelModel, $request->user());
+        $this->files->cancel($this->upload($request, $channelModel, $upload));
+
+        return response()->json(['ok' => true]);
     }
 
     /** A link to download the file straight from R2. */
@@ -120,6 +125,18 @@ class AttachmentController extends ApiController
         $this->access->assertCanPost($channel, $request->user());
 
         return $channel;
+    }
+
+    /** An upload only exists for the person who started it. */
+    private function upload(Request $request, Channel $channel, string $token): AttachmentUpload
+    {
+        $model = AttachmentUpload::query()
+            ->where('channel_id', $channel->id)
+            ->where('user_id', $request->user()->id)
+            ->find(OpaqueId::decode($token));
+        abort_unless($model, 404, 'That upload is no longer waiting. Upload the file again.');
+
+        return $model;
     }
 
     /**
