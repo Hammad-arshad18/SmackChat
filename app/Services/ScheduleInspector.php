@@ -52,26 +52,33 @@ class ScheduleInspector
         });
     }
 
+    public function workingDays(Workspace $workspace, CarbonInterface $start, CarbonInterface $end): int
+    {
+        return count($this->workingDates($workspace, $start, $end));
+    }
+
     /**
      * Office days in the range: on the working week, and not a holiday.
+     *
+     * @return array<int, string>
      */
-    public function workingDays(Workspace $workspace, CarbonInterface $start, CarbonInterface $end): int
+    public function workingDates(Workspace $workspace, CarbonInterface $start, CarbonInterface $end): array
     {
         $workspace->loadMissing('holidays');
         $days = collect($workspace->work_days ?? [])->map(fn ($day) => (int) $day)->all();
         $cursor = Carbon::parse($start->toDateString())->startOfDay();
         $last = Carbon::parse($end->toDateString())->startOfDay();
-        $count = 0;
+        $dates = [];
 
         while ($cursor->lte($last)) {
             if (in_array($cursor->dayOfWeekIso, $days, true) && $this->holidayOn($workspace, $cursor) === null) {
-                $count++;
+                $dates[] = $cursor->toDateString();
             }
 
             $cursor->addDay();
         }
 
-        return $count;
+        return $dates;
     }
 
     public function clock(string $value): string

@@ -24,6 +24,8 @@ final class Permissions
 
     public const SCHEDULE_MANAGE = 'schedule.manage';
 
+    public const LEAVE_MANAGE = 'leave.manage';
+
     public const PEOPLE_INVITE = 'people.invite';
 
     public const PEOPLE_REMOVE = 'people.remove';
@@ -45,6 +47,7 @@ final class Permissions
         self::ATTENDANCE_SETUP,
         self::TIMESHEETS_MANAGE,
         self::SCHEDULE_MANAGE,
+        self::LEAVE_MANAGE,
         self::PEOPLE_INVITE,
         self::PEOPLE_REMOVE,
         self::EMPLOYEES_VIEW,

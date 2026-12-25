@@ -24,6 +24,7 @@ const roleLabel = computed(() => (office.workspace?.role || 'member').replace(/^
 const links = computed(() => [
     { label: 'Today', icon: 'pi pi-home', to: `/w/${office.slug}`, exact: true },
     { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
+    { label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave`, count: office.leaveToDecide },
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
     ...(office.manages ? [{ label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
@@ -142,6 +143,7 @@ function toggleUserMenu(event) {
                 <i :class="link.icon" />
                 <span>{{ link.label }}</span>
                 <span v-if="link.badge" class="live-pill">{{ link.badge }}</span>
+                <span v-if="link.count" class="unread-count side-count" :aria-label="`${link.count} waiting for your answer`">{{ link.count }}</span>
             </RouterLink>
         </nav>
 

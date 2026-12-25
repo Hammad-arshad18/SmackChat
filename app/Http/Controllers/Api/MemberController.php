@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\LeaveCalendar;
+use App\Services\LeaveService;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
@@ -18,13 +20,14 @@ use Illuminate\Validation\Rule;
 
 class MemberController extends ApiController
 {
-    public function index(Request $request)
+    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave)
     {
         $workspace = $this->workspace($request);
         $viewer = $this->membership($request);
         $granted = $viewer->managesOffice()
             ? WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()->keyBy('user_id')
             : collect();
+        $onLeave = $calendar->awayToday($workspace);
         $members = $workspace->members()->orderBy('name')->get()->map(fn (User $user) => [
             'id' => $user->id,
             // For the address bar.
@@ -41,6 +44,7 @@ class MemberController extends ApiController
             'status_text' => $user->status_text,
             'status_emoji' => $user->status_emoji,
             'last_seen_at' => optional($user->last_seen_at)?->toIso8601String(),
+            'on_leave' => $onLeave->get($user->id),
             'joined_at' => optional($user->pivot->created_at)?->toIso8601String(),
             'online' => $user->id === $request->user()?->id ? true : $user->isOnline(),
         ]);
@@ -68,6 +72,7 @@ class MemberController extends ApiController
                 'role' => $viewer->role,
                 'permissions' => $viewer->effectivePermissions(),
             ],
+            'leave_to_decide' => $leave->waitingFor($workspace, $request->user())->count(),
         ]);
     }
 
@@ -226,7 +231,7 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave)
     {
         $workspaceModel = $this->workspace($request);
         $actor = $this->membership($request);
@@ -251,10 +256,11 @@ class MemberController extends ApiController
             );
         }
 
-        DB::transaction(function () use ($workspaceModel, $user, $target) {
+        DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave) {
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
+            $leave->removePerson($workspaceModel, $user, $request->user());
             // Their machine punches stay with the company, but no longer make days here.
             AttendanceIdentity::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->update(['user_id' => null]);
 

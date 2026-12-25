@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\Channel;
+use App\Models\LeaveDay;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
@@ -12,6 +13,7 @@ use App\Support\Duration;
 use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,6 +24,7 @@ class AttendanceService
         private ScheduleInspector $inspector,
         private MessageWriter $messages,
         private OfficePresence $presence,
+        private LeaveCalendar $leave,
     ) {}
 
     public function today(Workspace $workspace, User $user): ?AttendanceDay
@@ -295,11 +298,28 @@ class AttendanceService
         });
     }
 
+    /**
+     * Many days of one workspace, with the leave looked up once.
+     *
+     * @param  Collection<int, AttendanceDay>  $days
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function presentDays(Workspace $workspace, Collection $days): Collection
+    {
+        if ($days->isNotEmpty()) {
+            $dates = $days->map(fn (AttendanceDay $day) => $day->work_date->toDateString());
+            $leave = $this->leave->between($workspace, $dates->min(), $dates->max())
+                ->keyBy(fn (LeaveDay $off) => LeaveCalendar::key($off->user_id, $off->date));
+            $days->each(fn (AttendanceDay $day) => $day->setRelation('leave', $leave->get(LeaveCalendar::key($day->user_id, $day->work_date))));
+        }
+
+        return $days->map(fn (AttendanceDay $day) => $this->presentDay($day))->values();
+    }
+
     public function presentDay(AttendanceDay $day): array
     {
         $day->loadMissing('workspace');
-        $workspace = $day->workspace;
-        $standard = $workspace?->standardDayMinutes() ?? (int) config('smackchat.standard_day_minutes', 480);
+        $standard = $this->standardMinutes($day);
         $totals = $this->totalsFor($day);
         $counted = $totals['work_minutes'];
         $break = $totals['break_minutes'];
@@ -339,6 +359,7 @@ class AttendanceService
             'outside_hours' => $day->outside_hours,
             'non_working_day' => $day->non_working_day,
             'holiday_name' => $day->holiday_name,
+            'leave' => $this->leaveOn($day)?->forAttendance(),
             'source' => $day->source ?? 'app',
             'office_id' => $day->office_id,
             // A machine day before its cutoff: "completed" only means they are out right now.
@@ -508,7 +529,26 @@ class AttendanceService
 
     private function offDay(AttendanceDay $day): bool
     {
-        return $day->non_working_day || filled($day->holiday_name);
+        return $day->non_working_day || filled($day->holiday_name) || $this->leaveOn($day)?->units === LeaveDay::FULL;
+    }
+
+    /** Looked up, not kept on the day: leave can be approved or cancelled long after it. */
+    private function leaveOn(AttendanceDay $day): ?LeaveDay
+    {
+        if (! $day->relationLoaded('leave')) {
+            $date = $day->work_date->toDateString();
+            $day->setRelation('leave', $day->workspace ? $this->leave->between($day->workspace, $date, $date, $day->user_id)->first() : null);
+        }
+
+        return $day->getRelation('leave');
+    }
+
+    /** A standard day for this person: half of it when they are off for the other half. */
+    private function standardMinutes(AttendanceDay $day): int
+    {
+        $standard = $day->workspace?->standardDayMinutes() ?? (int) config('smackchat.standard_day_minutes', 480);
+
+        return $this->leaveOn($day)?->units === LeaveDay::HALF ? LeaveDay::minutesLeft($standard, LeaveDay::HALF) : $standard;
     }
 
     public function postTimesheet(Workspace $workspace, User $user, AttendanceDay $day): ?array
@@ -524,7 +564,9 @@ class AttendanceService
 
         $localIn = $day->check_in_at->copy()->timezone($workspace->timezone);
         $localOut = $day->check_out_at->copy()->timezone($workspace->timezone);
-        $standard = $workspace->standardDayMinutes();
+        $day->setRelation('workspace', $workspace);
+        $standard = $this->standardMinutes($day);
+        $leave = $this->leaveOn($day);
         $lines = [
             $user->name.' checked out on '.$day->work_date->format('D j M').'.',
             'In '.$localIn->format('g:i A').' · out '.$localOut->format('g:i A').'.',
@@ -541,7 +583,9 @@ class AttendanceService
             }
         }
 
-        if ($day->holiday_name) {
+        if ($leave) {
+            $lines[] = $leave->units === LeaveDay::FULL ? 'They were on approved leave that day.' : 'They were on approved leave for the other half of the day.';
+        } elseif ($day->holiday_name) {
             $lines[] = 'The office clock marks this as a holiday: '.$day->holiday_name.'.';
         } elseif ($day->non_working_day) {
             $lines[] = 'This shift landed on a day outside the working week.';

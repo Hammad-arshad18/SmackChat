@@ -12,12 +12,13 @@ php artisan test --filter=test_name_or_class
 - `Feature/CallsTest.php`: huddles and signaling.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.
 - `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, and the days they become.
+- `Feature/LeaveTest.php`: leave types, quotas, approvers, privacy, and what leave does to attendance and the export.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
 - `Feature/AttachmentStorageTest.php`: chat files in R2 (a fake disk), who may touch them, and what is refused.
 - `Feature/RealtimeEventsTest.php`: what is announced through Ably, and that it carries nothing.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
-- `Unit/`: pure classes (`AttendanceCalculator`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).
+- `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).
 
 Add to the file that already covers the area. Name tests as a sentence: `test_only_sender_or_admin_can_delete_a_message`.
 

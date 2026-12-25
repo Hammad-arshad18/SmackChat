@@ -11,6 +11,7 @@ export const PERMISSION_GROUPS = [
             { key: 'attendance.correct', label: 'Correct attendance', help: 'Fix check-in and check-out times, and settle days that need review. Includes their own days.', needs: 'attendance.view' },
             { key: 'attendance.setup', label: 'Match machine employees', help: 'Say who each machine employee is, and which office people work in.' },
             { key: 'timesheets.manage', label: 'Choose Timesheets readers', help: 'Decide who reads the private daily totals. They can add themselves.' },
+            { key: 'leave.manage', label: 'Set up leave', help: 'Leave types and how many days each person gets. Not who approves, and not other people\'s requests.' },
             { key: 'schedule.manage', label: 'Change the schedule', help: 'Office hours, working days, and holidays.' },
         ],
     },

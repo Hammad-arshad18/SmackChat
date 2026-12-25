@@ -27,6 +27,7 @@ class Workspace extends Model
         'location_longitude',
         'location_radius_m',
         'location_allowed_ips',
+        'leave_approver_id',
         'plan',
         'plan_seats',
         'plan_activated_at',
@@ -77,6 +78,11 @@ class Workspace extends Model
     public function holidays(): HasMany
     {
         return $this->hasMany(Holiday::class);
+    }
+
+    public function leaveTypes(): HasMany
+    {
+        return $this->hasMany(LeaveType::class);
     }
 
     public function offices(): HasMany

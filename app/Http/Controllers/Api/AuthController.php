@@ -12,6 +12,8 @@ use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeRecord;
+use App\Models\LeaveDay;
+use App\Models\LeaveRequest;
 use App\Models\Message;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
@@ -287,6 +289,22 @@ class AuthController extends ApiController
                 ->where('user_id', $user->id)
                 ->get()
                 ->map(fn (EmployeeRecord $record) => ['workspace_id' => $record->workspace_id, ...$record->details()]),
+            'leave_requests' => LeaveRequest::query()
+                ->with(['type', 'days'])
+                ->where('user_id', $user->id)
+                ->orderBy('start_date')
+                ->get()
+                ->map(fn (LeaveRequest $leave) => [
+                    'workspace_id' => $leave->workspace_id,
+                    'type' => $leave->type->name,
+                    'start_date' => $leave->start_date->toDateString(),
+                    'end_date' => $leave->end_date->toDateString(),
+                    'half' => $leave->half,
+                    'status' => $leave->status,
+                    'reason' => $leave->reason,
+                    'note' => $leave->note,
+                    'days' => $leave->days->map(fn (LeaveDay $day) => ['date' => $day->date->toDateString(), 'days' => $day->units / 2, 'paid' => $day->paid_units / 2]),
+                ]),
             'push_subscriptions' => PushSubscription::query()->where('user_id', $user->id)->count(),
         ];
 

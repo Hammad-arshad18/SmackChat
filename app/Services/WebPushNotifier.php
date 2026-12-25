@@ -54,6 +54,15 @@ class WebPushNotifier
         $this->deliver($subscriptions, $payload);
     }
 
+    /** @param  array<string, mixed>  $payload  from PushPayloads */
+    public function tell(int $userId, array $payload): void
+    {
+        $this->deliver(
+            PushSubscription::query()->where('user_id', $userId)->get(),
+            json_encode($payload, JSON_UNESCAPED_UNICODE),
+        );
+    }
+
     /**
      * Wake a callee whose tab is closed. This is a notification, not a live
      * WebRTC ring: tapping it opens the conversation and joins the call.

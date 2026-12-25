@@ -10922,3 +10922,164 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
         align-items: stretch;
     }
 }
+
+/* Leave: the page, its two dialogs, the settings, and the marks it leaves elsewhere. */
+.side-count {
+    margin-left: auto;
+}
+
+.leave-page .panel + :is(.panel, .leave-grid),
+.leave-page .leave-grid + .panel {
+    margin-top: 14px;
+}
+
+.leave-balance strong .muted {
+    font-family: var(--font-body);
+    font-size: 0.76rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.leave-grid {
+    align-items: start;
+}
+
+.leave-main,
+.leave-grid {
+    min-width: 0;
+}
+
+.leave-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.leave-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 11px 0;
+    border-top: 1px solid var(--line);
+}
+
+.leave-list li:first-child {
+    border-top: 0;
+}
+
+.leave-list li > :not(.setting-copy) {
+    flex: none;
+}
+
+.leave-list .setting-copy small {
+    overflow-wrap: anywhere;
+}
+
+.setting-copy .leave-over {
+    color: var(--danger);
+}
+
+.leave-detail {
+    display: block;
+    max-width: 22rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.leave-facts strong::first-letter {
+    text-transform: uppercase;
+}
+
+.shift-detail-stats.leave-facts {
+    grid-template-columns: 1.6fr 1fr 1fr;
+}
+
+.leave-reason {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.setting.leave-pay {
+    padding: 12px 0 0;
+}
+
+.leave-starters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+}
+
+.p-select.leave-approver {
+    width: 15rem;
+    max-width: 100%;
+}
+
+.leave-person-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.heat-cell.leave,
+.heat-legend i.leave {
+    background: color-mix(in srgb, var(--citrus) 45%, var(--surface));
+    color: var(--ink);
+}
+
+.heat-cell.leave-half {
+    box-shadow: inset 0 -5px 0 color-mix(in srgb, var(--citrus) 80%, var(--surface));
+}
+
+.heat-cell.leave-half.today {
+    box-shadow: inset 0 -5px 0 color-mix(in srgb, var(--citrus) 80%, var(--surface)), 0 0 0 2px var(--accent);
+}
+
+.pulse-leave {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    color: var(--muted-strong);
+    font-size: 0.76rem;
+    line-height: 1.4;
+    text-decoration: none;
+}
+
+.pulse-leave:hover {
+    color: var(--primary);
+}
+
+.person-away {
+    color: var(--muted-strong);
+    font-weight: 600;
+}
+
+@media (max-width: 700px) {
+    .leave-list li {
+        flex-wrap: wrap;
+    }
+
+    .leave-list .setting-copy {
+        flex-basis: 60%;
+    }
+
+    .setting.leave-pay {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+@container settings (max-width: 560px) {
+    .leave-person-tools {
+        justify-content: space-between;
+    }
+}

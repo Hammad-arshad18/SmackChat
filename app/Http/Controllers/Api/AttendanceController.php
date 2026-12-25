@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\AttendanceDay;
+use App\Models\LeaveDay;
 use App\Services\AblyPublisher;
 use App\Services\AttendanceService;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
+use App\Services\LeaveCalendar;
 use App\Services\MachineAttendance;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
@@ -43,7 +45,7 @@ class AttendanceController extends ApiController
 
         return response()->json([
             'date' => $date,
-            'rows' => $rows->map(fn (AttendanceDay $day) => $attendance->presentDay($day))->values(),
+            'rows' => $attendance->presentDays($workspace, $rows),
         ]);
     }
 
@@ -134,14 +136,19 @@ class AttendanceController extends ApiController
         abort_unless($day->workspace_id === $this->workspace($request)->id, 404);
     }
 
-    public function month(Request $request, AttendanceService $attendance)
+    public function month(Request $request, AttendanceService $attendance, LeaveCalendar $calendar)
     {
         [$start, $end] = $this->range($request);
+        $workspace = $this->workspace($request);
+        $everyone = $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW);
         $rows = $this->query($request, $start, $end)->get();
 
         return response()->json([
             'month' => $start->format('Y-m'),
-            'rows' => $rows->map(fn (AttendanceDay $day) => $attendance->presentDay($day))->values(),
+            'rows' => $attendance->presentDays($workspace, $rows),
+            // Days off have no attendance row, so they come on their own.
+            'leave' => $calendar->between($workspace, $start->toDateString(), $end->toDateString(), $everyone ? null : $request->user()->id)
+                ->map(fn (LeaveDay $off) => ['user_id' => $off->user_id, 'date' => $off->date->toDateString(), ...$off->forAttendance()]),
         ]);
     }
 

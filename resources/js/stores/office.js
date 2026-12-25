@@ -11,6 +11,7 @@ let channelRefreshTimer = null;
 let memberRefreshTimer = null;
 let keyShareTimer = null;
 let floorTimer = null;
+let leaveTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -81,6 +82,13 @@ function queueMemberRefresh(store) {
     }, 300 + Math.random() * 1200);
 }
 
+/** Who is away and the count in the menu come with the members; an open page about leave looks again too. */
+function queueLeaveRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-leave')), 300 + Math.random() * 1200);
+}
+
 function queueKeyShare(store) {
     clearTimeout(keyShareTimer);
     keyShareTimer = setTimeout(() => shareWithNewDevices(store), 300 + Math.random() * 1500);
@@ -93,6 +101,8 @@ export const useOfficeStore = defineStore('office', {
         members: [],
         invitations: [],
         today: null,
+        /** Leave requests waiting for this person's answer. */
+        leaveToDecide: 0,
         floorRows: [],
         monthRows: [],
         loadedMonth: null,
@@ -109,6 +119,8 @@ export const useOfficeStore = defineStore('office', {
         rooms: (state) => state.channels.filter((channel) => channel.type === 'public' || channel.type === 'private'),
         directs: (state) => state.channels.filter((channel) => channel.type === 'dm'),
         timesheet: (state) => state.channels.find((channel) => channel.type === 'attendance'),
+        /** The viewer's own leave today, if any: { type, half, until }. */
+        myLeave: (state) => state.members.find((member) => member.id === useAuthStore().user?.id)?.on_leave || null,
         totalUnread: (state) => state.channels.reduce((total, channel) => total + (channel.unread || 0), 0),
         catchUp: (state) => state.channels
             .filter((channel) => channel.unread > 0)
@@ -132,6 +144,7 @@ export const useOfficeStore = defineStore('office', {
             this.channels = channels.data.channels;
             this.members = members.data.members;
             this.invitations = members.data.invitations;
+            this.leaveToDecide = members.data.leave_to_decide;
             this.today = today.data.day;
             this.floorRows = floor.data.rows || [];
             const userId = useAuthStore().user?.id;
@@ -263,6 +276,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'member.joined' || event === 'member.changed') {
                 queueMemberRefresh(this);
             }
+            if (event === 'leave.changed') {
+                queueLeaveRefresh(this);
+            }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
             }
@@ -284,6 +300,7 @@ export const useOfficeStore = defineStore('office', {
             const { data } = await api.get(`/workspaces/${this.slug}/members`);
             this.members = data.members;
             this.invitations = data.invitations;
+            this.leaveToDecide = data.leave_to_decide;
             await this.applyAccess(data.viewer);
         },
         /** The owner may change someone's access while their tab is open. */
@@ -355,7 +372,7 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
             this.workspace = null;
@@ -363,6 +380,7 @@ export const useOfficeStore = defineStore('office', {
             this.members = [];
             this.invitations = [];
             this.today = null;
+            this.leaveToDecide = 0;
             this.floorRows = [];
             this.monthRows = [];
             this.loadedMonth = null;

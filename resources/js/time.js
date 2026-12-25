@@ -104,16 +104,16 @@ export function minutesLabel(minutes) {
 }
 
 export function isAttendanceOffDay(day) {
-    return Boolean(day?.non_working_day || day?.holiday_name);
+    return Boolean(day?.non_working_day || day?.holiday_name || (day?.leave && !day.leave.half));
 }
 
 /**
  * Mean length of a finished scheduled workday.
- * Weekends, holidays, and a shift that is still open stay out of the divisor.
+ * Weekends, holidays, leave (half days too), and a shift that is still open stay out of the divisor.
  */
 export function averageWorkdayMinutes(rows) {
     const days = (rows || []).filter((row) => {
-        if (row?.status !== 'completed' || isAttendanceOffDay(row)) {
+        if (row?.status !== 'completed' || row.leave || isAttendanceOffDay(row)) {
             return false;
         }
 

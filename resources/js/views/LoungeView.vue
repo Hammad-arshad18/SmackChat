@@ -4,10 +4,12 @@ import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import ShiftWidget from '@/components/ShiftWidget.vue';
+import { awayLabel } from '@/lib/leave';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
     currentMonth,
+    formatDay,
     formatFullDay,
     formatWeekday,
     greeting,
@@ -45,7 +47,7 @@ const weekDays = computed(() => {
 
     return rows;
 });
-const standardMinutes = computed(() => office.workspace?.standard_day_minutes || office.today?.standard_day_minutes || 480);
+const standardMinutes = computed(() => office.today?.standard_day_minutes || office.workspace?.standard_day_minutes || 480);
 const liveWorkMinutes = computed(() => {
     if (!office.today || office.today.status === 'completed' || office.today.hours_pending) {
         return office.today?.work_minutes || 0;
@@ -119,6 +121,7 @@ const weekBars = computed(() => weekDays.value.map((date) => ({
 const totalUnread = computed(() => office.totalUnread);
 const catchUp = computed(() => office.catchUp);
 const online = computed(() => office.onlineMembers.filter((person) => person.id !== auth.user.id));
+const onLeave = computed(() => office.members.filter((person) => person.on_leave && person.id !== auth.user.id));
 const others = computed(() => office.members.filter((person) => person.id !== auth.user.id));
 
 const nextHoliday = computed(() => {
@@ -182,6 +185,10 @@ const summary = computed(() => {
         return `${office.today.holiday_name} today. No need to punch the clock.`;
     }
 
+    if (office.myLeave && !office.myLeave.half) {
+        return `You are on leave until ${formatDay(office.myLeave.until)}. No need to punch the clock.`;
+    }
+
     if (!office.punchesHere) {
         return `A fresh ${formatFullDay()}. Punch at the office machine, or catch up on what the team is doing.`;
     }
@@ -200,12 +207,18 @@ const officeWindow = computed(() => {
     return `${wallClockLabel(office.workspace.work_start)}–${wallClockLabel(office.workspace.work_end)} · ${office.workspace.timezone}`;
 });
 
+async function loadSchedule() {
+    const { data } = await api.get(`/workspaces/${office.slug}/schedule`);
+    schedule.value = data.schedule;
+}
+
+// Approved leave takes hours off this week's target.
+const leaveChanged = () => loadSchedule().catch(() => {});
+
 onMounted(async () => {
+    window.addEventListener('smack-leave', leaveChanged);
     try {
-        await Promise.all([
-            office.loadMonth(currentMonth()),
-            api.get(`/workspaces/${office.slug}/schedule`).then(({ data }) => { schedule.value = data.schedule; }),
-        ]);
+        await Promise.all([office.loadMonth(currentMonth()), loadSchedule()]);
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Today', detail: errorText(error), life: 3000 });
     } finally {
@@ -215,7 +228,10 @@ onMounted(async () => {
     tick = setInterval(() => { now.value = Date.now(); }, 30000);
 });
 
-onBeforeUnmount(() => clearInterval(tick));
+onBeforeUnmount(() => {
+    clearInterval(tick);
+    window.removeEventListener('smack-leave', leaveChanged);
+});
 
 function open(slug) {
     router.push(`/w/${office.slug}/c/${slug}`);
@@ -278,6 +294,13 @@ async function startDm(person) {
                     <i class="pi pi-moon" />
                     <p>The floor is quiet. Everyone is away right now.</p>
                 </div>
+                <RouterLink v-if="onLeave.length" :to="`/w/${office.slug}/leave`" class="pulse-leave">
+                    <i class="pi pi-calendar-minus" />
+                    <span>
+                        <template v-if="onLeave.length === 1">{{ onLeave[0].name }} is on leave · {{ awayLabel(onLeave[0].on_leave) }}</template>
+                        <template v-else>{{ onLeave.length }} people are on leave today</template>
+                    </span>
+                </RouterLink>
                 <div v-if="others.length > online.length" class="pulse-more">
                     + {{ others.length - online.length }} offline teammate{{ others.length - online.length === 1 ? '' : 's' }}
                 </div>

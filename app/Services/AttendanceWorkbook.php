@@ -18,6 +18,7 @@ class AttendanceWorkbook
     public function __construct(
         private ScheduleInspector $schedule,
         private AttendanceService $attendance,
+        private LeaveCalendar $leave,
     ) {}
 
     /**
@@ -25,12 +26,8 @@ class AttendanceWorkbook
      */
     public function render(Workspace $workspace, Carbon $start, Carbon $end, Collection $days): string
     {
-        $lines = $days->map(function (AttendanceDay $day) {
-            return [
-                'day' => $day,
-                'presented' => $this->attendance->presentDay($day),
-            ];
-        });
+        $presented = $this->attendance->presentDays($workspace, $days);
+        $lines = $days->values()->map(fn (AttendanceDay $day, int $index) => ['day' => $day, 'presented' => $presented[$index]]);
 
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getProperties()
@@ -96,7 +93,7 @@ class AttendanceWorkbook
                 $this->hours((int) $presented['overtime_minutes']),
                 $this->hours((int) $presented['break_minutes']),
                 $day->status,
-                $this->notes($day),
+                $this->notes($day, $presented['leave']),
                 $day->office?->name,
                 ['machine' => 'Machine', 'both' => 'Machine and SmackChat'][$day->source] ?? 'SmackChat',
             ]);
@@ -121,7 +118,9 @@ class AttendanceWorkbook
     private function summary(Worksheet $sheet, Workspace $workspace, Carbon $start, Carbon $end, Collection $lines): void
     {
         $sheet->setTitle('Summary');
-        $workingDays = $this->schedule->workingDays($workspace, $start, $end);
+        $workingDates = $this->schedule->workingDates($workspace, $start, $end);
+        $workingDays = count($workingDates);
+        $leave = $this->leave->between($workspace, $start->toDateString(), $end->toDateString())->groupBy('user_id');
         $standardHours = $this->hours($workspace->standardDayMinutes());
         $expectedHours = $this->hours($workingDays * $workspace->standardDayMinutes());
         $people = $this->people($workspace, $lines);
@@ -131,44 +130,58 @@ class AttendanceWorkbook
         $this->write($sheet, 3, ['Standard day (hours)', $standardHours]);
         $this->write($sheet, 4, ['Working days', $workingDays]);
         $this->write($sheet, 5, ['Expected hours each', $expectedHours]);
-        $this->write($sheet, 6, ['Expected hours are the office schedule for this month. Holidays and days off the working week are left out. Difference is worked hours minus expected hours.']);
+        $this->write($sheet, 6, ['Expected hours are the office schedule for this month. Holidays, days off the working week, and each person\'s approved leave are left out. Difference is worked hours minus expected hours.']);
 
         $header = 8;
-        $this->write($sheet, $header, ['Employee', 'Email', 'Expected hours', 'Worked hours', 'Difference']);
+        $this->write($sheet, $header, ['Employee', 'Email', 'Expected hours', 'Worked hours', 'Difference', 'Paid leave (days)', 'Unpaid leave (days)']);
 
         $row = $header + 1;
         $workedTotal = 0;
+        $expectedTotal = 0;
+        $paidTotal = 0;
+        $unpaidTotal = 0;
         foreach ($people as $person) {
+            $off = $leave->get($person['id'], collect());
+            $minutes = $this->leave->expectedMinutes($workspace, $workingDates, $off);
+            $expected = $this->hours($minutes);
+            $paid = $off->sum('paid_units') / 2;
+            $unpaid = $off->sum('units') / 2 - $paid;
             $worked = $this->hours($person['worked']);
             $workedTotal += $person['worked'];
+            $expectedTotal += $minutes;
+            $paidTotal += $paid;
+            $unpaidTotal += $unpaid;
             $this->write($sheet, $row, [
                 $person['name'],
                 $person['email'],
-                $expectedHours,
+                $expected,
                 $worked,
-                round($worked - $expectedHours, 2),
+                round($worked - $expected, 2),
+                $paid,
+                $unpaid,
             ]);
             $row++;
         }
 
-        $count = count($people);
         $this->write($sheet, $row, [
             'Total',
             '',
-            round($expectedHours * $count, 2),
+            $this->hours($expectedTotal),
             $this->hours($workedTotal),
-            round($this->hours($workedTotal) - ($expectedHours * $count), 2),
+            round($this->hours($workedTotal) - $this->hours($expectedTotal), 2),
+            $paidTotal,
+            $unpaidTotal,
         ]);
 
         $sheet->getStyle('A1:A6')->getFont()->setBold(true);
-        $sheet->getStyle('A'.$header.':E'.$header)->getFont()->setBold(true);
-        $sheet->getStyle('A'.$row.':E'.$row)->getFont()->setBold(true);
+        $sheet->getStyle('A'.$header.':G'.$header)->getFont()->setBold(true);
+        $sheet->getStyle('A'.$row.':G'.$row)->getFont()->setBold(true);
         $sheet->getStyle('B3')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_NUMBER_00);
         $sheet->getStyle('B5')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_NUMBER_00);
         $sheet->getStyle('C'.$header.':E'.$row)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_NUMBER_00);
         $sheet->getStyle('A6')->getAlignment()->setWrapText(true);
         $sheet->getRowDimension(6)->setRowHeight(32);
-        foreach (['A' => 28, 'B' => 32, 'C' => 18, 'D' => 16, 'E' => 14] as $column => $width) {
+        foreach (['A' => 28, 'B' => 32, 'C' => 18, 'D' => 16, 'E' => 14, 'F' => 18, 'G' => 20] as $column => $width) {
             $sheet->getColumnDimension($column)->setWidth($width);
         }
         $sheet->mergeCells('A6:E6');
@@ -176,7 +189,7 @@ class AttendanceWorkbook
 
     /**
      * @param  Collection<int, array{day: AttendanceDay, presented: array<string, mixed>}>  $lines
-     * @return list<array{name: string, email: string, worked: int}>
+     * @return list<array{id: int, name: string, email: string, worked: int}>
      */
     private function people(Workspace $workspace, Collection $lines): array
     {
@@ -191,6 +204,7 @@ class AttendanceWorkbook
             $id = (int) $day->user_id;
             if (! isset($people[$id])) {
                 $people[$id] = [
+                    'id' => $id,
                     'name' => $day->user?->name ?: 'Former teammate',
                     'email' => $day->user?->email ?: '',
                     'worked' => 0,
@@ -206,20 +220,23 @@ class AttendanceWorkbook
     }
 
     /**
-     * @return array{name: string, email: string, worked: int}
+     * @return array{id: int, name: string, email: string, worked: int}
      */
     private function person(User $user, int $worked): array
     {
         return [
+            'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'worked' => $worked,
         ];
     }
 
-    private function notes(AttendanceDay $day): string
+    /** @param  array{type: string, half: ?string, pay: string}|null  $leave */
+    private function notes(AttendanceDay $day, ?array $leave): string
     {
         return collect([
+            $leave ? 'Leave: '.$leave['type'].' ('.($leave['half'] ? $leave['half'].', ' : '').$leave['pay'].')' : null,
             $day->holiday_name ? 'Holiday: '.$day->holiday_name : null,
             $day->non_working_day ? 'Outside the working week' : null,
             $day->outside_hours ? 'Outside scheduled hours' : null,

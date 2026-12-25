@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\E2eController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\InvitationController;
+use App\Http\Controllers\Api\LeaveController;
+use App\Http\Controllers\Api\LeaveSettingsController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MobileAuthController;
@@ -139,6 +141,18 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/schedule', [ScheduleController::class, 'update'])->middleware('throttle:presence');
         Route::post('/holidays', [ScheduleController::class, 'storeHoliday']);
         Route::delete('/holidays/{holiday}', [ScheduleController::class, 'destroyHoliday']);
+
+        Route::get('/leave', [LeaveController::class, 'index']);
+        Route::post('/leave/preview', [LeaveController::class, 'preview'])->middleware('throttle:messages');
+        Route::post('/leave/requests', [LeaveController::class, 'store'])->middleware('throttle:presence');
+        Route::post('/leave/requests/{leaveRequest}/decide', [LeaveController::class, 'decide'])->whereNumber('leaveRequest')->middleware('throttle:presence');
+        Route::post('/leave/requests/{leaveRequest}/cancel', [LeaveController::class, 'cancel'])->whereNumber('leaveRequest')->middleware('throttle:presence');
+        Route::get('/leave/settings', [LeaveSettingsController::class, 'index']);
+        Route::post('/leave/types', [LeaveSettingsController::class, 'store'])->middleware('throttle:presence');
+        Route::put('/leave/types/{type}', [LeaveSettingsController::class, 'update'])->whereNumber('type')->middleware('throttle:presence');
+        Route::put('/leave/approver', [LeaveSettingsController::class, 'updateApprover'])->middleware('throttle:presence');
+        Route::put('/members/{user}/leave-approver', [LeaveSettingsController::class, 'updateMemberApprover'])->whereNumber('user')->middleware('throttle:presence');
+        Route::put('/members/{user}/leave-quotas/{type}', [LeaveSettingsController::class, 'updateQuota'])->whereNumber(['user', 'type'])->middleware('throttle:presence');
 
         Route::get('/offices', [OfficeController::class, 'index']);
         Route::post('/offices', [OfficeController::class, 'store'])->middleware('throttle:presence');

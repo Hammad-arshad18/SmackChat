@@ -27,6 +27,8 @@ const toast = useToast();
 const tab = ref('overview');
 const month = ref(route.query.month && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : currentMonth());
 const rows = ref([]);
+/** Approved leave days of the month. They have no row of their own unless someone worked. */
+const leave = ref([]);
 const loading = ref(true);
 const scope = ref(auth.user.id);
 const search = ref('');
@@ -141,6 +143,17 @@ const teamSummary = computed(() => {
 });
 
 const rowForDate = (date) => scopeRows.value.find((row) => row.work_date === date);
+const scopeLeave = computed(() => (scope.value === 0 ? leave.value : leave.value.filter((off) => off.user_id === scope.value)));
+const leaveDays = computed(() => scopeLeave.value.reduce((total, off) => total + (off.half ? 0.5 : 1), 0));
+
+/** One person: the type and the pay. Everyone: who. */
+function leaveText(offs) {
+    if (!offs.length) return '';
+    if (scope.value === 0) return `On leave: ${offs.map((off) => memberFor(off.user_id)?.name || 'Former teammate').join(', ')}`;
+    const [off] = offs;
+
+    return `${off.type}${off.half ? `, ${off.half} off` : ''} (${off.pay})`;
+}
 
 const heatmap = computed(() => {
     const [year, part] = month.value.split('-').map(Number);
@@ -152,12 +165,16 @@ const heatmap = computed(() => {
     for (let day = 1; day <= days; day += 1) {
         const date = `${month.value}-${String(day).padStart(2, '0')}`;
         const row = rowForDate(date);
+        const offs = scopeLeave.value.filter((off) => off.date === date);
         const minutes = row?.counted_minutes ?? row?.work_minutes ?? 0;
         cells.push({
             date,
             day,
             minutes,
             row,
+            // Everyone's month is about hours; a single person's shows their days off.
+            leave: scope.value !== 0 && offs.length ? (offs[0].half ? 'leave-half' : 'leave') : '',
+            text: [formatFullDay(date), minutes || !offs.length ? (minutes ? minutesLabel(minutes) : 'No hours') : '', leaveText(offs)].filter(Boolean).join(' · '),
             level: !minutes ? 'none' : minutes < 180 ? 'low' : minutes < 360 ? 'mid' : minutes < 480 ? 'high' : 'deep',
             weekend: [0, 6].includes(new Date(`${date}T12:00:00`).getDay()),
             today: date === isoDate(),
@@ -180,9 +197,14 @@ const filteredRows = computed(() => rows.value
 onMounted(() => {
     load();
     window.addEventListener('smack-attendance', load);
+    window.addEventListener('smack-leave', load);
 });
-onBeforeUnmount(() => window.removeEventListener('smack-attendance', load));
+onBeforeUnmount(() => {
+    window.removeEventListener('smack-attendance', load);
+    window.removeEventListener('smack-leave', load);
+});
 
+watch([month, scope], () => { pickedDay.value = null; });
 watch(month, (value) => {
     router.replace({ query: { ...route.query, month: value } });
     load();
@@ -193,6 +215,7 @@ async function load() {
     try {
         const { data } = await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value } });
         rows.value = data.rows;
+        leave.value = data.leave;
         if (!manager.value) {
             scope.value = auth.user.id;
         }
@@ -323,7 +346,7 @@ function statusLabel(status) {
 }
 
 function notes(row) {
-    return [row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
+    return [row.leave ? `On leave: ${row.leave.type}${row.leave.half ? `, ${row.leave.half}` : ''} (${row.leave.pay})` : null, row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
 }
 
 function shiftLabel(type) {
@@ -389,6 +412,10 @@ function pickDay(cell) {
                 <span class="stat-icon amber"><i class="pi pi-calendar" /></span>
                 <div><strong>{{ daysWorked }}</strong><small>Days with hours</small></div>
             </div>
+            <div v-if="leaveDays" class="stat-card">
+                <span class="stat-icon amber"><i class="pi pi-calendar-minus" /></span>
+                <div><strong>{{ leaveDays }}</strong><small>{{ leaveDays === 1 ? 'Day' : 'Days' }} of leave</small></div>
+            </div>
             <div class="stat-card">
                 <span class="stat-icon blue"><i class="pi pi-chart-line" /></span>
                 <div><strong>{{ minutesLabel(avgMinutes) }}</strong><small>Average day</small></div>
@@ -450,8 +477,9 @@ function pickDay(cell) {
                                         v-else
                                         type="button"
                                         class="heat-cell"
-                                        :class="[`level-${cell.level}`, { weekend: cell.weekend, today: cell.today }]"
-                                        v-tooltip.top="cell.minutes ? `${formatFullDay(cell.date)} · ${minutesLabel(cell.minutes)}` : `${formatFullDay(cell.date)} · No hours`"
+                                        :class="[`level-${cell.level}`, cell.leave, { weekend: cell.weekend, today: cell.today }]"
+                                        v-tooltip.top="cell.text"
+                                        :aria-label="cell.text"
                                         @click="pickDay(cell)"
                                     >
                                         <span>{{ cell.day }}</span>
@@ -461,13 +489,14 @@ function pickDay(cell) {
                             </div>
 
                             <p v-if="pickedDay" class="heat-picked" role="status">
-                                {{ formatFullDay(pickedDay.date) }} · {{ pickedDay.minutes ? minutesLabel(pickedDay.minutes) : 'No hours' }}
+                                {{ pickedDay.text }}
                             </p>
 
                             <div class="heat-legend">
                                 <span>Less</span>
                                 <i class="level-none" /><i class="level-low" /><i class="level-mid" /><i class="level-high" /><i class="level-deep" />
                                 <span>More</span>
+                                <template v-if="scope !== 0 && scopeLeave.length"><i class="leave" /><span>Leave</span></template>
                                 <span class="heat-note">{{ openToday.length ? `${openToday.length} shift${openToday.length === 1 ? '' : 's'} on the clock now` : 'No live shifts' }}</span>
                             </div>
                         </section>

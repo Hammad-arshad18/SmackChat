@@ -23,6 +23,13 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - A new detail goes in `EmployeeRecord::FIELDS`, the rules in `EmployeeController`, and `lib/employees.js` together. Encrypt it if it identifies someone.
 - One workspace must not change the account of someone who is also in another.
 
+## Leave
+
+- Never put a leave reason or note in a log, a push, or anything a coworker can load. `away` says the type and the dates, nothing more.
+- Do not write leave into `attendance_days`. Ask `LeaveCalendar`.
+- Every change to someone's leave locks their `workspace_members` row first, or two approvals can spend the same days.
+- Whether someone is expected to work, and for how long, comes from `presentDay` or `LeaveCalendar::expectedMinutes`, not from `standardDayMinutes()` alone.
+
 ## Channels and messages
 
 - Types: `public`, `private`, `dm`, `attendance`. DMs use `dm_key`. Do not let a third person read a DM.
