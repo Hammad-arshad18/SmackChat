@@ -8,6 +8,7 @@ use App\Models\E2eChannelBackup;
 use App\Models\E2eDevice;
 use App\Models\E2eVault;
 use App\Models\WorkspaceMember;
+use App\Services\AblyPublisher;
 use App\Services\ChannelAccess;
 use App\Support\E2eSealer;
 use Illuminate\Http\Request;
@@ -16,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class E2eController extends ApiController
 {
-    public function device(Request $request)
+    public function device(Request $request, AblyPublisher $ably)
     {
         $data = $request->validate([
             'public_key' => ['required', 'string', 'max:200'],
@@ -44,6 +45,11 @@ class E2eController extends ApiController
         ]);
         $device->last_seen_at = now();
         $device->save();
+
+        if (! $existing) {
+            // It cannot read anything until a teammate's device shares the keys.
+            $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'keys.needed');
+        }
 
         return response()->json([
             'device' => [
@@ -159,7 +165,7 @@ class E2eController extends ApiController
         return response()->json($this->bundle($model));
     }
 
-    public function update(Request $request, string $workspace, string $channel, ChannelAccess $access)
+    public function update(Request $request, string $workspace, string $channel, ChannelAccess $access, AblyPublisher $ably)
     {
         $model = $access->find($this->workspace($request), $channel);
         $access->assertCanView($model, $request->user());
@@ -173,7 +179,8 @@ class E2eController extends ApiController
             E2eSealer::assertWrapBlob($wrap['wrapped']);
         }
 
-        $bundle = DB::transaction(function () use ($request, $model, $data) {
+        $shared = false;
+        $bundle = DB::transaction(function () use ($request, $model, $data, &$shared) {
             Channel::query()->whereKey($model->id)->lockForUpdate()->first();
             $devices = $this->devices($model)->keyBy('id');
             $callerDeviceIds = $devices
@@ -218,17 +225,21 @@ class E2eController extends ApiController
                     ]);
                 }
 
-                ChannelKeyWrap::query()->firstOrCreate(
+                $shared = ChannelKeyWrap::query()->firstOrCreate(
                     [
                         'channel_id' => $model->id,
                         'device_id' => $deviceId,
                     ],
                     ['wrapped' => $wrap['wrapped']]
-                );
+                )->wasRecentlyCreated || $shared;
             }
 
             return $this->bundle($model);
         });
+
+        if ($shared) {
+            $ably->announce($model->workspace_id, 'keys.shared');
+        }
 
         return response()->json($bundle);
     }

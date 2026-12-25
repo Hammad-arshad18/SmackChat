@@ -30,7 +30,7 @@
 <main>
     <p class="muted"><a href="{{ url('/') }}">{{ config('app.name', 'SmackChat') }}</a></p>
     <h1>Privacy Policy</h1>
-    <p class="muted">Last updated 26 November 2026</p>
+    <p class="muted">Last updated 25 December 2026</p>
 
     <p>SmackChat is a workplace messaging, calling and attendance service, available on the web and as apps for Android and iOS. This policy explains what data the service handles, why, who it is shared with, and the choices you have. It applies to the website at {{ preg_replace('#^https?://#', '', rtrim(config('app.url'), '/')) }} and to the SmackChat mobile apps.</p>
 
@@ -46,6 +46,7 @@
         <tr><td>Encryption keys</td><td>Your device creates its own keys. A backup of your keys is stored on the server, locked with a key derived from your password on your device, so you can read your messages on a new device. We cannot open it.</td></tr>
         <tr><td>Attendance records: clock-in and clock-out times, breaks, and the precise location and IP address at the moment you clock in or out</td><td>To record working time and let your workspace check that people clock in from the office, when the workspace turns those checks on. When those checks are on, your location is also checked when you start or end a break and, if your workspace asks for it, when you sign in; those checks are not stored. Location is read only when you tap one of these, never in the background.</td></tr>
         <tr><td>Attendance machine records, when your workspace connects one: your employee code, name and department in that system, the time of each punch, and which machine it was. Fingerprints, face data and photos are never sent to us.</td><td>To record working time for workspaces that use an attendance machine.</td></tr>
+        <tr><td>Employee details, when your workspace keeps them: employment details, date of birth, nationality, contact and emergency contact details, ID, passport and visa numbers, and documents such as contracts</td><td>To let your workspace keep its staff records. Your workspace enters these. Only its owners, admins, and the people they choose can see them; you can see your own details. ID, passport and visa numbers and home addresses are stored encrypted. Documents are stored on our server and are not end-to-end encrypted.</td></tr>
         <tr><td>Calls: microphone and camera</td><td>To carry voice and video calls you start or answer. Call audio and video travel directly between participants (or through a relay server when a direct connection is not possible) and are not recorded or stored.</td></tr>
         <tr><td>Device and push information: device name, push notification tokens</td><td>To keep you signed in on that device and to deliver message notifications and incoming-call alerts. Notification content never contains the text of encrypted messages.</td></tr>
         <tr><td>Security logs: IP address, browser or device type, sign-in and admin actions</td><td>To protect accounts, stop abuse, and give workspace admins an audit log.</td></tr>
@@ -68,7 +69,7 @@
 
     <h2>Your choices and rights</h2>
     <ul>
-        <li><strong>Access and export</strong>: you can download a copy of your data from your account settings, in the app or on the web.</li>
+        <li><strong>Access and export</strong>: you can download a copy of your data from your account settings, in the app or on the web. For copies of documents your workspace keeps about you, ask your workspace.</li>
         <li><strong>Correction</strong>: you can change your name, photo and status at any time.</li>
         <li><strong>Deletion</strong>: you can delete your account from your account settings, in the app (Settings → Delete account) or on the web. You can also ask us to delete it by emailing us. If you own a workspace, transfer or delete it first.</li>
         <li><strong>Permissions</strong>: you can turn off location, camera, microphone and notification access in your phone’s settings at any time. Features that need them (clocking in with location checks, calls, alerts) will stop working until you turn them back on.</li>

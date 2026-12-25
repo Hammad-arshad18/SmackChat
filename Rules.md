@@ -13,8 +13,15 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 
 - Register is email-code then workspace create. Login is Sanctum.
 - Roles are owner, admin, member. Billing and destructive admin actions stay behind the existing role checks.
+- A new action that owners and admins can do goes through `requirePermission()` on the server and `office.can()` in the client, not a role check. Never let a permission give out a role or another permission.
 - Invites are single-use tokens. Do not put the token in a log.
 - New members join public channels only. Private, DM, and Timesheets membership is explicit.
+
+## Employee records
+
+- Never put an ID, passport or visa number, an address, or a document in a log, a list, a notification, or a URL.
+- A new detail goes in `EmployeeRecord::FIELDS`, the rules in `EmployeeController`, and `lib/employees.js` together. Encrypt it if it identifies someone.
+- One workspace must not change the account of someone who is also in another.
 
 ## Channels and messages
 
@@ -32,6 +39,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - `thread`, `m`, and `reply` query values are `OpaqueId` `v1.` tokens. Never write a numeric id into the URL. Drop numeric values.
 - Refresh on `?thread=` must reopen that thread. Closing the thread clears the query.
 - Reactions publish `message.reacted` and `actor_id`. Preserve the viewer's `mine` flag when the actor is someone else.
+- Do not add a `setInterval` or a retry that calls the API. Use `createPoll`, and publish an event so that it can be slow. Never retry or redirect on an error without waiting longer each time.
 - Live event name is `message` on `smackchat:ws:{workspaceId}:ch:{channelId}`. Missing Ably is a poll, not a bug.
 
 ## Calls

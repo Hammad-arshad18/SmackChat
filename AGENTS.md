@@ -10,6 +10,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 
 - Sign in, or register with an email code (`AuthController`). A new account creates a workspace (`WorkspaceProvisioner`).
 - Roles: owner, admin, member. Owner runs billing and is on Timesheets from the start.
+- Extra access: the owner can give one member single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. See "Permissions".
 - Channels: `public`, `private`, `dm` (slug `dm-{pair}`, `dm_key` is the two user ids), `attendance` (the Timesheets ledger).
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
@@ -33,6 +34,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/attendance` | `AttendanceView.vue` |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
+| `/w/:slug/members/:person` | `EmployeeView.vue` |
 | `/w/:slug/settings` | `SettingsView.vue` |
 | `/w/:slug/billing` | `BillingView.vue` |
 
@@ -46,6 +48,11 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Desktop: thread is the right column; its reply field is inside the panel; the channel composer stays under the transcript. At `max-width: 1080px` the thread is `position: fixed; inset: 0` and the channel composer is hidden.
 - Reactions broadcast `message.reacted` with `actor_id`. The client keeps the viewer's `mine` flag unless they are the actor.
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
+- Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
+- An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
+- When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
 - SDP must end with CRLF. Laravel's `TrimStrings` strips it, so the client appends it on send and receive and `CallService::signal` restores it before storing. Do not remove that guard: Chrome rejects the description with "Invalid SDP line" and the call connects to nothing.
 - A new call also sends a Web Push (`WebPushNotifier::ring`) so a closed tab is notified. It has a short TTL, topic `call-{id}`, and an `expires_at`; the service worker shows Answer and Decline buttons on Android. Tapping it opens `/w/{slug}/c/{channel}?call={id}`; the client joins that call once and removes the query (`&decline=1` declines instead). When the call ends, `cancelRing` replaces the ring with "Missed call" for people who never joined. The notification's title is the caller's name and its body is `Incoming voice call`, `Incoming video call`, or `Huddle in #channel`; the in-app screen uses the same words. A closed web app can notify, but it cannot ring like a native phone or open the phone's own call screen: no browser gives a website CallKit or Android's full-screen call intent. That needs a native app.
@@ -76,6 +83,27 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - A VoIP push must be reported to CallKit. The app ends the matching call on `call-ended`, or reports one and ends it at once if none is showing.
 - Offline outbox: the app queues sends, reactions, edits, deletes and punches while offline and replays them in order. A message send may carry `client_id` (8–64 of `A-Za-z0-9_-`, unique per sender); a resend returns the first copy with 200 and `replayed: true` and publishes nothing. A reaction may carry `on: true|false` to set instead of toggle. A punch may carry `client_id` and `age_seconds` (how long ago it was pressed, by the phone's own clock, so a wrong phone clock cancels out): over 120 seconds dates the punch that far back (at most 12 hours, never before the day's last punch); a resend with a known `client_id` returns the day before any of that is checked; a workspace with `location_restricted` on refuses every late punch, breaks included, with `errors.network` (presence can only be checked live). Deleting an already deleted message is 422, which the app counts as done.
 - A missing APNs or FCM key skips that push, like a missing `ABLY_KEY`. Dead tokens (Expo `DeviceNotRegistered`, APNs 410/`BadDeviceToken`, FCM `UNREGISTERED`) are deleted.
+
+## Permissions
+
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
+
+- `workspace_members.permissions` (JSON) holds only what was given. Owners and admins have all of them without it. `PUT /members/{user}/permissions` replaces the list; owner only, members only, written to the audit log.
+- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`. A role change clears the list, so an old set never comes back.
+- Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
+- Someone given `people.invite` can invite members only and never sees an admin's invite: its link would make them an admin. Someone given `people.remove` cannot remove anyone who has extra access.
+- `GET /workspaces/{slug}` returns the viewer's own `permissions`; `GET /members` returns them as `viewer`, which the client polls so a change reaches an open tab. Other people's `permissions` are sent to owners and admins only.
+
+## Employee records
+
+`EmployeeController` keeps what a workspace knows about each person: `employee_records` (one per workspace and person; the fields are in `EmployeeRecord::FIELDS` and, with their labels, in `resources/js/lib/employees.js`) and `employee_documents`.
+
+- Page: `/w/:slug/members/:person`, where `:person` is the `ref` from `GET /members`. `/members?view=table` is the directory with the work columns, for `employees.view`.
+- ID, passport and visa numbers and the home address are encrypted columns. They are never in the directory (`GET /employees`), and the audit log names the fields that changed, not their values.
+- Name, job title and photo are on the account, so they can be changed only when the person is in this workspace alone (`can.edit_account`). The sign-in email is never changed here.
+- Everyone reads their own details, without documents, and has them in `/me/export`. Changing them needs `employees.edit`.
+- Documents: files in `storage/app/private/employees/{workspace}/{user}`, plain like attachments, up to 10 MB, types in `EmployeeDocument::TYPES`. They are served by that list, never by the upload's own type, with `no-store`, and each opening is logged.
+- Removing someone from the workspace hides their record and keeps it; it is back if they rejoin. Deleting the account deletes the record and the files.
 
 ## Attendance
 
@@ -111,6 +139,8 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
+| Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
+| Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
 | Attendance | `AttendanceController`, `AttendanceService` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
@@ -121,7 +151,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `PermissionsTest`, `EmployeeRecordsTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

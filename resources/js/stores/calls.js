@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import api from '@/api';
 import { startRingtone, stopRingtone } from '@/lib/ringtone';
+import { createPoll } from '@/lib/poll';
 import { realtimeConnected } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -12,11 +13,16 @@ const RING_TIMEOUT_MS = 45000;
 const ANSWER_TIMEOUT_MS = 60000;
 // How often to ask the server which calls are live. Ably delivers a ring at
 // once; this is the path for an office without Ably, and the safety net with it.
-const ACTIVE_POLL_LIVE_MS = 15000;
-const ACTIVE_POLL_MS = 4000;
+const ACTIVE_POLL_LIVE_MS = 60000;
+const ACTIVE_POLL_MS = 5000;
+const ACTIVE_POLL_HIDDEN_MS = 15000;
+const ACTIVE_POLL_RINGING_LIVE_MS = 10000;
 const ACTIVE_POLL_RINGING_MS = 2500;
-const SIGNAL_POLL_MS = 700;
-const SYNC_MS = 1000;
+// In a call. Quick while two sides are finding each other. Once they talk, Ably
+// says when there is a signal or a change, and asking is the safety net.
+const SIGNAL_MS = { connecting: 1000, live: 2000, liveAbly: 5000 };
+const SYNC_MS = { connecting: 1500, live: 3000, liveAbly: 10000 };
+const CALL_RETRY_MAX_MS = 10000;
 const ANSWER_WAIT_MS = 8000;
 const OFFER_WAIT_MS = 5000;
 const DISCONNECT_GRACE_MS = 4000;
@@ -141,7 +147,9 @@ export const useCallStore = defineStore('calls', () => {
     const earlyCandidates = new Map();
     let signalTimer = null;
     let syncTimer = null;
-    let ringTimer = null;
+    let callTrouble = 0;
+    // Something happened while an answer was on its way, so that answer may be too old: ask once more.
+    const askAgain = { active: false, signals: false, sync: false };
     let clockTimer = null;
     let signalBusy = false;
     let syncBusy = false;
@@ -164,15 +172,12 @@ export const useCallStore = defineStore('calls', () => {
         window.addEventListener('smack-call', onRealtimeCall);
         window.addEventListener('pagehide', onPageHide);
         window.addEventListener('pageshow', onPageShow);
-        window.addEventListener('focus', onWake);
-        window.addEventListener('online', onWake);
-        document.addEventListener('visibilitychange', onWake);
         navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
         releaseLeftoverSeat().finally(() => {
             refreshActive();
             joinFromLink();
         });
-        scheduleRefresh();
+        activePoll.start();
         clockTimer = setInterval(tick, 1000);
     }
 
@@ -181,33 +186,14 @@ export const useCallStore = defineStore('calls', () => {
      * a caller who gives up stops this device ringing within a few seconds
      * even when there is no Ably to say so.
      */
-    function scheduleRefresh() {
-        clearTimeout(ringTimer);
-        ringTimer = null;
+    const activePoll = createPoll(loadActive, ({ hidden }) => {
+        const ably = realtimeConnected();
 
-        if (!attached) {
-            return;
-        }
+        if (incoming.value) return ably ? ACTIVE_POLL_RINGING_LIVE_MS : ACTIVE_POLL_RINGING_MS;
+        if (ably) return hidden ? null : ACTIVE_POLL_LIVE_MS;
 
-        const wait = incoming.value
-            ? ACTIVE_POLL_RINGING_MS
-            : (realtimeConnected() ? ACTIVE_POLL_LIVE_MS : ACTIVE_POLL_MS);
-
-        ringTimer = setTimeout(async () => {
-            await refreshActive();
-            scheduleRefresh();
-        }, wait);
-    }
-
-    /**
-     * A background tab's timers are slowed down or frozen. The moment the
-     * tab is looked at again, or the network returns, catch up at once.
-     */
-    function onWake() {
-        if (document.visibilityState === 'visible') {
-            refreshActive();
-        }
-    }
+        return hidden ? ACTIVE_POLL_HIDDEN_MS : ACTIVE_POLL_MS;
+    });
 
     function detach() {
         if (!attached) {
@@ -218,13 +204,9 @@ export const useCallStore = defineStore('calls', () => {
         window.removeEventListener('smack-call', onRealtimeCall);
         window.removeEventListener('pagehide', onPageHide);
         window.removeEventListener('pageshow', onPageShow);
-        window.removeEventListener('focus', onWake);
-        window.removeEventListener('online', onWake);
-        document.removeEventListener('visibilitychange', onWake);
         navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
-        clearTimeout(ringTimer);
+        activePoll.stop();
         clearInterval(clockTimer);
-        ringTimer = null;
         clockTimer = null;
 
         if (call.value) {
@@ -236,7 +218,17 @@ export const useCallStore = defineStore('calls', () => {
     }
 
     async function refreshActive() {
-        if (refreshing || !office.slug) {
+        await loadActive().catch(() => {});
+    }
+
+    async function loadActive() {
+        if (!office.slug) {
+            return;
+        }
+
+        if (refreshing) {
+            askAgain.active = true;
+
             return;
         }
 
@@ -247,10 +239,13 @@ export const useCallStore = defineStore('calls', () => {
             activeCalls.value = data.calls || [];
             settleIncoming();
             maybeRing();
-        } catch {
-            /* the next pass retries */
         } finally {
             refreshing = false;
+        }
+
+        if (askAgain.active) {
+            askAgain.active = false;
+            await loadActive();
         }
     }
 
@@ -304,7 +299,7 @@ export const useCallStore = defineStore('calls', () => {
         clearIncoming();
         incoming.value = payload;
         startRingtone(RING_TIMEOUT_MS, useUiStore().preferences.ringtone);
-        scheduleRefresh();
+        activePoll.retime();
 
         incomingTimer = setTimeout(() => {
             if (incoming.value?.id !== payload.id) {
@@ -327,7 +322,7 @@ export const useCallStore = defineStore('calls', () => {
 
         if (wasRinging) {
             // Back to the slower polling rate.
-            scheduleRefresh();
+            activePoll.retime();
         }
     }
 
@@ -405,6 +400,11 @@ export const useCallStore = defineStore('calls', () => {
             }
 
             return;
+        }
+
+        // The channel header shows how many are in the call, to everyone in the channel.
+        if (payload.event !== 'call.signal') {
+            refreshActive();
         }
 
         // Until the mic is open, leave signals on the server. The poll that
@@ -1488,7 +1488,13 @@ export const useCallStore = defineStore('calls', () => {
     }
 
     async function fetchSignals() {
-        if (!call.value || !mediaReady || signalBusy || !workspaceSlug) {
+        if (!call.value || !mediaReady || !workspaceSlug) {
+            return;
+        }
+
+        if (signalBusy) {
+            askAgain.signals = true;
+
             return;
         }
 
@@ -1503,15 +1509,27 @@ export const useCallStore = defineStore('calls', () => {
                 lastSignalId = Math.max(lastSignalId, signal.id);
                 await handleSignal(signal.from, signal.type, signal.payload);
             }
+            callTrouble = 0;
         } catch {
-            /* retry on the next tick */
+            callTrouble += 1;
         } finally {
             signalBusy = false;
+        }
+
+        if (askAgain.signals) {
+            askAgain.signals = false;
+            if (!callTrouble) await fetchSignals();
         }
     }
 
     async function syncCall() {
-        if (!call.value || !mediaReady || syncBusy || !workspaceSlug) {
+        if (!call.value || !mediaReady || !workspaceSlug) {
+            return;
+        }
+
+        if (syncBusy) {
+            askAgain.sync = true;
+
             return;
         }
 
@@ -1538,6 +1556,11 @@ export const useCallStore = defineStore('calls', () => {
         } finally {
             syncBusy = false;
         }
+
+        if (askAgain.sync) {
+            askAgain.sync = false;
+            await syncCall();
+        }
     }
 
     function prunePeers() {
@@ -1557,16 +1580,50 @@ export const useCallStore = defineStore('calls', () => {
     }
 
     function startTimers() {
-        clearInterval(signalTimer);
-        clearInterval(syncTimer);
-        signalTimer = setInterval(fetchSignals, SIGNAL_POLL_MS);
-        syncTimer = setInterval(syncCall, SYNC_MS);
+        callTrouble = 0;
+        repeatSignals();
+        repeatSync();
         fetchSignals();
     }
 
+    /** The pace for this moment, slower while the server does not answer. */
+    function callPace(pace) {
+        // Talking, or still alone and waiting for an answer: nothing to negotiate.
+        const settled = connection.value === 'live' || others.value.length === 0;
+        const wait = settled
+            ? (realtimeConnected() ? pace.liveAbly : pace.live)
+            : pace.connecting;
+
+        return callTrouble ? Math.max(wait, Math.min(CALL_RETRY_MAX_MS, wait * 2 ** callTrouble)) : wait;
+    }
+
+    function repeatSignals() {
+        clearTimeout(signalTimer);
+        signalTimer = setTimeout(async () => {
+            await fetchSignals();
+            if (signalTimer) repeatSignals();
+        }, callPace(SIGNAL_MS));
+    }
+
+    function repeatSync() {
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(async () => {
+            await syncCall();
+            if (syncTimer) repeatSync();
+        }, callPace(SYNC_MS));
+    }
+
+    // A connection that drops or comes up, or someone joining, changes the pace at once.
+    watch([connection, () => others.value.length], () => {
+        if (signalTimer && syncTimer) {
+            repeatSignals();
+            repeatSync();
+        }
+    });
+
     function stopTimers() {
-        clearInterval(signalTimer);
-        clearInterval(syncTimer);
+        clearTimeout(signalTimer);
+        clearTimeout(syncTimer);
         signalTimer = null;
         syncTimer = null;
         signalBusy = false;

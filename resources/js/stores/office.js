@@ -1,18 +1,21 @@
 import { defineStore } from 'pinia';
 import api from '@/api';
-import { ensureDevice, revealChannels, revealMessage, shareKnownChannelKeys, syncChannelKeys } from '@/e2e';
+import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
 import { sendFromPlace } from '@/lib/place';
-import { bindOffice, realtimeConnected, stopRealtime, subscribeChannel } from '@/realtime';
+import { createPoll } from '@/lib/poll';
+import { isViewingMessage } from '@/push';
+import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 
 let channelRefreshTimer = null;
-let shiftPoll = null;
-let officePoll = null;
+let memberRefreshTimer = null;
+let keyShareTimer = null;
 let floorTimer = null;
+let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
 function queueFloorRefresh(store) {
-    if (!store.manages || floorTimer) {
+    if (!store.can('attendance.view') || floorTimer) {
         return;
     }
 
@@ -35,71 +38,52 @@ function shiftVersion(day) {
     return last * 1000 + events.length;
 }
 
-function watchOffice(store) {
-    clearTimeout(officePoll);
+/**
+ * With Ably these only catch what it missed. Without it they are how anything
+ * arrives. A tab nobody is looking at asks little or nothing, and catches up
+ * when it is looked at.
+ */
+function startPolls(store) {
+    stopPolls();
+    const every = (live, polling, hiddenPolling = null) => ({ hidden }) => {
+        if (realtimeConnected()) return hidden ? null : live;
 
-    const tick = async () => {
-        if (!store.slug) {
-            return;
-        }
-
-        try {
-            await Promise.all([store.refreshMembers(), store.refreshChannels(), store.manages && store.floorRows.some((row) => row.source !== 'app') ? store.refreshFloor() : null]);
-        } catch {
-            /* retry next tick */
-        }
-
-        if (!store.slug) {
-            return;
-        }
-
-        const wait = realtimeConnected() ? 30000 : 8000;
-        officePoll = setTimeout(tick, wait);
+        return hidden ? hiddenPolling : polling;
     };
+    const mayWatchFloor = () => store.can('attendance.view');
 
-    const wait = realtimeConnected() ? 30000 : 8000;
-    officePoll = setTimeout(tick, wait);
+    polls = [
+        createPoll(() => store.refreshChannels(), every(120000, 10000, 60000)),
+        createPoll(() => store.refreshMembers(), every(120000, 60000)),
+        createPoll(() => store.refreshToday(), every(300000, 30000, 120000)),
+        createPoll(async () => { if (mayWatchFloor()) await store.loadFloor(); }, every(300000, 60000)),
+    ];
+    polls.forEach((poll) => poll.start());
 }
 
-function watchShift(store) {
-    clearTimeout(shiftPoll);
-
-    const tick = async () => {
-        if (!store.slug) {
-            return;
-        }
-
-        try {
-            await store.refreshToday();
-        } catch {
-            /* the next pass retries */
-        }
-
-        if (!store.slug) {
-            return;
-        }
-
-        shiftPoll = setTimeout(tick, shiftWait(store));
-    };
-
-    shiftPoll = setTimeout(tick, shiftWait(store));
-}
-
-function shiftWait(store) {
-    if (realtimeConnected()) {
-        return 20000;
-    }
-
-    const status = store.today?.status;
-
-    return status === 'open' || status === 'on_break' ? 5000 : 8000;
+function stopPolls() {
+    polls.forEach((poll) => poll.stop());
+    polls = [];
 }
 
 function queueChannelRefresh(store) {
     clearTimeout(channelRefreshTimer);
     channelRefreshTimer = setTimeout(() => {
-        store.refreshChannels();
+        store.refreshChannels().catch(() => {});
     }, 1500);
+}
+
+/** Everyone hears a workspace event at once, so each waits a moment of its own. */
+function queueMemberRefresh(store) {
+    clearTimeout(memberRefreshTimer);
+    memberRefreshTimer = setTimeout(() => {
+        store.refreshMembers().catch(() => {});
+    }, 300 + Math.random() * 1200);
+}
+
+function queueKeyShare(store) {
+    clearTimeout(keyShareTimer);
+    keyShareTimer = setTimeout(() => shareWithNewDevices(store), 300 + Math.random() * 1500);
 }
 
 export const useOfficeStore = defineStore('office', {
@@ -117,6 +101,8 @@ export const useOfficeStore = defineStore('office', {
     getters: {
         slug: (state) => state.workspace?.slug,
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
+        /** Owners and admins can do all of lib/permissions.js; a member, what the owner gave them. */
+        can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
         /** False when this person's office uses only the attendance machine. */
         punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
         isOwner: (state) => state.workspace?.role === 'owner',
@@ -158,26 +144,13 @@ export const useOfficeStore = defineStore('office', {
                     /* channel list still loads; sending waits until a device key is ready */
                 }
             }
-            bindOffice(
-                this.workspace,
-                this.channels,
-                userId,
-                (payload) => this.ingest(payload),
-                (payload) => this.applyShift(payload?.day),
-                async (event) => {
-                    if (event === 'attendance.changed') {
-                        queueFloorRefresh(this);
-                    }
-                    if (event === 'member.joined' || event === 'channel.created') {
-                        await Promise.all([this.refreshMembers(), this.refreshChannels()]);
-                    }
-                },
-                (channelId, payload) => {
-                    window.dispatchEvent(new CustomEvent('smack-call', { detail: { channelId, ...payload } }));
-                },
-            );
-            watchShift(this);
-            watchOffice(this);
+            // Saving the schedule loads the office again; the open line stays.
+            if (realtimeBoundTo(this.workspace.id)) {
+                followChannels(this.channels.map((channel) => channel.id));
+            } else {
+                this.reconnectRealtime();
+            }
+            startPolls(this);
         },
         applyShift(day) {
             if (!day || (this.today && shiftVersion(day) < shiftVersion(this.today))) {
@@ -230,13 +203,26 @@ export const useOfficeStore = defineStore('office', {
             const message = next?.message;
             const channel = this.channels.find((item) => item.id === message?.channel_id);
 
-            if (next?.event !== 'message.reacted' && channel && message) {
-                channel.excerpt = message.excerpt || channel.excerpt;
-                channel.last_at = message.created_at || channel.last_at;
+            if (next?.event === 'message.reacted') {
+                return;
             }
 
-            if (next?.event !== 'message.reacted') {
+            // An edit, a delete, or a channel this list does not have yet.
+            if (next?.event !== 'message.created' || !channel || !message) {
                 queueChannelRefresh(this);
+
+                return;
+            }
+
+            // The message says all the list needs. `latest_id` keeps a message
+            // the list was loaded with from being counted twice.
+            if (message.id > (channel.latest_id || 0)) {
+                channel.latest_id = message.id;
+                channel.excerpt = message.excerpt || channel.excerpt;
+                channel.last_at = message.created_at || channel.last_at;
+                if (message.user?.id !== useAuthStore().user?.id && !isViewingMessage(channel.id, message.parent_id)) {
+                    channel.unread = (channel.unread || 0) + 1;
+                }
             }
         },
         scheduleRefresh() {
@@ -247,26 +233,11 @@ export const useOfficeStore = defineStore('office', {
                 return;
             }
 
-            const previousIds = new Set(this.channels.map((c) => c.id));
             const { data } = await api.get(`/workspaces/${this.slug}/channels`);
             this.channels = data.channels;
             shareKnownChannelKeys(this);
+            followChannels(this.channels.map((channel) => channel.id));
             await revealChannels(this);
-
-            if (this.workspace?.id) {
-                for (const channel of this.channels) {
-                    if (!previousIds.has(channel.id)) {
-                        subscribeChannel(
-                            this.workspace.id,
-                            channel.id,
-                            (payload) => this.ingest(payload),
-                            (channelId, payload) => {
-                                window.dispatchEvent(new CustomEvent('smack-call', { detail: { channelId, ...payload } }));
-                            },
-                        );
-                    }
-                }
-            }
         },
         reconnectRealtime() {
             if (!this.workspace) {
@@ -279,23 +250,56 @@ export const useOfficeStore = defineStore('office', {
                 useAuthStore().user?.id,
                 (payload) => this.ingest(payload),
                 (payload) => this.applyShift(payload?.day),
-                async (event) => {
-                    if (event === 'attendance.changed') {
-                        queueFloorRefresh(this);
-                    }
-                    if (event === 'member.joined' || event === 'channel.created') {
-                        await Promise.all([this.refreshMembers(), this.refreshChannels()]);
-                    }
-                },
+                (event) => this.onOfficeEvent(event),
                 (channelId, payload) => {
                     window.dispatchEvent(new CustomEvent('smack-call', { detail: { channelId, ...payload } }));
                 },
             );
         },
+        onOfficeEvent(event) {
+            if (event === 'attendance.changed') {
+                queueFloorRefresh(this);
+            }
+            if (event === 'member.joined' || event === 'member.changed') {
+                queueMemberRefresh(this);
+            }
+            if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
+                queueChannelRefresh(this);
+            }
+            // A new device, or someone let into a channel, cannot read it until a teammate shares the key.
+            if (event === 'keys.needed' || event === 'channel.changed') {
+                queueKeyShare(this);
+            }
+            if (event === 'keys.shared') {
+                retryMissingKeys();
+                window.dispatchEvent(new CustomEvent('smack-keys'));
+                revealChannels(this).catch(() => {});
+            }
+        },
         async refreshMembers() {
+            if (!this.slug) {
+                return;
+            }
+
             const { data } = await api.get(`/workspaces/${this.slug}/members`);
             this.members = data.members;
             this.invitations = data.invitations;
+            await this.applyAccess(data.viewer);
+        },
+        /** The owner may change someone's access while their tab is open. */
+        async applyAccess(viewer) {
+            const before = this.workspace;
+            if (!viewer || !before || (viewer.role === before.role && String(viewer.permissions) === String(before.permissions))) {
+                return;
+            }
+
+            const sawEveryone = this.can('attendance.view');
+            this.workspace = { ...before, role: viewer.role, permissions: viewer.permissions };
+
+            if (this.can('attendance.view') !== sawEveryone) {
+                await this.refreshFloor();
+                window.dispatchEvent(new CustomEvent('smack-attendance'));
+            }
         },
         async updateLogo(file) {
             const body = new FormData();
@@ -309,13 +313,17 @@ export const useOfficeStore = defineStore('office', {
             this.workspace = { ...this.workspace, ...data.workspace };
             return data.workspace;
         },
-        async refreshFloor() {
+        async loadFloor() {
             if (!this.slug) {
                 return;
             }
 
-            const { data } = await api.get(`/workspaces/${this.slug}/attendance/floor`).catch(() => ({ data: { rows: [] } }));
+            const { data } = await api.get(`/workspaces/${this.slug}/attendance/floor`);
             this.floorRows = data.rows || [];
+        },
+        /** For the side of other work: a floor that did not load is no reason to fail that. */
+        async refreshFloor() {
+            await this.loadFloor().catch(() => {});
         },
         async loadMonth(month) {
             if (!this.slug) {
@@ -346,11 +354,8 @@ export const useOfficeStore = defineStore('office', {
             return data;
         },
         reset() {
-            clearTimeout(shiftPoll);
-            shiftPoll = null;
-            clearTimeout(officePoll);
-            officePoll = null;
-            clearTimeout(floorTimer);
+            stopPolls();
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
             this.workspace = null;

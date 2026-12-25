@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\KeepsAvatars;
 use App\Http\Controllers\Api\Concerns\SignsPeopleIn;
 use App\Mail\RegistrationCodeMail;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
+use App\Models\EmployeeDocument;
+use App\Models\EmployeeRecord;
 use App\Models\Message;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
@@ -30,6 +34,7 @@ use Illuminate\Validation\Rules\Password;
 
 class AuthController extends ApiController
 {
+    use KeepsAvatars;
     use SignsPeopleIn;
 
     public function register(Request $request)
@@ -274,6 +279,11 @@ class AuthController extends ApiController
                 ->orderBy('punched_at')
                 ->get()
                 ->map(fn (AttendancePunch $punch) => ['punched_at' => $punch->punched_at->toIso8601String()]),
+            'employee_details' => EmployeeRecord::query()
+                ->whereIn('workspace_id', $user->workspaces()->select('workspaces.id'))
+                ->where('user_id', $user->id)
+                ->get()
+                ->map(fn (EmployeeRecord $record) => ['workspace_id' => $record->workspace_id, ...$record->details()]),
             'push_subscriptions' => PushSubscription::query()->where('user_id', $user->id)->count(),
         ];
 
@@ -311,6 +321,12 @@ class AuthController extends ApiController
             ], 422);
         }
 
+        // The rows go with the account or the workspace; the files have to be told.
+        $documents = EmployeeDocument::query()
+            ->where('user_id', $user->id)
+            ->orWhereIn('workspace_id', $ownedAlone->modelKeys())
+            ->pluck('path');
+
         DB::transaction(function () use ($user, $ownedAlone): void {
             foreach ($ownedAlone as $workspace) {
                 $workspace->delete();
@@ -320,6 +336,8 @@ class AuthController extends ApiController
             $user->forceFill(['current_workspace_id' => null])->saveQuietly();
             $user->delete();
         });
+
+        Storage::disk('local')->delete($documents->all());
 
         $audit->record('account.deleted', null, null, [
             'email' => $user->email,
@@ -349,7 +367,7 @@ class AuthController extends ApiController
         ]);
     }
 
-    public function updateProfile(Request $request)
+    public function updateProfile(Request $request, AblyPublisher $ably)
     {
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'],
@@ -360,35 +378,29 @@ class AuthController extends ApiController
         ]);
 
         $request->user()->update($data);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($request->user()->fresh()),
         ]);
     }
 
-    public function updateAvatar(Request $request)
+    public function updateAvatar(Request $request, AblyPublisher $ably)
     {
-        $data = $request->validate([
-            'avatar' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120'],
-        ]);
-
         $user = $request->user();
-        $this->deleteAvatar($user);
-        $file = $data['avatar'];
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
-        $path = $file->storeAs('avatars/'.$user->id, Str::uuid()->toString().'.'.$extension, 'local');
-        $user->forceFill(['avatar_path' => $path])->save();
+        $this->storeAvatar($request, $user);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($user->fresh()),
         ]);
     }
 
-    public function destroyAvatar(Request $request)
+    public function destroyAvatar(Request $request, AblyPublisher $ably)
     {
         $user = $request->user();
-        $this->deleteAvatar($user);
-        $user->forceFill(['avatar_path' => null])->save();
+        $this->clearAvatar($user);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($user->fresh()),
@@ -420,13 +432,6 @@ class AuthController extends ApiController
         $request->user()->forceFill(['last_seen_at' => now()])->save();
 
         return response()->json(['ok' => true]);
-    }
-
-    private function deleteAvatar(User $user): void
-    {
-        if ($user->avatar_path) {
-            Storage::disk('local')->delete($user->avatar_path);
-        }
     }
 
     private function sharesWorkspace(User $viewer, User $subject): bool

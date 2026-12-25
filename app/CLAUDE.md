@@ -5,7 +5,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Request path
 
 - Workspace routes sit under `workspaces/{workspace}` with the `workspace` middleware (`EnsureWorkspaceMember`). It resolves the slug, rejects non-members, and puts `workspace` and `membership` on the request.
-- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requireManager()` (owner or admin), and `requireOwner()`. Do not re-query membership.
+- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or a member given it), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
 - Channel visibility goes through `ChannelAccess::assertCanView`. Call it on every path that reads or writes a channel, including attachments and calls.
 - New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `login`). They are keyed by user, and by IP only for login.
 
@@ -31,6 +31,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 - `AblyPublisher` is the only place that talks to Ably. Channel names come from its helpers (`messageChannel`, `shiftChannel`, `workspaceEventsChannel`, `typingChannel`); do not build the strings elsewhere.
 - Token capability is scoped to one workspace. `SecurityTest` asserts this; keep it passing when touching `capability()`.
+- When a change should show in other people's open tabs, call `$ably->announce($workspaceId, 'member.changed')` or the like. It runs after the response and carries no data. Clients no longer poll often enough to notice by themselves.
 - A missing key means `publish` does nothing and the client polls. Do not treat that as an error.
 - `CallService::signal` restores the trailing CRLF on SDP that `TrimStrings` removed. Leave that guard in.
 

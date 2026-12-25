@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Permissions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -18,7 +19,15 @@ class WorkspaceMember extends Model
         'user_id',
         'role',
         'office_id',
+        'permissions',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'permissions' => 'array',
+        ];
+    }
 
     public function workspace(): BelongsTo
     {
@@ -38,5 +47,27 @@ class WorkspaceMember extends Model
     public function managesOffice(): bool
     {
         return in_array($this->role, [self::OWNER, self::ADMIN], true);
+    }
+
+    /** Owners and admins may do all of it. A member may do what the owner gave them. */
+    public function allows(string $permission): bool
+    {
+        return in_array($permission, $this->effectivePermissions(), true);
+    }
+
+    /** @return array<int, string> */
+    public function effectivePermissions(): array
+    {
+        return $this->managesOffice() ? Permissions::ALL : $this->grantedPermissions();
+    }
+
+    /**
+     * Only what was given to this person by name.
+     *
+     * @return array<int, string>
+     */
+    public function grantedPermissions(): array
+    {
+        return Permissions::normalize($this->permissions);
     }
 }

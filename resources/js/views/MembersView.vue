@@ -1,15 +1,18 @@
 <script setup>
-import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
+import { PERMISSION_GROUPS, permissionLabel, togglePermission } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { formatFullDay, timeAgo } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
+const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
@@ -23,6 +26,9 @@ const inviteForm = ref({ email: '', role: 'member' });
 const latestInvite = ref(null);
 const busy = ref(false);
 const roleBusy = ref(false);
+const accessOpen = ref(false);
+const accessBusy = ref(false);
+const accessChoice = ref([]);
 
 const roleOptions = [
     { label: 'All roles', value: null },
@@ -34,6 +40,37 @@ const inviteRoles = [
     { label: 'Member', value: 'member' },
     { label: 'Admin', value: 'admin' },
 ];
+/* Someone who may only invite cannot make an admin. */
+const invitableRoles = computed(() => (office.manages ? inviteRoles : inviteRoles.filter((role) => role.value === 'member')));
+
+/* The table is for people who handle employee records. It is in the address, so going back returns to it. */
+const viewOptions = [{ label: 'Cards', value: 'cards' }, { label: 'Table', value: 'table' }];
+const asTable = computed(() => route.query.view === 'table' && office.can('employees.view'));
+const employees = ref(new Map());
+const employeesLoading = ref(false);
+const tableRows = computed(() => filteredMembers.value.map((person) => {
+    const record = employees.value.get(person.id) || {};
+
+    return { ...person, ...record, manager: office.members.find((member) => member.id === record.manager_id)?.name || '', expiry_date: record.next_expiry?.date || '' };
+}));
+
+watch(asTable, async (on) => {
+    if (!on) return;
+    employeesLoading.value = true;
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/employees`);
+        employees.value = new Map(data.employees.map((row) => [row.user_id, row]));
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Employees', detail: errorText(error), life: 3500 });
+    } finally {
+        employeesLoading.value = false;
+    }
+}, { immediate: true });
+
+function openRecord(person) {
+    personOpen.value = false;
+    router.push(`/w/${office.slug}/members/${person.ref}`);
+}
 
 const isPersonOnline = (person) => Boolean(person && (person.id === auth.user?.id || person.online));
 
@@ -42,7 +79,9 @@ const filteredMembers = computed(() => office.members
     .filter((person) => {
         const needle = search.value.trim().toLowerCase();
         if (!needle) return true;
-        return `${person.name} ${person.email} ${person.title || ''} ${person.status_text || ''}`.toLowerCase().includes(needle);
+        const record = asTable.value ? employees.value.get(person.id) : null;
+
+        return `${person.name} ${person.email} ${person.title || ''} ${person.status_text || ''} ${record?.employee_number || ''} ${record?.department || ''}`.toLowerCase().includes(needle);
     })
     .sort((a, b) => Number(isPersonOnline(b)) - Number(isPersonOnline(a)) || a.name.localeCompare(b.name)));
 const stats = computed(() => ({
@@ -114,6 +153,7 @@ async function updateRole(role) {
         await api.patch(`/workspaces/${office.slug}/members/${selectedPerson.value.id}`, { role });
         await office.refreshMembers();
         selectedPerson.value.role = role;
+        selectedPerson.value.permissions = [];
         toast.add({
             severity: 'success',
             summary: selectedPerson.value.name,
@@ -126,6 +166,41 @@ async function updateRole(role) {
     } finally {
         roleBusy.value = false;
     }
+}
+
+const extraAccess = (person) => (person?.role === 'member' && person.permissions) || [];
+const accessChanged = computed(() => String(accessChoice.value) !== String(extraAccess(selectedPerson.value)));
+
+function openAccess() {
+    accessChoice.value = [...extraAccess(selectedPerson.value)];
+    accessOpen.value = true;
+}
+
+async function saveAccess() {
+    accessBusy.value = true;
+    try {
+        const { data } = await api.put(`/workspaces/${office.slug}/members/${selectedPerson.value.id}/permissions`, { permissions: accessChoice.value });
+        selectedPerson.value.permissions = data.member.permissions;
+        accessOpen.value = false;
+        toast.add({
+            severity: 'success',
+            summary: selectedPerson.value.name,
+            detail: data.member.permissions.length ? 'Extra access saved.' : 'No extra access now.',
+            person: selectedPerson.value,
+            life: 2400,
+        });
+        await office.refreshMembers();
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Extra access', detail: errorText(error), life: 3500 });
+    } finally {
+        accessBusy.value = false;
+    }
+}
+
+function canRemove(person) {
+    if (person.role === 'owner') return false;
+
+    return person.id === auth.user.id || office.manages || (office.can('people.remove') && person.role === 'member');
 }
 
 function removePerson(person) {
@@ -189,7 +264,7 @@ function revoke(invite) {
             </div>
             <div class="page-tools">
                 <Button
-                    v-if="office.manages"
+                    v-if="office.can('people.invite')"
                     label="Invite people"
                     icon="pi pi-user-plus"
                     @click="inviteOpen = true"
@@ -224,9 +299,47 @@ function revoke(invite) {
                 </IconField>
                 <Select v-model="roleFilter" :options="roleOptions" option-label="label" option-value="value" class="role-filter" />
                 <Tag :value="`${filteredMembers.length} shown`" severity="secondary" />
+                <SelectButton
+                    v-if="office.can('employees.view')"
+                    :model-value="asTable ? 'table' : 'cards'"
+                    :options="viewOptions"
+                    option-label="label"
+                    option-value="value"
+                    :allow-empty="false"
+                    aria-label="Show people as"
+                    @update:model-value="router.replace({ query: $event === 'table' ? { view: 'table' } : {} })"
+                />
             </header>
 
-            <div class="people-grid">
+            <DataTable v-if="asTable" :value="tableRows" :loading="employeesLoading" data-key="id" paginator :rows="25" :always-show-paginator="false" removable-sort scrollable class="attendance-table">
+                <Column field="name" header="Person" sortable>
+                    <template #body="{ data }">
+                        <button type="button" class="table-person employee-open" @click="openRecord(data)">
+                            <PersonAvatar :person="data" />
+                            <span><strong>{{ data.name }}</strong><small>{{ data.title || data.email }}</small></span>
+                        </button>
+                    </template>
+                </Column>
+                <Column field="employee_number" header="Number" sortable><template #body="{ data }">{{ data.employee_number || '—' }}</template></Column>
+                <Column field="department" header="Department" sortable><template #body="{ data }">{{ data.department || '—' }}</template></Column>
+                <Column field="employment_type" header="Type" sortable><template #body="{ data }">{{ labelOf(EMPLOYMENT_TYPES, data.employment_type) || '—' }}</template></Column>
+                <Column field="manager" header="Manager" sortable><template #body="{ data }">{{ data.manager || '—' }}</template></Column>
+                <Column field="phone" header="Phone"><template #body="{ data }">{{ data.phone || '—' }}</template></Column>
+                <Column field="hired_on" header="Started" sortable><template #body="{ data }">{{ shortDay(data.hired_on) || '—' }}</template></Column>
+                <Column field="expiry_date" header="Next expiry" sortable>
+                    <template #body="{ data }">
+                        <span v-if="data.next_expiry" class="employee-expiry">
+                            <span>{{ data.next_expiry.label }}, {{ shortDay(data.next_expiry.date) }}</span>
+                            <Tag v-if="expiryOf(data.next_expiry.date)" :value="expiryOf(data.next_expiry.date).label" :severity="expiryOf(data.next_expiry.date).severity" />
+                        </span>
+                        <template v-else>—</template>
+                    </template>
+                </Column>
+                <Column v-if="office.can('employees.documents')" field="documents" header="Documents" sortable />
+                <template #empty><div class="table-empty"><i class="pi pi-users" /><p>No people match.</p></div></template>
+            </DataTable>
+
+            <div v-else class="people-grid">
                 <article
                     v-for="person in filteredMembers"
                     :key="person.id"
@@ -241,7 +354,11 @@ function revoke(invite) {
                             <strong>{{ person.name }} <span v-if="person.id === auth.user.id" class="you-tag">you</span></strong>
                             <small>{{ person.title || person.email }}</small>
                         </div>
-                        <Tag :value="person.role" :severity="roleSeverity(person.role)" />
+                        <Tag
+                            :value="extraAccess(person).length ? `${person.role} +${extraAccess(person).length}` : person.role"
+                            :severity="roleSeverity(person.role)"
+                            v-tooltip.top="extraAccess(person).map(permissionLabel).join(', ')"
+                        />
                     </div>
 
                     <p class="person-status">
@@ -274,7 +391,7 @@ function revoke(invite) {
             </div>
         </section>
 
-        <section v-if="office.manages && office.invitations.length" class="panel invites-panel">
+        <section v-if="office.can('people.invite') && office.invitations.length" class="panel invites-panel">
             <header class="card-head">
                 <div><p class="card-kicker">Invites</p><h2>Waiting on an answer</h2></div>
                 <Tag :value="`${office.invitations.length} pending`" severity="warn" />
@@ -321,9 +438,9 @@ function revoke(invite) {
                 </FloatLabel>
                 <div class="field">
                     <label>Role</label>
-                    <Select v-model="inviteForm.role" :options="inviteRoles" option-label="label" option-value="value" fluid />
+                    <Select v-model="inviteForm.role" :options="invitableRoles" option-label="label" option-value="value" fluid />
                 </div>
-                <p class="fine">Admins can manage people and channels. Members can chat and file their own hours.</p>
+                <p class="fine">Admins can manage people and channels. Members can chat and file their own hours, and the owner can give them extra access once they join.</p>
                 <div class="dialog-actions">
                     <Button label="Close" text severity="secondary" type="button" @click="inviteOpen = false" />
                     <Button type="submit" label="Create invite" icon="pi pi-send" :loading="busy" :disabled="!inviteForm.email" />
@@ -370,7 +487,25 @@ function revoke(invite) {
                     />
                 </div>
 
+                <div v-if="office.isOwner && selectedPerson.role === 'member'" class="setting access-summary">
+                    <div class="setting-copy">
+                        <strong>Extra access</strong>
+                        <small>{{ extraAccess(selectedPerson).length ? extraAccess(selectedPerson).map(permissionLabel).join(', ') : 'None. Give this person only what their job needs, without making them an admin.' }}</small>
+                    </div>
+                    <div class="setting-control">
+                        <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess" />
+                    </div>
+                </div>
+
                 <div class="dialog-actions">
+                    <Button
+                        v-if="office.can('employees.view') || selectedPerson.id === auth.user.id"
+                        label="Employee details"
+                        icon="pi pi-id-card"
+                        severity="secondary"
+                        outlined
+                        @click="openRecord(selectedPerson)"
+                    />
                     <Button
                         v-if="selectedPerson.id !== auth.user.id"
                         label="Send message"
@@ -378,7 +513,7 @@ function revoke(invite) {
                         @click="startDm(selectedPerson)"
                     />
                     <Button
-                        v-if="selectedPerson.role !== 'owner' && (office.manages || selectedPerson.id === auth.user.id)"
+                        v-if="canRemove(selectedPerson)"
                         :label="selectedPerson.id === auth.user.id ? 'Leave workspace' : 'Remove'"
                         icon="pi pi-sign-out"
                         severity="danger"
@@ -387,6 +522,37 @@ function revoke(invite) {
                     />
                 </div>
             </div>
+        </Dialog>
+
+        <Dialog v-model:visible="accessOpen" modal :style="{ width: '36rem' }" class="smack-dialog access-dialog">
+            <template #header>
+                <div class="dialog-title">
+                    <span class="dialog-icon"><i class="pi pi-key" /></span>
+                    <div><strong>Extra access for {{ selectedPerson?.name }}</strong><small>They stay a member. Everything here is on top of that.</small></div>
+                </div>
+            </template>
+            <section v-for="group in PERMISSION_GROUPS" :key="group.label" class="access-group">
+                <h3>{{ group.label }}</h3>
+                <div v-for="item in group.items" :key="item.key" class="setting">
+                    <div class="setting-copy">
+                        <label :for="`access-${item.key}`">{{ item.label }}</label>
+                        <small :id="`access-help-${item.key}`">{{ item.help }}</small>
+                    </div>
+                    <div class="setting-control">
+                        <ToggleSwitch
+                            :model-value="accessChoice.includes(item.key)"
+                            :input-id="`access-${item.key}`"
+                            :aria-describedby="`access-help-${item.key}`"
+                            @update:model-value="accessChoice = togglePermission(accessChoice, item.key, $event)"
+                        />
+                    </div>
+                </div>
+            </section>
+            <p class="fine">Billing, roles, office tokens, and the office check-in guard stay with the owner.</p>
+            <template #footer>
+                <Button label="Cancel" text severity="secondary" @click="accessOpen = false" />
+                <Button label="Save access" icon="pi pi-check" :loading="accessBusy" :disabled="!accessChanged" @click="saveAccess" />
+            </template>
         </Dialog>
     </div>
 </template>

@@ -661,6 +661,32 @@ class CallsTest extends TestCase
             ->assertOk();
     }
 
+    public function test_a_ring_is_announced_only_once_the_call_is_saved(): void
+    {
+        $caller = User::factory()->create();
+        $callee = User::factory()->create();
+        $workspace = app(WorkspaceProvisioner::class)->create($caller, 'Ring Office', 'UTC');
+        app(WorkspaceProvisioner::class)->admit($workspace, $callee, 'member');
+        $slug = $this->actingAs($caller, 'sanctum')->postJson("/api/workspaces/{$workspace->slug}/dms", ['user_id' => $callee->id])->assertOk()->json('slug');
+
+        // The callee's app asks for the call as soon as it hears the ring.
+        $before = DB::transactionLevel();
+        $bag = (object) ['levels' => []];
+        $this->app->instance(AblyPublisher::class, new class($bag) extends AblyPublisher
+        {
+            public function __construct(private object $bag) {}
+
+            public function publishCall(int $workspaceId, int $channelId, array $payload): void
+            {
+                $this->bag->levels[$payload['event']] = DB::transactionLevel();
+            }
+        });
+
+        $this->postJson("/api/workspaces/{$workspace->slug}/calls", ['channel' => $slug, 'kind' => 'audio'])->assertSuccessful();
+        $this->assertSame($before, $bag->levels['call.ring'] ?? null);
+        $this->assertSame($before, $bag->levels['call.joined'] ?? null);
+    }
+
     private function captureNudges(): object
     {
         $bag = new \stdClass;

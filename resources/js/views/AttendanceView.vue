@@ -43,7 +43,9 @@ const statusOptions = [
     { label: 'Needs review', value: 'needs_review' },
 ];
 
-const manager = computed(() => office.manages);
+const manager = computed(() => office.can('attendance.view'));
+const canExport = computed(() => office.can('attendance.export'));
+const canCorrect = computed(() => office.can('attendance.correct'));
 const people = computed(() => {
     const seen = new Map();
     rows.value.forEach((row) => {
@@ -373,7 +375,7 @@ function pickDay(cell) {
                     <button type="button" class="month-label" @click="thisMonth">{{ formatMonth(month) }}</button>
                     <Button icon="pi pi-chevron-right" text rounded aria-label="Next month" @click="moveMonth(1)" />
                 </div>
-                <Button v-if="manager" label="Export Excel" icon="pi pi-download" severity="secondary" outlined @click="download" />
+                <Button v-if="canExport" label="Export Excel" icon="pi pi-download" severity="secondary" outlined @click="download" />
             </div>
         </header>
 
@@ -638,14 +640,14 @@ function pickDay(cell) {
                     </li>
                 </ol>
                 <Message v-if="notes(selectedRow)" severity="info" :closable="false">{{ notes(selectedRow) }}</Message>
-                <div v-if="manager && selectedRow.needs_review" class="day-review">
+                <div v-if="canCorrect && selectedRow.needs_review" class="day-review">
                     <p>The attendance machine also has punches for this day. These hours are SmackChat's. Which record is right?</p>
                     <div class="settings-actions">
                         <Button label="Keep SmackChat's" size="small" severity="secondary" outlined :disabled="fix.busy" @click="review('app')" />
                         <Button label="Use the machine's" size="small" :disabled="fix.busy" @click="review('machine')" />
                     </div>
                 </div>
-                <form v-else-if="manager && fix.open" class="day-fix" @submit.prevent="saveFix">
+                <form v-else-if="canCorrect && fix.open" class="day-fix" @submit.prevent="saveFix">
                     <label>Check in<InputText v-model="fix.in" type="time" required /></label>
                     <label>Check out<InputText v-model="fix.out" type="time" required /></label>
                     <label class="day-fix-next"><ToggleSwitch v-model="fix.next" /> Left after midnight</label>
@@ -655,7 +657,7 @@ function pickDay(cell) {
                         <Button label="Cancel" size="small" severity="secondary" text @click="fix.open = false" />
                     </div>
                 </form>
-                <Button v-else-if="manager && (selectedRow.status === 'completed' && !selectedRow.provisional)" label="Correct times" icon="pi pi-pencil" size="small" severity="secondary" outlined class="day-fix-open" @click="startFix" />
+                <Button v-else-if="canCorrect && (selectedRow.status === 'completed' && !selectedRow.provisional)" label="Correct times" icon="pi pi-pencil" size="small" severity="secondary" outlined class="day-fix-open" @click="startFix" />
             </div>
         </Dialog>
     </div>

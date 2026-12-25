@@ -107,7 +107,9 @@ const liveRows = computed(() => {
 
     return [...byUser.values()];
 });
-const canEdit = computed(() => office.manages);
+const canEdit = computed(() => office.can('schedule.manage'));
+const canEditReaders = computed(() => office.can('timesheets.manage'));
+const canEditWorkspace = computed(() => office.can('workspace.manage'));
 const canEditPlace = computed(() => office.isOwner);
 const usesLocation = computed(() => locationForm.location_mode !== 'network');
 const usesNetwork = computed(() => locationForm.location_mode !== 'location');
@@ -163,38 +165,45 @@ function allowedIpsList() {
 
 async function save() {
     busy.value = true;
+    // Kept now: the schedule's answer puts the saved readers back into the picker.
+    const readers = [...timesheetIds.value];
     try {
-        const { data } = await api.put(`/workspaces/${office.slug}/schedule`, {
-            timezone: form.timezone,
-            work_start: timeFromDate(startTime.value),
-            work_end: timeFromDate(endTime.value),
-            break_allowance_minutes: breakAllowance.value,
-            work_days: form.work_days,
-            ...(canEditPlace.value ? {
-                location_restricted: locationForm.location_restricted,
-                location_mode: locationForm.location_mode,
-                location_guards_login: locationForm.location_guards_login,
-                location_latitude: locationForm.location_latitude,
-                location_longitude: locationForm.location_longitude,
-                location_radius_m: locationForm.location_radius_m,
-                location_allowed_ips: allowedIpsList(),
-            } : {}),
-        });
-        applySchedule(data.schedule);
-
-        if (data.schedule.timesheet) {
-            await api.put(`/workspaces/${office.slug}/channels/${data.schedule.timesheet.slug}/members`, {
-                member_ids: timesheetIds.value,
-            });
+        if (canEdit.value) await saveHours();
+        const slug = schedule.value?.timesheet?.slug;
+        if (canEditReaders.value && slug) {
+            await api.put(`/workspaces/${office.slug}/channels/${slug}/members`, { member_ids: readers });
+            await refreshSchedule();
         }
 
         await office.load(office.slug);
-        toast.add({ severity: 'success', summary: 'Schedule saved', detail: 'The floor clock follows these hours.', life: 2600 });
+        toast.add(canEdit.value
+            ? { severity: 'success', summary: 'Schedule saved', detail: 'The floor clock follows these hours.', life: 2600 }
+            : { severity: 'success', summary: 'Timesheet readers saved', life: 2600 });
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Schedule', detail: errorText(error), life: 3800 });
     } finally {
         busy.value = false;
     }
+}
+
+async function saveHours() {
+    const { data } = await api.put(`/workspaces/${office.slug}/schedule`, {
+        timezone: form.timezone,
+        work_start: timeFromDate(startTime.value),
+        work_end: timeFromDate(endTime.value),
+        break_allowance_minutes: breakAllowance.value,
+        work_days: form.work_days,
+        ...(canEditPlace.value ? {
+            location_restricted: locationForm.location_restricted,
+            location_mode: locationForm.location_mode,
+            location_guards_login: locationForm.location_guards_login,
+            location_latitude: locationForm.location_latitude,
+            location_longitude: locationForm.location_longitude,
+            location_radius_m: locationForm.location_radius_m,
+            location_allowed_ips: allowedIpsList(),
+        } : {}),
+    });
+    applySchedule(data.schedule);
 }
 
 async function saveWorkspace() {
@@ -315,7 +324,7 @@ function useViewerIp() {
                     :severity="today?.office_open ? 'success' : 'secondary'"
                     :icon="today?.office_open ? 'pi pi-check-circle' : 'pi pi-moon'"
                 />
-                <Button v-if="canEdit" label="Save schedule" icon="pi pi-check" :loading="busy" @click="save" />
+                <Button v-if="canEdit || canEditReaders" :label="canEdit ? 'Save schedule' : 'Save readers'" icon="pi pi-check" :loading="busy" @click="save" />
             </div>
         </header>
 
@@ -490,7 +499,7 @@ function useViewerIp() {
                     option-value="id"
                     display="chip"
                     filter
-                    :disabled="!canEdit"
+                    :disabled="!canEditReaders"
                     placeholder="Add people"
                     fluid
                 >
@@ -650,7 +659,7 @@ function useViewerIp() {
                 <header class="card-head">
                     <div><p class="card-kicker">Workspace</p><h2>Identity</h2></div>
                 </header>
-                <template v-if="canEdit">
+                <template v-if="canEditWorkspace">
                     <div class="field">
                         <label>Workspace name</label>
                         <InputText v-model="workspaceForm.name" fluid />

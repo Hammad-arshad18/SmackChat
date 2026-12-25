@@ -6,7 +6,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 - `router.js`: every page. Workspace pages are children of `Shell.vue` under `/w/:slug`.
 - `api.js`: the axios instance (`/api`, cookies on). Use it for every request, and `errorText(error)` for the message shown to the person.
-- `stores/auth.js`: the signed-in user. `stores/office.js`: workspace, channels, unread, shift, and the realtime bindings. `stores/calls.js`: huddles and WebRTC. `stores/ui.js`: theme, density, reduced motion, sound and notification preferences, and whether the command palette is open.
+- `stores/auth.js`: the signed-in user. `stores/office.js`: workspace, channels, unread, shift, and the realtime bindings. Show or hide a control with `office.can('attendance.view')`, not the role; the keys are in `lib/permissions.js`. `stores/calls.js`: huddles and WebRTC. `stores/ui.js`: theme, density, reduced motion, sound and notification preferences, and whether the command palette is open.
 - `realtime.js`: the Ably client. `bindOffice` is called by the office store; views do not subscribe on their own.
 - `e2e.js`: device key, channel keys, seal, reveal, search.
 - `time.js`: all date, duration, and money formatting. Reuse it instead of formatting inline.
@@ -36,7 +36,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Realtime
 
-- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels and the shift, `stores/calls.js` polls active calls and signals. Polling keeps running at a slower rate when Ably is connected.
+- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels, people and the shift, `stores/calls.js` polls active calls and signals. All of it goes through `createPoll` (`lib/poll.js`): slow while Ably is connected, stopped or slow in a hidden tab, and slower after every failure. Its tests: `node --test resources/js/lib/poll.test.js`.
 - On `message.reacted`, keep the viewer's own `mine` flag unless `actor_id` is the viewer.
 
 ## Layout

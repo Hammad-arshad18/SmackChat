@@ -8,6 +8,7 @@ use App\Services\AttendanceService;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
 use App\Services\MachineAttendance;
+use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -27,7 +28,7 @@ class AttendanceController extends ApiController
     {
         $workspace = $this->workspace($request);
 
-        if (! $this->membership($request)->managesOffice()) {
+        if (! $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW)) {
             return response()->json(['rows' => []]);
         }
 
@@ -72,6 +73,8 @@ class AttendanceController extends ApiController
         $day = $attendance->presentDay($result['day']);
         if (! ($result['replayed'] ?? false)) {
             $ably->publishShift($workspace->id, $request->user()->id, $day);
+            // Whoever watches the floor sees this punch without asking for it.
+            $ably->announce($workspace->id, 'attendance.changed');
         }
 
         return response()->json([
@@ -83,7 +86,7 @@ class AttendanceController extends ApiController
     /** A manager sets the times of a day. Later machine punches do not change it. */
     public function correct(Request $request, string $workspace, AttendanceDay $day, AttendanceService $attendance, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_CORRECT);
         $this->ownDay($request, $day);
         $data = $request->validate([
             'check_in_at' => ['required', 'date'],
@@ -105,7 +108,7 @@ class AttendanceController extends ApiController
     /** An imported day clashes with one SmackChat already had: keep ours, or take the machine's. */
     public function review(Request $request, string $workspace, AttendanceDay $day, AttendanceService $attendance, MachineAttendance $machine, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_CORRECT);
         $this->ownDay($request, $day);
         abort_unless($day->needs_review, 422, 'This day has nothing to review.');
         $use = $request->validate(['use' => ['required', Rule::in(['app', 'machine'])]])['use'];
@@ -144,7 +147,7 @@ class AttendanceController extends ApiController
 
     public function export(Request $request, AttendanceWorkbook $workbook, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_EXPORT);
         [$start, $end] = $this->range($request);
         $workspace = $this->workspace($request);
         $rows = $this->query($request, $start, $end)->get();
@@ -172,7 +175,7 @@ class AttendanceController extends ApiController
             ->orderBy('work_date')
             ->orderBy('user_id');
 
-        if (! $this->membership($request)->managesOffice()) {
+        if (! $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW)) {
             $query->where('user_id', $request->user()->id);
         }
 

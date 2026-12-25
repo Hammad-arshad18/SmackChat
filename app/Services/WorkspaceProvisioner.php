@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Support\RichText;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class WorkspaceProvisioner
@@ -89,11 +90,12 @@ class WorkspaceProvisioner
             $this->access->addMember($channel, $user);
         }
 
-        $this->ably->publishWorkspace($workspace->id, 'member.joined', [
+        // After the invite is saved, or the others look and do not find this person yet.
+        DB::afterCommit(fn () => $this->ably->publishWorkspace($workspace->id, 'member.joined', [
             'user_id' => $user->id,
             'name' => $user->name,
             'role' => $role,
-        ]);
+        ]));
     }
 
     private function slug(string $name): string
