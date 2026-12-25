@@ -216,6 +216,10 @@ const actionItems = computed(() => {
         },
     ];
 
+    if (!office.punchesHere) {
+        return items;
+    }
+
     if (!office.today) {
         items.unshift({
             label: 'Check in',

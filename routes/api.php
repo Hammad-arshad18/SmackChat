@@ -7,12 +7,14 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\CallController;
 use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\E2eController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\NativePushController;
+use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
@@ -34,6 +36,16 @@ Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept
 Route::post('/mobile/login', [MobileAuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/mobile/register/verify', [MobileAuthController::class, 'verifyRegistration'])->middleware('throttle:12,1');
 Route::post('/mobile/invitations/{token}/accept', [MobileAuthController::class, 'acceptInvitation']);
+
+// The SmackChat Connector in an office. Its token is not a sign-in and opens nothing else.
+Route::prefix('connector')->middleware(['connector', 'throttle:connector'])->group(function () {
+    Route::post('/hello', [ConnectorController::class, 'hello']);
+    Route::put('/terminals', [ConnectorController::class, 'terminals']);
+    Route::put('/employees', [ConnectorController::class, 'employees']);
+    Route::post('/punches', [ConnectorController::class, 'punches']);
+    Route::put('/import', [ConnectorController::class, 'import']);
+    Route::post('/heartbeat', [ConnectorController::class, 'heartbeat']);
+});
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -113,6 +125,19 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/holidays', [ScheduleController::class, 'storeHoliday']);
         Route::delete('/holidays/{holiday}', [ScheduleController::class, 'destroyHoliday']);
 
+        Route::get('/offices', [OfficeController::class, 'index']);
+        Route::post('/offices', [OfficeController::class, 'store'])->middleware('throttle:presence');
+        Route::patch('/offices/{office}', [OfficeController::class, 'update'])->middleware('throttle:presence');
+        Route::delete('/offices/{office}', [OfficeController::class, 'destroy'])->middleware('throttle:presence');
+        Route::post('/offices/{office}/token', [OfficeController::class, 'issueToken'])->middleware('throttle:presence');
+        Route::delete('/offices/{office}/token', [OfficeController::class, 'cancelToken'])->middleware('throttle:presence');
+        Route::post('/offices/{office}/new-computer', [OfficeController::class, 'allowNewComputer'])->middleware('throttle:presence');
+        Route::put('/members/{user}/office', [OfficeController::class, 'placeMember'])->middleware('throttle:presence');
+        Route::get('/attendance/employees', [OfficeController::class, 'employees']);
+        Route::put('/attendance/employees/{identity}', [OfficeController::class, 'matchEmployee'])->whereNumber('identity')->middleware('throttle:messages');
+
+        Route::put('/attendance/days/{day}', [AttendanceController::class, 'correct'])->whereNumber('day')->middleware('throttle:presence');
+        Route::post('/attendance/days/{day}/review', [AttendanceController::class, 'review'])->whereNumber('day')->middleware('throttle:presence');
         Route::get('/attendance/today', [AttendanceController::class, 'today']);
         Route::get('/attendance/floor', [AttendanceController::class, 'floor']);
         Route::post('/attendance/punch', [AttendanceController::class, 'punch'])->middleware('throttle:presence');

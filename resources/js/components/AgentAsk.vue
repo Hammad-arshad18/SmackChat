@@ -551,6 +551,13 @@ async function runShift(punch) {
         return;
     }
 
+    if (!office.punchesHere) {
+        const body = 'Your office uses the attendance machine. Punch there instead.';
+        outcome.value = { kicker: 'Shift', body };
+        toast.add({ severity: 'info', summary: 'Attendance', detail: body, life: 3500 });
+        return;
+    }
+
     if (punch === 'break_in' && shiftPunchAllowed('check_in', office.today)) {
         await office.punch('check_in');
     }

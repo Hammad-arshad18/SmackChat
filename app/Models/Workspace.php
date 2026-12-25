@@ -65,7 +65,7 @@ class Workspace extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'workspace_members')
-            ->withPivot('role')
+            ->withPivot('role', 'office_id')
             ->withTimestamps();
     }
 
@@ -77,6 +77,24 @@ class Workspace extends Model
     public function holidays(): HasMany
     {
         return $this->hasMany(Holiday::class);
+    }
+
+    public function offices(): HasMany
+    {
+        return $this->hasMany(Office::class);
+    }
+
+    /** The office someone belongs to. A person nobody has placed is in the first one. */
+    public function officeOf(User $user): ?Office
+    {
+        $officeId = WorkspaceMember::query()
+            ->where('workspace_id', $this->id)
+            ->where('user_id', $user->id)
+            ->value('office_id');
+
+        return $officeId
+            ? $this->offices()->find($officeId)
+            : $this->offices()->orderBy('id')->first();
     }
 
     public function invitations(): HasMany

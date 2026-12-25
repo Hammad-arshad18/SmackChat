@@ -1,0 +1,405 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useConfirm } from 'primevue/useconfirm';
+import { useToast } from '@/toast';
+import api, { errorText } from '@/api';
+import { useOfficeStore } from '@/stores/office';
+import { timeAgo } from '@/time';
+
+const office = useOfficeStore();
+const toast = useToast();
+const confirm = useConfirm();
+
+const data = ref(null);
+const employees = ref([]);
+const failed = ref('');
+const busy = ref('');
+const newOffice = ref('');
+const renaming = ref(null);
+const token = ref('');
+const tokenOffice = ref(null);
+const newServer = ref(false);
+const copied = ref(false);
+const onlyUnmatched = ref(true);
+const search = ref('');
+let timer = null;
+
+const types = [
+    { label: 'SmackChat', value: 'app' },
+    { label: 'Machine', value: 'machine' },
+    { label: 'Both', value: 'both' },
+];
+const typeHelp = {
+    app: 'People use the buttons in SmackChat.',
+    machine: 'Only the attendance machine counts. The buttons are turned off.',
+    both: 'Either one counts. The earliest check-in and the latest check-out win.',
+};
+const statuses = {
+    waiting: { label: 'Waiting for the connector', severity: 'secondary' },
+    working: { label: 'Syncing', severity: 'success' },
+    paused: { label: 'Paused', severity: 'warn' },
+    problem: { label: 'Needs attention', severity: 'warn' },
+    silent: { label: 'Not connected', severity: 'danger' },
+};
+
+const offices = computed(() => data.value?.offices || []);
+const people = computed(() => office.members.map((person) => ({ id: person.id, name: person.name })));
+const firstOfficeId = computed(() => offices.value[0]?.id);
+const officeOf = (person) => person.office_id ?? firstOfficeId.value;
+const suggestions = computed(() => employees.value.filter((row) => !row.user_id && row.suggested_user_id));
+const shownEmployees = computed(() => {
+    const needle = search.value.trim().toLowerCase();
+
+    return employees.value
+        .filter((row) => !onlyUnmatched.value || !row.user_id)
+        .filter((row) => !needle || `${row.name} ${row.code} ${row.department || ''}`.toLowerCase().includes(needle));
+});
+
+onMounted(async () => {
+    await load();
+    // The connector reports every minute, so the page keeps up by itself.
+    timer = setInterval(() => load(true), 20000);
+});
+onBeforeUnmount(() => clearInterval(timer));
+
+const url = (path) => `/workspaces/${office.slug}/${path}`;
+
+async function load(quiet = false) {
+    try {
+        const { data: next } = await api.get(url('offices'));
+        const more = next.employees !== data.value?.employees || next.unmatched !== data.value?.unmatched;
+        data.value = next;
+        failed.value = '';
+        if (more) await loadEmployees();
+    } catch (error) {
+        if (!quiet) failed.value = errorText(error);
+    }
+}
+
+async function loadEmployees() {
+    const { data: next } = await api.get(url('attendance/employees'));
+    employees.value = next.employees;
+}
+
+/** Runs one change, shows what went wrong, and puts the page back in step with the server. */
+async function change(key, action, done) {
+    busy.value = key;
+    try {
+        const response = await action();
+        if (response?.data?.offices) data.value = response.data;
+        if (done) toast.add({ severity: 'success', summary: 'Attendance', detail: done, life: 2600 });
+
+        return true;
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 4500 });
+        await load(true);
+
+        return false;
+    } finally {
+        busy.value = '';
+    }
+}
+
+function setType(row, type) {
+    if (!type || type === row.attendance_type) return;
+    const apply = async () => {
+        if (await change(`type-${row.id}`, () => api.patch(url(`offices/${row.id}`), { attendance_type: type }), `${row.name} now uses ${types.find((item) => item.value === type).label}.`)) {
+            const { data: next } = await api.get(`/workspaces/${office.slug}`);
+            office.workspace = { ...office.workspace, ...next.workspace };
+        }
+    };
+
+    if (type !== 'machine' || row.connector?.status === 'working') {
+        apply();
+
+        return;
+    }
+
+    confirm.require({
+        header: 'The machine is not connected yet',
+        message: `If ${row.name} switches now, nobody there can punch in SmackChat and no machine punches will show until its connector is syncing.`,
+        acceptLabel: 'Switch anyway',
+        rejectLabel: 'Cancel',
+        rejectProps: { severity: 'secondary', text: true },
+        accept: apply,
+    });
+}
+
+async function addOffice() {
+    if (await change('add', () => api.post(url('offices'), { name: newOffice.value.trim() }), 'Office added.')) newOffice.value = '';
+}
+
+async function rename() {
+    const { id, name } = renaming.value;
+    if (await change(`rename-${id}`, () => api.patch(url(`offices/${id}`), { name: name.trim() }))) renaming.value = null;
+}
+
+function removeOffice(row) {
+    confirm.require({
+        header: `Delete ${row.name}?`,
+        message: 'Its connector token stops working.',
+        acceptLabel: 'Delete',
+        rejectLabel: 'Cancel',
+        acceptProps: { severity: 'danger' },
+        rejectProps: { severity: 'secondary', text: true },
+        accept: () => change(`remove-${row.id}`, () => api.delete(url(`offices/${row.id}`)), 'Office deleted.'),
+    });
+}
+
+function askToken(row) {
+    tokenOffice.value = row;
+    token.value = '';
+    newServer.value = false;
+    copied.value = false;
+}
+
+async function createToken() {
+    await change('token', async () => {
+        const { data: made } = await api.post(url(`offices/${tokenOffice.value.id}/token`), { new_server: newServer.value });
+        token.value = made.token;
+    });
+    await load(true);
+}
+
+async function copyToken() {
+    try {
+        await navigator.clipboard.writeText(token.value);
+        copied.value = true;
+    } catch {
+        toast.add({ severity: 'warn', summary: 'Copy', detail: 'Select the token and copy it yourself.', life: 3500 });
+    }
+}
+
+function closeToken() {
+    tokenOffice.value = null;
+    token.value = '';
+}
+
+function cancelToken(row) {
+    confirm.require({
+        header: `Cancel the token for ${row.name}?`,
+        message: 'Its connector stops at once. Punches already here stay.',
+        acceptLabel: 'Cancel token',
+        rejectLabel: 'Keep it',
+        acceptProps: { severity: 'danger' },
+        rejectProps: { severity: 'secondary', text: true },
+        accept: () => change(`cancel-${row.id}`, () => api.delete(url(`offices/${row.id}/token`)), 'Token cancelled.'),
+    });
+}
+
+function newComputer(row) {
+    confirm.require({
+        header: 'Allow a new computer?',
+        message: `The next computer to use ${row.name}'s token is locked to it. ${row.connector.computer || 'The current one'} stops working.`,
+        acceptLabel: 'Allow',
+        rejectLabel: 'Cancel',
+        rejectProps: { severity: 'secondary', text: true },
+        accept: () => change(`computer-${row.id}`, () => api.post(url(`offices/${row.id}/new-computer`)), 'The next computer to connect will be used.'),
+    });
+}
+
+async function place(person, officeId) {
+    if (await change(`place-${person.id}`, () => api.put(url(`members/${person.id}/office`), { office_id: officeId }))) {
+        await Promise.all([office.refreshMembers(), load(true)]);
+    }
+}
+
+async function match(row, userId) {
+    if (await change(`match-${row.id}`, () => api.put(url(`attendance/employees/${row.id}`), { user_id: userId }))) {
+        row.user_id = userId;
+        await load(true);
+    }
+}
+
+async function acceptSuggestions() {
+    for (const row of [...suggestions.value]) {
+        // One at a time, and stopping at the first problem.
+        if (!(await change('suggestions', () => api.put(url(`attendance/employees/${row.id}`), { user_id: row.suggested_user_id })))) break;
+    }
+    await Promise.all([load(true), loadEmployees()]);
+}
+
+function importText(run) {
+    if (run.done) {
+        return run.biotime === run.smackchat
+            ? `Finished. All ${run.biotime.toLocaleString()} punches are here.`
+            : `Finished, but ${(run.biotime - run.smackchat).toLocaleString()} of ${run.biotime.toLocaleString()} punches are missing. Run it again in the connector.`;
+    }
+
+    return run.months ? `${run.months_done} of ${run.months} months, ${run.smackchat.toLocaleString()} punches so far.` : 'Starting.';
+}
+</script>
+
+<template>
+    <section v-if="failed" class="panel settings-card">
+        <p>{{ failed }}</p>
+        <Button label="Try again" size="small" severity="secondary" outlined @click="load()" />
+    </section>
+    <section v-else-if="!data" class="panel settings-card" aria-busy="true"><Skeleton height="8rem" /></section>
+    <template v-else>
+        <section v-for="row in offices" :key="row.id" class="panel settings-card office-card">
+            <header class="settings-card-head">
+                <form v-if="renaming?.id === row.id" class="office-rename" @submit.prevent="rename">
+                    <InputText v-model="renaming.name" maxlength="80" aria-label="Office name" autofocus />
+                    <Button type="submit" label="Save" size="small" :disabled="!renaming.name.trim()" :loading="busy === `rename-${row.id}`" />
+                    <Button label="Cancel" size="small" severity="secondary" text @click="renaming = null" />
+                </form>
+                <div v-else>
+                    <h2>{{ row.name }}</h2>
+                    <p>{{ row.people }} {{ row.people === 1 ? 'person' : 'people' }}</p>
+                </div>
+                <div v-if="office.isOwner && renaming?.id !== row.id" class="settings-actions">
+                    <Button icon="pi pi-pencil" text rounded size="small" severity="secondary" :aria-label="`Rename ${row.name}`" @click="renaming = { id: row.id, name: row.name }" />
+                    <Button v-if="offices.length > 1" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Delete ${row.name}`" @click="removeOffice(row)" />
+                </div>
+            </header>
+
+            <div class="setting">
+                <div class="setting-copy">
+                    <strong :id="`type-${row.id}`">How people punch</strong>
+                    <small>{{ typeHelp[row.attendance_type] }}</small>
+                </div>
+                <div class="setting-control">
+                    <SelectButton
+                        :model-value="row.attendance_type"
+                        :options="types"
+                        option-label="label"
+                        option-value="value"
+                        :allow-empty="false"
+                        :disabled="!office.isOwner || busy === `type-${row.id}`"
+                        :aria-labelledby="`type-${row.id}`"
+                        @update:model-value="setType(row, $event)"
+                    />
+                </div>
+            </div>
+
+            <div class="setting stacked">
+                <div class="office-connector">
+                    <div class="setting-copy">
+                        <strong>Attendance machine</strong>
+                        <small v-if="!row.connector">Create a token, then paste it into the SmackChat Connector on the office computer.</small>
+                        <small v-else-if="row.connector.status === 'waiting'">Paste the token ending in {{ row.connector.hint }} into the SmackChat Connector on the office computer.</small>
+                        <small v-else>
+                            {{ row.connector.computer || 'Office computer' }} · seen {{ timeAgo(row.connector.last_seen_at) }} · token ending in {{ row.connector.hint }}
+                        </small>
+                    </div>
+                    <Tag v-if="row.connector" :value="statuses[row.connector.status].label" :severity="statuses[row.connector.status].severity" />
+                </div>
+                <p v-if="row.connector?.error" class="office-problem">{{ row.connector.error }}</p>
+                <p v-if="row.terminals.length" class="fine">{{ row.terminals.length === 1 ? 'Machine' : 'Machines' }}: {{ row.terminals.map((item) => item.name).join(', ') }}</p>
+                <p v-if="row.connector?.import" class="fine">Old punches: {{ importText(row.connector.import) }}</p>
+                <div v-if="office.isOwner" class="settings-actions">
+                    <Button :label="row.connector ? 'Replace token' : 'Create token'" icon="pi pi-key" size="small" :severity="row.connector ? 'secondary' : undefined" :outlined="!!row.connector" @click="askToken(row)" />
+                    <Button v-if="row.connector && row.connector.status !== 'waiting'" label="Allow a new computer" size="small" severity="secondary" text @click="newComputer(row)" />
+                    <Button v-if="row.connector" label="Cancel token" size="small" severity="danger" text @click="cancelToken(row)" />
+                </div>
+            </div>
+        </section>
+
+        <form v-if="office.isOwner" class="panel settings-card" @submit.prevent="addOffice">
+            <div class="setting">
+                <div class="setting-copy">
+                    <label for="new-office">Add an office</label>
+                    <small>Each office has its own token and its own way to punch.</small>
+                </div>
+                <div class="setting-control wide">
+                    <InputText id="new-office" v-model="newOffice" maxlength="80" placeholder="Floor 2" fluid />
+                    <Button type="submit" label="Add" :disabled="!newOffice.trim()" :loading="busy === 'add'" />
+                </div>
+            </div>
+        </form>
+
+        <section v-if="data.waiting_days || data.review_days" class="panel settings-card">
+            <div v-if="data.waiting_days" class="settings-note"><i class="pi pi-clock" /><span>Working out {{ data.waiting_days.toLocaleString() }} {{ data.waiting_days === 1 ? 'day' : 'days' }} of attendance. This runs in the background.</span></div>
+            <div v-if="data.review_days" class="settings-note"><i class="pi pi-exclamation-circle" /><span>{{ data.review_days.toLocaleString() }} old {{ data.review_days === 1 ? 'day has' : 'days have' }} both SmackChat and machine records. Open them on the Attendance page to choose one.</span></div>
+        </section>
+
+        <section v-if="employees.length" class="panel settings-card">
+            <header class="settings-card-head">
+                <div>
+                    <h2>Machine employees</h2>
+                    <p>Say who each BioTime employee is. Their punches are kept meanwhile, and their days appear once matched.</p>
+                </div>
+                <Tag :value="data.unmatched ? `${data.unmatched} not matched` : 'All matched'" :severity="data.unmatched ? 'warn' : 'success'" />
+            </header>
+            <div class="employee-tools">
+                <InputText v-model="search" placeholder="Search name or code" aria-label="Search employees" />
+                <label class="employee-toggle"><ToggleSwitch v-model="onlyUnmatched" /> Only not matched</label>
+                <Button v-if="suggestions.length" :label="`Accept ${suggestions.length} same-name ${suggestions.length === 1 ? 'match' : 'matches'}`" icon="pi pi-check" size="small" severity="secondary" outlined :loading="busy === 'suggestions'" @click="acceptSuggestions" />
+            </div>
+            <ul class="employee-list">
+                <li v-for="row in shownEmployees" :key="row.id">
+                    <div class="setting-copy">
+                        <strong>{{ row.name }}</strong>
+                        <small>Code {{ row.code }}<template v-if="row.department"> · {{ row.department }}</template> · {{ row.punches.toLocaleString() }} {{ row.punches === 1 ? 'punch' : 'punches' }}</small>
+                    </div>
+                    <div class="employee-match">
+                        <Select
+                            :model-value="row.user_id"
+                            :options="people"
+                            option-label="name"
+                            option-value="id"
+                            filter
+                            auto-filter-focus
+                            show-clear
+                            placeholder="Not matched"
+                            :aria-label="`Person for ${row.name}`"
+                            :loading="busy === `match-${row.id}`"
+                            @update:model-value="match(row, $event ?? null)"
+                        />
+                        <Button v-if="!row.user_id && row.suggested_user_id" :label="`${people.find((person) => person.id === row.suggested_user_id)?.name}?`" size="small" text @click="match(row, row.suggested_user_id)" />
+                    </div>
+                </li>
+            </ul>
+            <p v-if="!shownEmployees.length" class="fine">{{ search ? 'Nobody matches that search.' : 'Everyone is matched.' }}</p>
+        </section>
+
+        <section v-if="offices.length > 1" class="panel settings-card">
+            <header class="settings-card-head">
+                <div>
+                    <h2>Who works where</h2>
+                    <p>A person's own office decides how they punch. They can still use a machine in another office.</p>
+                </div>
+            </header>
+            <ul class="employee-list">
+                <li v-for="person in office.members" :key="person.id">
+                    <div class="setting-copy"><strong>{{ person.name }}</strong></div>
+                    <Select
+                        :model-value="officeOf(person)"
+                        :options="offices"
+                        option-label="name"
+                        option-value="id"
+                        :aria-label="`Office for ${person.name}`"
+                        :loading="busy === `place-${person.id}`"
+                        @update:model-value="place(person, $event)"
+                    />
+                </li>
+            </ul>
+        </section>
+    </template>
+
+    <Dialog :visible="!!tokenOffice" modal :closable="!token" :close-on-escape="!token" :style="{ width: '34rem' }" class="smack-dialog" :header="token ? 'Copy this token now' : `Token for ${tokenOffice?.name}`" @update:visible="closeToken">
+        <div v-if="!token" class="token-dialog">
+            <p>The SmackChat Connector uses this token to send punches for {{ tokenOffice?.name }} only. It never expires, and you can cancel it here at any time.</p>
+            <p v-if="tokenOffice?.connector"><strong>The current token stops working at once.</strong></p>
+            <label v-if="tokenOffice?.had_connector" class="employee-toggle token-server">
+                <ToggleSwitch v-model="newServer" />
+                <span>BioTime was installed again or replaced since the last token. Leave this off if it is the same BioTime.</span>
+            </label>
+        </div>
+        <div v-else class="token-dialog">
+            <p>It is shown only once. In the connector, open Offices and paste it.</p>
+            <Textarea :model-value="token" readonly rows="5" aria-label="Office token" class="token-text" @focus="$event.target.select()" />
+        </div>
+        <template #footer>
+            <template v-if="!token">
+                <Button label="Cancel" text severity="secondary" @click="closeToken" />
+                <Button :label="tokenOffice?.connector ? 'Replace token' : 'Create token'" :loading="busy === 'token'" @click="createToken" />
+            </template>
+            <template v-else>
+                <Button :label="copied ? 'Copied' : 'Copy'" :icon="copied ? 'pi pi-check' : 'pi pi-copy'" severity="secondary" outlined @click="copyToken" />
+                <Button label="Done" @click="closeToken" />
+            </template>
+        </template>
+    </Dialog>
+</template>

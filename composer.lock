@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f147ccc622d6dd76feaa32e6cfa7921b",
+    "content-hash": "eb1adb6aaef26b76b07a587ba57cac08",
     "packages": [
         {
             "name": "ably/ably-php",

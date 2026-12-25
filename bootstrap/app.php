@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateConnector;
 use App\Http\Middleware\EnsureWorkspaceMember;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Auth\AuthenticationException;
@@ -34,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
         });
         $middleware->alias([
             'workspace' => EnsureWorkspaceMember::class,
+            'connector' => AuthenticateConnector::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

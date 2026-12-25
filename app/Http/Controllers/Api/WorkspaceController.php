@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\Office;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
@@ -61,6 +63,7 @@ class WorkspaceController extends ApiController
                 'work_start' => $workspace->clockLabel($workspace->work_start),
                 'work_end' => $workspace->clockLabel($workspace->work_end),
                 'work_days' => $workspace->work_days,
+                'attendance' => $this->attendanceFor($workspace, $request->user()),
                 'location_restricted' => (bool) $workspace->location_restricted,
                 'location_mode' => app(OfficePresence::class)->mode($workspace),
                 'location_guards_login' => (bool) $workspace->location_guards_login,
@@ -77,6 +80,17 @@ class WorkspaceController extends ApiController
                 ],
             ],
         ]);
+    }
+
+    /** How this person punches: the type of their own office. */
+    private function attendanceFor(Workspace $workspace, User $user): array
+    {
+        $office = $workspace->officeOf($user);
+
+        return [
+            'type' => $office?->attendance_type ?? Office::APP,
+            'office' => $office ? ['id' => $office->id, 'name' => $office->name] : null,
+        ];
     }
 
     public function update(Request $request, AuditLogger $audit)

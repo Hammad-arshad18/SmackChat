@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
@@ -39,6 +39,8 @@ const statusOptions = [
     { label: 'Open', value: 'open' },
     { label: 'On break', value: 'on_break' },
     { label: 'Complete', value: 'completed' },
+    { label: 'No check-out', value: 'missing_checkout' },
+    { label: 'Needs review', value: 'needs_review' },
 ];
 
 const manager = computed(() => office.manages);
@@ -165,7 +167,7 @@ const heatmap = computed(() => {
 const heatmapWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const filteredRows = computed(() => rows.value
-    .filter((row) => (statusFilter.value ? row.status === statusFilter.value : true))
+    .filter((row) => (!statusFilter.value || row.status === statusFilter.value || row[statusFilter.value] === true))
     .filter((row) => {
         const needle = search.value.trim().toLowerCase();
         if (!needle) return true;
@@ -173,7 +175,11 @@ const filteredRows = computed(() => rows.value
     })
     .sort((a, b) => `${b.work_date}${b.user_id}`.localeCompare(`${a.work_date}${a.user_id}`)));
 
-onMounted(load);
+onMounted(() => {
+    load();
+    window.addEventListener('smack-attendance', load);
+});
+onBeforeUnmount(() => window.removeEventListener('smack-attendance', load));
 
 watch(month, (value) => {
     router.replace({ query: { ...route.query, month: value } });
@@ -224,6 +230,80 @@ function memberFor(userId) {
     return office.members.find((person) => Number(person.id) === Number(userId)) || null;
 }
 
+/** What the ledger says about a day, worst news first. */
+function dayState(row) {
+    if (row.needs_review) return { label: 'Needs review', severity: 'warn' };
+    if (row.missing_checkout) return { label: 'No check-out', severity: 'danger' };
+    if (row.status === 'completed' && row.provisional) return { label: 'Out', severity: 'secondary' };
+
+    return { label: statusLabel(row.status), severity: statusSeverity(row.status) };
+}
+
+const fix = reactive({ open: false, in: '', out: '', next: false, busy: false });
+
+/** The office's wall clock, whatever zone this browser is in. */
+function officeClock(value) {
+    return value
+        ? new Intl.DateTimeFormat('en-GB', { timeZone: office.workspace.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
+        : '';
+}
+
+/** That wall clock on that date as an exact moment. Asked twice, so a clock change that day is right too. */
+function officeMoment(date, clock) {
+    const wanted = Date.parse(`${date}T${clock}:00Z`);
+    let guess = wanted;
+    for (let pass = 0; pass < 2; pass += 1) {
+        const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+            timeZone: office.workspace.timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+        }).formatToParts(new Date(guess)).map((part) => [part.type, part.value]));
+        guess += wanted - Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:00Z`);
+    }
+
+    return new Date(guess).toISOString();
+}
+
+function nextDate(date) {
+    return new Date(Date.parse(`${date}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+}
+
+function startFix() {
+    const row = selectedRow.value;
+    Object.assign(fix, {
+        open: true,
+        busy: false,
+        in: officeClock(row.check_in_at),
+        out: officeClock(row.check_out_at),
+        next: !!row.check_out_at && isoDateInZone(office.workspace.timezone, new Date(row.check_out_at)) > row.work_date,
+    });
+}
+
+async function saveDay(request, done) {
+    fix.busy = true;
+    try {
+        const { data } = await request();
+        selectedRow.value = { ...selectedRow.value, ...data.day };
+        fix.open = false;
+        toast.add({ severity: 'success', summary: 'Attendance', detail: done, life: 2600 });
+        await load();
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 4500 });
+    } finally {
+        fix.busy = false;
+    }
+}
+
+function saveFix() {
+    const date = selectedRow.value.work_date;
+    saveDay(() => api.put(`/workspaces/${office.slug}/attendance/days/${selectedRow.value.id}`, {
+        check_in_at: officeMoment(date, fix.in),
+        check_out_at: officeMoment(fix.next ? nextDate(date) : date, fix.out),
+    }), 'The day is corrected.');
+}
+
+function review(use) {
+    saveDay(() => api.post(`/workspaces/${office.slug}/attendance/days/${selectedRow.value.id}/review`, { use }), use === 'machine' ? 'The machine\'s record is used.' : 'SmackChat\'s record is kept.');
+}
+
 function statusSeverity(status) {
     if (status === 'completed') return 'success';
     if (status === 'on_break') return 'warn';
@@ -241,7 +321,7 @@ function statusLabel(status) {
 }
 
 function notes(row) {
-    return [row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null].filter(Boolean).join(' · ');
+    return [row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
 }
 
 function shiftLabel(type) {
@@ -479,7 +559,7 @@ function pickDay(cell) {
                             </Column>
                             <Column field="status" header="Status">
                                 <template #body="{ data }">
-                                    <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+                                    <Tag :value="dayState(data).label" :severity="dayState(data).severity" />
                                 </template>
                             </Column>
                             <Column header="">
@@ -529,7 +609,7 @@ function pickDay(cell) {
             </TabPanels>
         </Tabs>
 
-        <Dialog v-model:visible="detailOpen" modal :style="{ width: '34rem' }" class="smack-dialog" @hide="selectedRow = null">
+        <Dialog v-model:visible="detailOpen" modal :style="{ width: '34rem' }" class="smack-dialog" @hide="selectedRow = null; fix.open = false">
             <template #header>
                 <div class="dialog-title">
                     <span class="dialog-icon"><i class="pi pi-stopwatch" /></span>
@@ -548,7 +628,7 @@ function pickDay(cell) {
                 </div>
                 <div class="shift-detail-times">
                     <span><i class="pi pi-sign-in" /> {{ selectedRow.check_in_at ? formatClock(selectedRow.check_in_at) : 'Not checked in' }}</span>
-                    <span><i class="pi pi-sign-out" /> {{ selectedRow.check_out_at ? formatClock(selectedRow.check_out_at) : 'Still open' }}</span>
+                    <span><i class="pi pi-sign-out" /> {{ selectedRow.check_out_at ? formatClock(selectedRow.check_out_at) : selectedRow.missing_checkout ? 'No check-out' : 'Still open' }}</span>
                 </div>
                 <ol v-if="selectedRow.events?.length" class="event-timeline">
                     <li v-for="event in selectedRow.events" :key="`${event.type}-${event.happened_at}`">
@@ -558,6 +638,24 @@ function pickDay(cell) {
                     </li>
                 </ol>
                 <Message v-if="notes(selectedRow)" severity="info" :closable="false">{{ notes(selectedRow) }}</Message>
+                <div v-if="manager && selectedRow.needs_review" class="day-review">
+                    <p>The attendance machine also has punches for this day. These hours are SmackChat's. Which record is right?</p>
+                    <div class="settings-actions">
+                        <Button label="Keep SmackChat's" size="small" severity="secondary" outlined :disabled="fix.busy" @click="review('app')" />
+                        <Button label="Use the machine's" size="small" :disabled="fix.busy" @click="review('machine')" />
+                    </div>
+                </div>
+                <form v-else-if="manager && fix.open" class="day-fix" @submit.prevent="saveFix">
+                    <label>Check in<InputText v-model="fix.in" type="time" required /></label>
+                    <label>Check out<InputText v-model="fix.out" type="time" required /></label>
+                    <label class="day-fix-next"><ToggleSwitch v-model="fix.next" /> Left after midnight</label>
+                    <p class="fine">Office time ({{ office.workspace.timezone }}). Later machine punches will not change this day.</p>
+                    <div class="settings-actions">
+                        <Button type="submit" label="Save times" size="small" :loading="fix.busy" />
+                        <Button label="Cancel" size="small" severity="secondary" text @click="fix.open = false" />
+                    </div>
+                </form>
+                <Button v-else-if="manager && (selectedRow.status === 'completed' && !selectedRow.provisional)" label="Correct times" icon="pi pi-pencil" size="small" severity="secondary" outlined class="day-fix-open" @click="startFix" />
             </div>
         </Dialog>
     </div>

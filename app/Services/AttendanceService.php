@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\Channel;
+use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Support\Duration;
@@ -69,6 +70,13 @@ class AttendanceService
                 return ['day' => $replayed, 'message' => null, 'replayed' => true];
             }
 
+            $type = $workspace->officeOf($user)?->attendance_type ?? Office::APP;
+            if ($type === Office::MACHINE) {
+                throw ValidationException::withMessages([
+                    'action' => 'Your office uses the attendance machine. Punch there instead.',
+                ]);
+            }
+
             $late = $ageSeconds !== null && $ageSeconds > self::LIVE_PUNCH_SECONDS;
 
             if ($late && $workspace->location_restricted) {
@@ -101,6 +109,14 @@ class AttendanceService
                     return ['day' => $day->load('events'), 'message' => null];
                 }
 
+                // With a machine in use, a check-out in the middle of the day is only a way out.
+                if ($day && $day->status === 'completed' && $day->work_date->toDateString() === $today && $type === Office::BOTH && $day->isProvisional()) {
+                    $day->update(['status' => 'open', 'check_out_at' => null]);
+                    $this->event($day, 'check_in', $now, $clientId);
+
+                    return ['day' => $day->load('events'), 'message' => null];
+                }
+
                 if ($day && $day->status === 'completed' && $day->work_date->toDateString() === $today) {
                     throw ValidationException::withMessages([
                         'action' => 'You already finished today\'s shift.',
@@ -128,6 +144,8 @@ class AttendanceService
                         'outside_hours' => $context['outside_hours'],
                         'non_working_day' => $context['non_working_day'],
                         'holiday_name' => $context['holiday'],
+                        // Settled after the cutoff, together with the machine's punches.
+                        'source' => $type === Office::BOTH ? 'both' : 'app',
                     ]);
                 } catch (QueryException $exception) {
                     if (! $this->isUniqueConstraint($exception)) {
@@ -197,9 +215,83 @@ class AttendanceService
                 'outside_hours' => $day->outside_hours || $checkoutContext['outside_hours'],
             ]);
 
-            $posted = $this->postTimesheet($workspace, $user, $day->fresh('events')->loadMissing('workspace'));
+            $posted = $day->isProvisional()
+                ? null
+                : $this->postTimesheet($workspace, $user, $day->fresh('events')->loadMissing('workspace'));
 
             return ['day' => $day->fresh('events'), 'message' => $posted];
+        });
+    }
+
+    /**
+     * A manager's times for a day. The events they replace are kept, marked as superseded.
+     * Recorded breaks inside the new times still count.
+     */
+    public function correct(AttendanceDay $day, User $by, Carbon $in, Carbon $out): AttendanceDay
+    {
+        $workspace = $day->workspace;
+        $date = $day->work_date->toDateString();
+        $in = $in->setTimezone(config('app.timezone'));
+        $out = $out->setTimezone(config('app.timezone'));
+
+        // A shift may start just after midnight and still belong to the evening before.
+        $local = $in->copy()->timezone($workspace->timezone);
+        $evening = $local->copy()->subMinutes((int) config('smackchat.attendance_cutoff_minutes'));
+        if ($local->toDateString() !== $date && $evening->toDateString() !== $date) {
+            throw ValidationException::withMessages(['check_in_at' => 'The check-in has to be on '.$day->work_date->format('j F Y').'.']);
+        }
+        if ($out->gt(now())) {
+            throw ValidationException::withMessages(['check_out_at' => 'The check-out is in the future.']);
+        }
+        if ($in->diffInHours($out, true) > 24) {
+            throw ValidationException::withMessages(['check_out_at' => 'A shift cannot be longer than 24 hours.']);
+        }
+
+        return DB::transaction(function () use ($day, $by, $in, $out, $workspace) {
+            $wasMissing = $day->missing_checkout;
+            $breaks = [];
+            $started = null;
+            foreach ($day->events()->orderBy('happened_at')->get() as $event) {
+                if ($event->type === 'break_in') {
+                    $started = $event->happened_at;
+                } elseif ($event->type === 'break_out' && $started) {
+                    if ($started->gte($in) && $event->happened_at->lte($out)) {
+                        $breaks[] = [$started, $event->happened_at];
+                    }
+                    $started = null;
+                }
+            }
+
+            $day->allEvents()->update(['superseded' => true]);
+            $add = fn (string $type, Carbon $at) => $day->allEvents()->create(['type' => $type, 'happened_at' => $at, 'source' => 'correction']);
+            $add('check_in', $in);
+            foreach ($breaks as [$from, $to]) {
+                $add('break_in', $from);
+                $add('break_out', $to);
+            }
+            $add('check_out', $out);
+
+            $first = $this->inspector->describe($workspace, $in);
+            $day->update([
+                'check_in_at' => $in,
+                'check_out_at' => $out,
+                'status' => 'completed',
+                ...$this->calculator->summarize($day->events()->get(), $out),
+                'outside_hours' => $first['outside_hours'] || $this->inspector->describe($workspace, $out)['outside_hours'],
+                'missing_checkout' => false,
+                'needs_review' => false,
+                'corrected_at' => now(),
+                'corrected_by' => $by->id,
+                'filed_at' => $day->filed_at ?? now(),
+            ]);
+            $day = $day->fresh(['events', 'workspace', 'user']);
+
+            // A day without a check-out was never posted, because it had no hours to report.
+            if ($wasMissing) {
+                $this->postTimesheet($workspace, $day->user, $day);
+            }
+
+            return $day;
         });
     }
 
@@ -247,6 +339,14 @@ class AttendanceService
             'outside_hours' => $day->outside_hours,
             'non_working_day' => $day->non_working_day,
             'holiday_name' => $day->holiday_name,
+            'source' => $day->source ?? 'app',
+            'office_id' => $day->office_id,
+            // A machine day before its cutoff: "completed" only means they are out right now.
+            'provisional' => $day->isProvisional(),
+            'missing_checkout' => (bool) $day->missing_checkout,
+            'needs_review' => (bool) $day->needs_review,
+            'corrected' => $day->corrected_at !== null,
+            'version' => $day->updated_at?->getTimestampMs(),
             'events' => $day->relationLoaded('events')
                 ? $day->events->sortBy('happened_at')->map(fn (AttendanceEvent $event) => [
                     'type' => $event->type,
@@ -261,6 +361,11 @@ class AttendanceService
      */
     private function totalsFor(AttendanceDay $day): array
     {
+        // Nobody knows when they left, so the hours stay at zero instead of running on.
+        if ($day->missing_checkout) {
+            return ['work_minutes' => 0, 'break_minutes' => 0];
+        }
+
         $events = $day->relationLoaded('events') ? $day->events : $day->events()->get();
 
         if ($events->isEmpty()) {
@@ -404,7 +509,7 @@ class AttendanceService
         return $day->non_working_day || filled($day->holiday_name);
     }
 
-    private function postTimesheet(Workspace $workspace, User $user, AttendanceDay $day): ?array
+    public function postTimesheet(Workspace $workspace, User $user, AttendanceDay $day): ?array
     {
         $channel = Channel::query()
             ->where('workspace_id', $workspace->id)

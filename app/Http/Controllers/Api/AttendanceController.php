@@ -7,6 +7,7 @@ use App\Services\AblyPublisher;
 use App\Services\AttendanceService;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
+use App\Services\MachineAttendance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -45,7 +46,7 @@ class AttendanceController extends ApiController
         ]);
     }
 
-    public function punch(Request $request, AttendanceService $attendance, AblyPublisher $ably)
+    public function punch(Request $request, AttendanceService $attendance, MachineAttendance $machine, AblyPublisher $ably)
     {
         $data = $request->validate([
             'action' => ['required', Rule::in(['check_in', 'break_in', 'break_out', 'check_out'])],
@@ -64,6 +65,10 @@ class AttendanceController extends ApiController
             isset($data['age_seconds']) ? (int) $data['age_seconds'] : null,
             $data['client_id'] ?? null,
         );
+        // Where the machine is used too, its punches and this one make the day together.
+        if ($result['day']->source === 'both' && ! ($result['replayed'] ?? false)) {
+            $result['day'] = $machine->combine($workspace, $request->user(), $result['day']);
+        }
         $day = $attendance->presentDay($result['day']);
         if (! ($result['replayed'] ?? false)) {
             $ably->publishShift($workspace->id, $request->user()->id, $day);
@@ -73,6 +78,57 @@ class AttendanceController extends ApiController
             'day' => $day,
             'message' => $result['message'],
         ]);
+    }
+
+    /** A manager sets the times of a day. Later machine punches do not change it. */
+    public function correct(Request $request, string $workspace, AttendanceDay $day, AttendanceService $attendance, AuditLogger $audit)
+    {
+        $this->requireManager($request);
+        $this->ownDay($request, $day);
+        $data = $request->validate([
+            'check_in_at' => ['required', 'date'],
+            'check_out_at' => ['required', 'date', 'after:check_in_at'],
+        ]);
+
+        $before = ['check_in_at' => $day->check_in_at?->toIso8601String(), 'check_out_at' => $day->check_out_at?->toIso8601String()];
+        $day = $attendance->correct($day, $request->user(), Carbon::parse($data['check_in_at']), Carbon::parse($data['check_out_at']));
+        $audit->record('attendance.corrected', $this->workspace($request), $request->user(), [
+            'member_id' => $day->user_id,
+            'work_date' => $day->work_date->toDateString(),
+            'before' => $before,
+            'after' => ['check_in_at' => $day->check_in_at->toIso8601String(), 'check_out_at' => $day->check_out_at->toIso8601String()],
+        ], $day, $request);
+
+        return response()->json(['day' => $attendance->presentDay($day)]);
+    }
+
+    /** An imported day clashes with one SmackChat already had: keep ours, or take the machine's. */
+    public function review(Request $request, string $workspace, AttendanceDay $day, AttendanceService $attendance, MachineAttendance $machine, AuditLogger $audit)
+    {
+        $this->requireManager($request);
+        $this->ownDay($request, $day);
+        abort_unless($day->needs_review, 422, 'This day has nothing to review.');
+        $use = $request->validate(['use' => ['required', Rule::in(['app', 'machine'])]])['use'];
+
+        if ($use === 'machine') {
+            $day = $machine->rebuild($this->workspace($request), $day->user, $day->work_date->toDateString(), true) ?? $day->fresh();
+        } else {
+            // Settled by a person, so another import does not ask again.
+            $day->update(['needs_review' => false, 'corrected_at' => now(), 'corrected_by' => $request->user()->id]);
+        }
+
+        $audit->record('attendance.reviewed', $this->workspace($request), $request->user(), [
+            'member_id' => $day->user_id,
+            'work_date' => $day->work_date->toDateString(),
+            'kept' => $use,
+        ], $day, $request);
+
+        return response()->json(['day' => $attendance->presentDay($day->load(['events', 'user', 'workspace']))]);
+    }
+
+    private function ownDay(Request $request, AttendanceDay $day): void
+    {
+        abort_unless($day->workspace_id === $this->workspace($request)->id, 404);
     }
 
     public function month(Request $request, AttendanceService $attendance)
@@ -110,7 +166,7 @@ class AttendanceController extends ApiController
     private function query(Request $request, Carbon $start, Carbon $end)
     {
         $query = AttendanceDay::query()
-            ->with(['user', 'events', 'workspace'])
+            ->with(['user', 'events', 'workspace', 'office'])
             ->where('workspace_id', $this->workspace($request)->id)
             ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
             ->orderBy('work_date')

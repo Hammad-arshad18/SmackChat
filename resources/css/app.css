@@ -10566,3 +10566,148 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
         height: 36px;
     }
 }
+
+/* Attendance settings: offices, their connectors, and who is who on the machine. */
+.settings-card > .setting:first-child {
+    padding: 0;
+    border-top: 0;
+}
+
+.office-rename {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.office-connector {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.office-connector .p-tag {
+    flex: none;
+    font-size: 0.74rem;
+}
+
+.office-problem {
+    color: var(--danger);
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.employee-tools,
+.employee-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+
+.employee-tools {
+    padding-bottom: 14px;
+}
+
+.employee-toggle {
+    color: var(--muted-strong);
+    font-size: 0.82rem;
+}
+
+.employee-list {
+    max-height: 26rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.employee-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 20px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+}
+
+.employee-list .p-select {
+    width: 13rem;
+    max-width: 100%;
+}
+
+.employee-match {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.token-dialog {
+    display: grid;
+    gap: 14px;
+    line-height: 1.55;
+}
+
+.token-server {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+}
+
+.token-server .p-toggleswitch {
+    flex: none;
+}
+
+.token-text {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    word-break: break-all;
+}
+
+.day-review,
+.day-fix {
+    display: grid;
+    gap: 12px;
+}
+
+.day-fix {
+    grid-template-columns: 1fr 1fr;
+}
+
+.day-fix label {
+    display: grid;
+    gap: 6px;
+    color: var(--muted-strong);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.day-fix > :is(.fine, .settings-actions, .day-fix-next) {
+    grid-column: 1 / -1;
+}
+
+.day-fix .day-fix-next {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.day-fix-open {
+    justify-self: start;
+}
+
+@container settings (max-width: 560px) {
+    .employee-list li {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .employee-list .p-select {
+        width: 100%;
+    }
+
+    .employee-match {
+        align-items: stretch;
+    }
+}

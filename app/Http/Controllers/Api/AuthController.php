@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\SignsPeopleIn;
 use App\Mail\RegistrationCodeMail;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceIdentity;
+use App\Models\AttendancePunch;
 use App\Models\Message;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
@@ -267,6 +269,11 @@ class AuthController extends ApiController
                 'work_minutes' => (int) $day->work_minutes,
                 'break_minutes' => (int) $day->break_minutes,
             ])->values(),
+            'machine_punches' => AttendancePunch::query()
+                ->whereIn('attendance_identity_id', AttendanceIdentity::query()->where('user_id', $user->id)->select('id'))
+                ->orderBy('punched_at')
+                ->get()
+                ->map(fn (AttendancePunch $punch) => ['punched_at' => $punch->punched_at->toIso8601String()]),
             'push_subscriptions' => PushSubscription::query()->where('user_id', $user->id)->count(),
         ];
 

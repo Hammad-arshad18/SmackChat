@@ -87,6 +87,17 @@ Office presence (`OfficePresence`, set on the Schedule page, owner only):
 - A browser cannot read a Wi-Fi name, so "office Wi-Fi" is the public IP. For IPv6 the approved entry is the /64.
 - The request goes out without coordinates first. A 422 with `errors.location` means "send `latitude`, `longitude`, `accuracy`"; `lib/place.js` then asks the device and sends again. The mobile app must do the same for breaks and sign-in.
 
+Attendance machines (`MachineAttendance`, set in Settings → Attendance):
+
+- The SmackChat Connector, a Windows app in its own repository (`SmackChat-Connector`), reads BioTime 8.5 on the office network and calls `/api/connector/*`. Its `docs/api.md` is the contract; change both sides together. This server never calls the office.
+- `offices.attendance_type`: `app` (buttons), `machine` (the buttons are refused with 422), `both`. Someone with no `workspace_members.office_id` is in the workspace's first office. Every workspace has at least one office.
+- An office token (`ConnectorTokens`) is a JWT with no `exp`. `jti` is looked up on every call, so cancelling works at once. It locks to the first computer that uses it and opens only `/api/connector/*`. The signing key is drawn from `APP_KEY`: changing `APP_KEY` cancels every office token.
+- `attendance_punches` keeps every original punch and is never edited. `MachineAttendance::rebuild` works a day out from all its punches each time, so arrival order does not matter. While a day runs, punches alternate in and out and `completed` with `provisional: true` only means "out right now". After the cutoff (04:00, `attendance_cutoff_minutes`) the first is the check-in and the last the check-out, and `smackchat:close-days` posts it to Timesheets once. Breaks count only when the machine recorded a break.
+- One punch all day is `missing_checkout` with zero hours. Hours are never guessed. A manager corrects it (`PUT attendance/days/{day}`), and a corrected day is never rebuilt.
+- History builds days only up to the import's `until`, posts and notifies nothing, and marks a day SmackChat already had as `needs_review`.
+- `events()` on a day leaves out superseded events; `allEvents()` has them all.
+- The workspace event `attendance.changed` reaches every member, so it carries no data. Managers reload the floor on it.
+
 ## File map
 
 | Area | File |
@@ -100,6 +111,7 @@ Office presence (`OfficePresence`, set on the Schedule page, owner only):
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
 | Attendance | `AttendanceController`, `AttendanceService` |
+| Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
@@ -108,7 +120,7 @@ Office presence (`OfficePresence`, set on the Schedule page, owner only):
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 
@@ -126,7 +138,7 @@ Serve is often `127.0.0.1:8001` when `:8000` is another app. Vite is port 5173. 
 ## Production ops
 
 - `PRODUCTION.md` is the launch checklist. Read it before the first customer.
-- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` (every minute), and `smackchat:backup` (dump + files in `storage/app/backups`). Copy that directory off-site.
+- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), and `smackchat:backup` (dump + files in `storage/app/backups`). Copy that directory off-site.
 - No trusted proxy by default. Add real proxy IPs in `bootstrap/app.php`; never `'*'` (office presence and rate limits read the client IP).
 - `SECURITY`: password reset at `/api/forgot-password` and `/api/reset-password`; account export/delete at `/api/me/export` and `DELETE /api/me`; audit at `GET /api/workspaces/{slug}/audit` (owner/admin).
 - Tests: `SecurityTest` covers proxy spoofing, login lockout, reset, Ably capability, audit, export, deletion, backup, health.
