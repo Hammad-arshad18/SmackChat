@@ -175,6 +175,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/attendance/floor', [AttendanceController::class, 'floor']);
         Route::post('/attendance/punch', [AttendanceController::class, 'punch'])->middleware('throttle:presence');
         Route::get('/attendance', [AttendanceController::class, 'month']);
+        Route::get('/attendance/ledger', [AttendanceController::class, 'ledger']);
+        Route::get('/attendance/summary', [AttendanceController::class, 'summary']);
+        Route::get('/attendance/former', [AttendanceController::class, 'former']);
         Route::get('/attendance/export', [AttendanceController::class, 'export'])->middleware('throttle:exports');
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);

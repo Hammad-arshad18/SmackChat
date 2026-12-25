@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useUiStore } from '@/stores/ui';
 import {
     attachmentFrameStyle,
@@ -143,22 +143,31 @@ function openFile(item) {
     }
 }
 
-const mediaItems = computed(() => props.items || []);
+// A picture loads shortly before it is scrolled to. A video or a document only when someone opens it.
+const root = ref(null);
+const near = ref(false);
+const watcher = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    near.value = true;
+    watcher.disconnect();
+}, { rootMargin: '800px 0px' });
 
-watch(mediaItems, (items) => {
-    items.forEach((item) => {
-        hydrate(item);
-    });
-}, { immediate: true, deep: true });
+onMounted(() => { if (root.value) watcher.observe(root.value); });
+
+watch([near, () => props.items], () => {
+    if (!near.value) return;
+    (props.items || []).filter((item) => item.kind === 'image' || cachedAttachmentUrl(idFor(item))).forEach(hydrate);
+});
 
 onBeforeUnmount(() => {
+    watcher.disconnect();
     retained.value.forEach((id) => releaseAttachment(id));
     retained.value = new Set();
 });
 </script>
 
 <template>
-    <div v-if="items?.length" class="msg-attachments" :class="{ mine }">
+    <div v-if="items?.length" ref="root" class="msg-attachments" :class="{ mine }">
         <template v-for="(item, index) in items" :key="item.id || `${item.url}-${index}`">
             <button
                 v-if="item.kind === 'image'"
@@ -187,13 +196,11 @@ onBeforeUnmount(() => {
                 v-else-if="item.kind === 'video'"
                 type="button"
                 class="msg-attach-video"
-                :class="{ ready: isReady(item), failed: failed[idFor(item)] }"
+                :class="{ ready: isReady(item) }"
                 :style="attachmentFrameStyle(item)"
-                :aria-label="`Preview ${item.name}`"
-                :disabled="!srcFor(item) && !failed[idFor(item)]"
+                :aria-label="`Play ${item.name}, ${sizeLabel(item.size)}`"
                 @click="openPreview(item)"
             >
-                <span v-if="!isReady(item)" class="attach-skeleton" aria-hidden="true" />
                 <video
                     v-if="srcFor(item)"
                     :src="srcFor(item)"
@@ -204,8 +211,7 @@ onBeforeUnmount(() => {
                     @loadeddata="markLoaded(item)"
                     @error="markFailed(item)"
                 />
-                <span v-if="isReady(item)" class="attach-overlay video"><i class="pi pi-play" /></span>
-                <span v-else-if="failed[idFor(item)]" class="attach-fallback">Could not load video</span>
+                <span class="attach-overlay video"><i class="pi pi-play" /><small v-if="!isReady(item)">{{ item.name }} · {{ sizeLabel(item.size) }}</small></span>
             </button>
             <button
                 v-else

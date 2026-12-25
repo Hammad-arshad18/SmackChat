@@ -2843,7 +2843,6 @@ kbd {
     overflow: auto;
     position: relative;
     padding: 16px 22px 26px;
-    scroll-behavior: smooth;
     overflow-anchor: auto;
     background-image: radial-gradient(color-mix(in srgb, var(--line) 55%, transparent) 0.7px, transparent 0.7px);
     background-size: 19px 19px;
@@ -2854,9 +2853,77 @@ kbd {
     margin: 0 auto;
 }
 
-.older-button {
+.history-edge {
+    display: grid;
+    place-items: center;
+    min-height: 32px;
+    margin: 4px 0 14px;
+    color: var(--muted);
+}
+
+.unsent-link {
     display: flex;
-    margin: 0 auto 14px;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    background: none;
+    color: #ff8a65;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.unsent-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+}
+
+.msg-row.pending .msg-bubble {
+    opacity: 0.72;
+}
+
+.send-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-top: 4px;
+    font-size: 0.7rem;
+    color: var(--muted-strong);
+}
+
+.send-state .p-button {
+    padding: 2px 4px;
+}
+
+.msg-row.failed .send-state {
+    color: var(--danger);
+}
+
+.unread-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0;
+    color: var(--danger);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.unread-divider::before,
+.unread-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.45;
 }
 
 .message-skeletons {
@@ -3425,10 +3492,14 @@ kbd {
 .thread-scroll {
     overflow: auto;
     padding: 14px 16px 18px;
+    background: var(--surface-2);
+}
+
+.thread-inner {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: var(--surface-2);
+    min-width: 0;
 }
 
 .thread-parent {
@@ -3942,9 +4013,24 @@ kbd {
     opacity: 1;
 }
 
+/* Not downloaded yet: it is there to be tapped, so it shows without hovering. */
+.msg-attach-video:not(.ready) .attach-overlay {
+    opacity: 1;
+}
+
 .attach-overlay.video {
     background: rgba(23, 24, 28, 0.34);
     font-size: 1.6rem;
+    align-content: center;
+    gap: 8px;
+}
+
+.attach-overlay.video small {
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.7rem;
 }
 
 .msg-attach-file {
@@ -5205,6 +5291,7 @@ kbd {
 
 .ledger-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
 
@@ -5216,11 +5303,49 @@ kbd {
     flex-wrap: wrap;
 }
 
-.ledger-search,
 .directory-search {
     flex: 1;
     min-width: 200px;
     max-width: 360px;
+}
+
+.ledger-panel .attendance-table td {
+    white-space: nowrap;
+}
+
+.ledger-panel .attendance-table .table-empty {
+    white-space: normal;
+}
+
+.ledger-people {
+    min-width: 190px;
+    max-width: 320px;
+}
+
+.ledger-date {
+    width: 160px;
+}
+
+.ledger-range,
+.ledger-problem {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.ledger-problem {
+    color: var(--danger);
+}
+
+.heat-people {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.6rem;
+}
+
+.heat-people .pi {
+    font-size: 0.5rem;
 }
 
 .table-person {
@@ -11139,5 +11264,16 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
 @container settings (max-width: 560px) {
     .leave-person-tools {
         justify-content: space-between;
+    }
+}
+
+@media (max-width: 700px) {
+    .ledger-tools > .p-select,
+    .ledger-tools > .ledger-people,
+    .ledger-tools > .ledger-date {
+        flex: 1 1 140px;
+        width: auto;
+        min-width: 0;
+        max-width: none;
     }
 }

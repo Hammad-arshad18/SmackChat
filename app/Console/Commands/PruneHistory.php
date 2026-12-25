@@ -61,13 +61,7 @@ class PruneHistory extends Command
         Message::query()
             ->whereNull('parent_id')
             ->where('reply_count', '>', 0)
-            ->each(function (Message $parent) {
-                $count = $parent->replies()->count();
-                $parent->update([
-                    'reply_count' => $count,
-                    'last_reply_at' => $parent->replies()->max('created_at'),
-                ]);
-            });
+            ->eachById(fn (Message $parent) => $parent->countReplies());
 
         $this->info('Pruned '.$roots.' conversations, '.$replies.' older replies, and '.$files.' attachment files.');
 

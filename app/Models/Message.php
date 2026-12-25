@@ -62,6 +62,15 @@ class Message extends Model
         return $this->hasMany(Attachment::class);
     }
 
+    /** Counts the replies people can still read, after one was posted, deleted or pruned. */
+    public function countReplies(): void
+    {
+        $this->update([
+            'reply_count' => $this->replies()->whereNull('deleted_at')->count(),
+            'last_reply_at' => $this->replies()->max('created_at'),
+        ]);
+    }
+
     public function scopeRetained(Builder $query, Workspace $workspace): Builder
     {
         if ($workspace->retainsForever()) {

@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia';
 import api from '@/api';
+import { deliverMessage, forgetConversations, keepConversations } from '@/conversations';
 import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
 import { sendFromPlace } from '@/lib/place';
+import { stopOutbox } from '@/outbox';
 import { createPoll } from '@/lib/poll';
 import { isViewingMessage } from '@/push';
 import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
@@ -212,6 +214,7 @@ export const useOfficeStore = defineStore('office', {
             if (payload?.message?.cipher === 'e2e') {
                 next = { ...payload, message: await revealMessage(this, payload.message) };
             }
+            deliverMessage(this, useAuthStore().user?.id, next);
             window.dispatchEvent(new CustomEvent('smack-message', { detail: next }));
             const message = next?.message;
             const channel = this.channels.find((item) => item.id === message?.channel_id);
@@ -229,14 +232,24 @@ export const useOfficeStore = defineStore('office', {
 
             // The message says all the list needs. `latest_id` keeps a message
             // the list was loaded with from being counted twice.
-            if (message.id > (channel.latest_id || 0)) {
-                channel.latest_id = message.id;
-                channel.excerpt = message.excerpt || channel.excerpt;
-                channel.last_at = message.created_at || channel.last_at;
+            if (this.noteLatest(message)) {
                 if (message.user?.id !== useAuthStore().user?.id && !isViewingMessage(channel.id, message.parent_id)) {
                     channel.unread = (channel.unread || 0) + 1;
                 }
             }
+        },
+        /** Shows a message as the latest of its conversation in the list. False when the list knew it. */
+        noteLatest(message) {
+            const channel = this.channels.find((item) => item.id === message.channel_id);
+            if (!channel || message.id <= (channel.latest_id || 0)) {
+                return false;
+            }
+
+            channel.latest_id = message.id;
+            channel.excerpt = message.excerpt || channel.excerpt;
+            channel.last_at = message.created_at || channel.last_at;
+
+            return true;
         },
         scheduleRefresh() {
             queueChannelRefresh(this);
@@ -248,6 +261,7 @@ export const useOfficeStore = defineStore('office', {
 
             const { data } = await api.get(`/workspaces/${this.slug}/channels`);
             this.channels = data.channels;
+            keepConversations(this, useAuthStore().user?.id);
             shareKnownChannelKeys(this);
             followChannels(this.channels.map((channel) => channel.id));
             await revealChannels(this);
@@ -369,7 +383,9 @@ export const useOfficeStore = defineStore('office', {
             this.today = data.day;
 
             if (data.message) {
-                window.dispatchEvent(new CustomEvent('smack-message', { detail: { event: 'message.created', message: data.message } }));
+                const posted = { event: 'message.created', message: data.message };
+                deliverMessage(this, useAuthStore().user?.id, posted, { own: true });
+                window.dispatchEvent(new CustomEvent('smack-message', { detail: posted }));
             }
 
             await Promise.all([this.refreshChannels(), this.refreshFloor()]);
@@ -381,6 +397,8 @@ export const useOfficeStore = defineStore('office', {
             [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
+            forgetConversations();
+            stopOutbox();
             this.workspace = null;
             this.channels = [];
             this.members = [];

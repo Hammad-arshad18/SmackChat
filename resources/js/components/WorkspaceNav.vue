@@ -1,10 +1,13 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
 import ShiftWidget from '@/components/ShiftWidget.vue';
+import UnsentMessages from '@/components/UnsentMessages.vue';
+import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { formatClock, formatDay, sameDay } from '@/time';
@@ -15,6 +18,7 @@ const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
+const confirm = useConfirm();
 const query = ref('');
 const userMenu = ref(null);
 
@@ -89,7 +93,24 @@ async function markAllRead() {
     }
 }
 
-async function logout() {
+function logout() {
+    const waiting = unsentCount();
+    if (!waiting) {
+        signOut();
+        return;
+    }
+
+    confirm.require({
+        message: `${waiting === 1 ? 'A message has' : `${waiting} messages have`} not been sent yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'} from this device.`,
+        header: 'Log out',
+        icon: 'pi pi-sign-out',
+        rejectProps: { label: 'Stay', severity: 'secondary', text: true },
+        acceptProps: { label: 'Log out', severity: 'danger' },
+        accept: signOut,
+    });
+}
+
+async function signOut() {
     await auth.logout().catch(() => {});
     office.reset();
     router.push('/login');
@@ -256,6 +277,7 @@ function toggleUserMenu(event) {
             </div>
         </div>
 
+        <UnsentMessages />
         <ShiftWidget class="nav-shift" />
 
         <div class="user-chip">

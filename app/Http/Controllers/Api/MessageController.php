@@ -8,6 +8,7 @@ use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
 use App\Services\MessageCipher;
+use App\Services\MessageHistory;
 use App\Services\MessagePresenter;
 use App\Services\MessageWriter;
 use App\Support\OpaqueId;
@@ -15,91 +16,70 @@ use App\Support\Permissions;
 use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class MessageController extends ApiController
 {
-    public function index(Request $request, string $workspace, string $channel, ChannelAccess $access, MessagePresenter $presenter)
+    /**
+     * A piece of a conversation, or of one thread with `parent_id`. `peek` leaves it unread:
+     * a client that knows what is really on the screen marks it read itself.
+     */
+    public function index(Request $request, string $workspace, string $channel, ChannelAccess $access, MessageHistory $history)
     {
         $workspaceModel = $this->workspace($request);
+        $user = $request->user();
         $model = $access->find($workspaceModel, $channel);
-        $access->assertCanView($model, $request->user());
-        $access->addMember($model, $request->user());
+        $access->assertCanView($model, $user);
+        $access->addMember($model, $user);
 
         $data = $request->validate([
             'parent_id' => ['nullable', 'integer'],
             'before' => ['nullable', 'integer'],
             'after' => ['nullable', 'integer'],
             'focus' => ['nullable', 'string', 'max:80'],
+            'since' => ['nullable', 'date'],
+            'peek' => ['sometimes', 'boolean'],
         ]);
 
-        $focusId = OpaqueId::decode($data['focus'] ?? null);
-
-        $query = Message::query()
+        $messages = Message::query()
             ->with(['user', 'reactions', 'attachments'])
             ->where('channel_id', $model->id)
             ->retained($workspaceModel);
 
-        if ($focusId && empty($data['parent_id']) && empty($data['before']) && empty($data['after'])) {
-            $target = (clone $query)->whereKey($focusId)->first();
-
-            if ($target) {
-                $anchorId = $target->parent_id ?: $target->id;
-                $roots = (clone $query)->whereNull('parent_id');
-                $older = (clone $roots)->where('id', '<', $anchorId)->orderByDesc('id')->limit(20)->get()->reverse()->values();
-                $anchor = (clone $roots)->whereKey($anchorId)->first();
-                $newer = (clone $roots)->where('id', '>', $anchorId)->orderBy('id')->limit(80)->get();
-                $rows = $older->concat($anchor ? collect([$anchor]) : collect())->concat($newer)->values();
-                $firstId = $rows->first()?->id;
-                $model->members()->updateExistingPivot($request->user()->id, ['last_read_at' => now()]);
-
-                return response()->json([
-                    'messages' => $rows->map(fn (Message $message) => $presenter->present($message, $request->user()))->values(),
-                    'has_more' => $firstId
-                        ? (clone $roots)->where('id', '<', $firstId)->exists()
-                        : false,
-                    'focus_id' => $anchorId,
-                ]);
-            }
+        if (! empty($data['since'])) {
+            return response()->json($history->changes($messages, $user, Carbon::parse($data['since'])));
         }
 
-        if (! empty($data['parent_id'])) {
-            $parent = Message::query()
-                ->where('channel_id', $model->id)
-                ->whereKey($data['parent_id'])
-                ->whereNull('parent_id')
-                ->retained($workspaceModel)
-                ->firstOrFail();
-            $query->where('parent_id', $parent->id);
-        } else {
-            $query->whereNull('parent_id');
-        }
+        $parentId = empty($data['parent_id'])
+            ? null
+            : (clone $messages)->whereNull('parent_id')->findOrFail($data['parent_id'])->id;
+        $query = (clone $messages)->where('parent_id', $parentId);
 
         if (! empty($data['after'])) {
-            $rows = $query->where('id', '>', $data['after'])->orderBy('id')->limit(100)->get();
-
-            return response()->json([
-                'messages' => $rows->map(fn (Message $message) => $presenter->present($message, $request->user()))->values(),
-                'has_more' => false,
-            ]);
+            return response()->json($history->after($query, $user, (int) $data['after']));
         }
 
         if (! empty($data['before'])) {
-            $query->where('id', '<', $data['before']);
+            return response()->json($history->page($query, $user, (int) $data['before']));
         }
 
-        $limit = 40;
-        $rows = $query->orderByDesc('id')->limit($limit + 1)->get();
-        $hasMore = $rows->count() > $limit;
-        $rows = $rows->take($limit)->reverse()->values();
+        $focusId = OpaqueId::decode($data['focus'] ?? null);
+        $target = $focusId ? (clone $messages)->find($focusId) : null;
+        // In the conversation a reply stands for its thread. In a thread only its own replies can be found.
+        $anchorId = $parentId ? ($target?->parent_id === $parentId ? $target->id : null) : ($target?->parent_id ?? $target?->id);
+        $answer = $anchorId ? $history->around($query, $user, $anchorId) : $history->page($query, $user);
 
-        if (empty($data['parent_id']) && empty($data['before'])) {
-            $model->members()->updateExistingPivot($request->user()->id, ['last_read_at' => now()]);
+        if (! $parentId) {
+            $unread = $history->firstUnread($model, $workspaceModel, $user);
+            $answer['first_unread_id'] = $unread;
+            $answer['first_unread_ref'] = $unread ? OpaqueId::encode($unread) : null;
+
+            if (! ($data['peek'] ?? false)) {
+                $model->members()->updateExistingPivot($user->id, ['last_read_at' => now()]);
+            }
         }
 
-        return response()->json([
-            'messages' => $rows->map(fn (Message $message) => $presenter->present($message, $request->user()))->values(),
-            'has_more' => $hasMore,
-        ]);
+        return response()->json($answer);
     }
 
     public function search(Request $request, ChannelAccess $access, MessageCipher $cipher, MessagePresenter $presenter)
@@ -188,7 +168,10 @@ class MessageController extends ApiController
             'attachment_ids.*' => ['integer'],
             // Made by the phone's offline outbox so a resend finds the first copy.
             'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'sender_id' => ['nullable', 'integer'],
         ]);
+        // A tab can hold a message of someone whose session was replaced by another person's.
+        abort_if(isset($data['sender_id']) && (int) $data['sender_id'] !== $request->user()->id, 401, 'Someone else is signed in now.');
 
         $payload = $writer->postSealed(
             $model,
@@ -265,6 +248,8 @@ class MessageController extends ApiController
             }
         }
 
+        // For chats that catch up with `since`: a reaction changes the message it is on.
+        $message->touch();
         $message->load(['user', 'reactions', 'attachments', 'channel']);
         $presenter = app(MessagePresenter::class);
         $payload = [

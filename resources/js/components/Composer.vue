@@ -877,9 +877,11 @@ function submit() {
 
     const text = editor.value.getText().trim();
     const document = text ? editor.value.getJSON() : emptyDocument();
-    const attachmentIds = attachments.value.map((item) => item.id).filter(Boolean);
+    const files = attachments.value.map(({ id, ref, name, mime, extension, size, width, height, kind, url, direct }) => (
+        { id, ref, name, mime, extension, size, width, height, kind, url, direct }
+    ));
 
-    emit('send', { document, attachment_ids: attachmentIds });
+    emit('send', { document, attachments: files });
     clear();
 }
 

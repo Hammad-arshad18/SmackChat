@@ -228,22 +228,6 @@ export function warmAttachmentCache(id, blob) {
     return remember(id, blob);
 }
 
-export function prefetchAttachments(items = []) {
-    const queue = [];
-
-    for (const item of items) {
-        const ref = item?.ref || attachmentRefFromUrl(item?.url);
-        const id = item?.id || ref;
-        if (id && !blobUrls.has(id) && !inflight.has(id)) {
-            queue.push({ id, ref, direct: item.direct });
-        }
-    }
-
-    queue.slice(0, 12).forEach(({ id, ref, direct }) => {
-        fetchAttachmentBlobUrl(id, ref, direct).catch(() => {});
-    });
-}
-
 export async function clearAttachmentCache() {
     for (const url of blobUrls.values()) {
         URL.revokeObjectURL(url);

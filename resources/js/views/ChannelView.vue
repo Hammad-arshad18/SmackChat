@@ -16,16 +16,20 @@ import {
     writeCachedThreadSummary,
 } from '@/ai';
 import api, { errorText } from '@/api';
+import { deliverMessage, leaveConversation, openConversation } from '@/conversations';
 import { plainText, revealMessage, sealDocument, searchMessages, sessionKey } from '@/e2e';
 import ChannelPosting from '@/components/ChannelPosting.vue';
 import Composer from '@/components/Composer.vue';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
-import { prefetchAttachments } from '@/lib/attachments';
+import MessageRow from '@/components/MessageRow.vue';
+import PendingMessage from '@/components/PendingMessage.vue';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
+import { useHistoryScroll } from '@/lib/scroll';
+import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
@@ -44,13 +48,21 @@ const confirm = useConfirm();
 // This view belongs to one conversation for as long as it lives: `Shell` makes a new one for the next.
 const slug = office.slug;
 
-const messages = ref([]);
-const replies = ref([]);
-const thread = ref(null);
-const hasMore = ref(false);
-const loading = ref(true);
-const loadFailed = ref(false);
-const loadingOlder = ref(false);
+// What is loaded, and how it stays up to date, is in `lib/conversation.js`. This page draws it.
+const chat = openConversation(office, props.channel, auth.user.id);
+const history = chat.roots.state;
+const messages = computed(() => history.items);
+const thread = computed(() => chat.state.thread?.parent || null);
+const threadHistory = computed(() => chat.state.thread?.timeline.state || null);
+const replies = computed(() => threadHistory.value?.items || []);
+/** False until the address was followed: to a message, a thread, or where reading stopped. */
+const settled = ref(false);
+/** The first message under the "New" line, and whether what is under it was read since. */
+const unreadFrom = ref(null);
+let unreadLineRead = false;
+/** Messages that came while the person was further up. */
+const fresh = ref(0);
+let countedTo = 0;
 const scroller = ref(null);
 const threadScroller = ref(null);
 const composerRef = ref(null);
@@ -63,7 +75,6 @@ const searchQuery = ref('');
 const searchResults = ref([]);
 const searchBusy = ref(false);
 const focusedId = ref(null);
-const atBottom = ref(true);
 const savingChannel = ref(false);
 const savingMembers = ref(false);
 const memberIds = ref([]);
@@ -90,13 +101,14 @@ let polling = true;
 /** False once the person has moved on. Ask after every wait, before touching the address, the read marks or a listener. */
 const here = () => polling && route.params.slug === slug && route.params.channel === props.channel;
 // Ably brings new messages. This is for an office without it, and for what a lost line missed.
-const poll = createPoll(pullNew, ({ hidden }) => {
+const poll = createPoll(catchUp, ({ hidden }) => {
     if (realtimeConnected()) return hidden ? null : 60000;
 
     return hidden ? 30000 : 8000;
 });
 let keyRetry;
 let stopTyping = () => {};
+let stopListening = () => {};
 let typingTimer;
 let searchTimer;
 let searchToken = 0;
@@ -105,10 +117,20 @@ let channelSummaryRun = 0;
 let threadSummaryRun = 0;
 const arriveTimers = new Map();
 
+const transcript = useHistoryScroll(scroller, () => chat.roots);
+const threadScroll = useHistoryScroll(threadScroller, () => chat.state.thread?.timeline || null);
+
 const current = computed(() => office.channels.find((item) => item.slug === props.channel));
+// What is on its way. One the server already has can come back live before its own answer does.
+const unsent = usePending(() => current.value?.id);
+const unsentReplies = usePending(() => current.value?.id, () => thread.value?.id);
+const pending = computed(() => unsent.value.filter((item) => !messages.value.some((message) => message.client_id === item.id)));
+const pendingReplies = computed(() => unsentReplies.value.filter((item) => !replies.value.some((reply) => reply.client_id === item.id)));
 const isDm = computed(() => current.value?.type === 'dm');
 // A private channel can keep sending for chosen people. The server decides and enforces it.
-const canPost = computed(() => current.value?.can_post !== false);
+const canPost = computed(() => Boolean(current.value) && current.value.can_post !== false);
+const cannotPost = computed(() => (current.value ? 'Only chosen people can send messages here. You can read and react.' : 'You can no longer open this conversation.'));
+const narrow = window.matchMedia('(max-width: 1080px)');
 const channelCall = computed(() => (current.value ? calls.callFor(current.value.id) : null));
 // Starting a huddle rings everyone, so it goes with sending. Joining one does not.
 const canHuddle = computed(() => Boolean(current.value) && current.value.type !== 'attendance' && (canPost.value || Boolean(channelCall.value)));
@@ -134,11 +156,11 @@ const channelMembers = computed(() => {
 const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.can('timesheets.manage')));
 const canChoosePosters = computed(() => current.value?.type === 'private' && office.can('chat.moderate'));
 const savedMembers = computed(() => office.members.filter((person) => current.value?.member_ids?.includes(person.id)));
-const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}` : `channel-${props.channel}`));
+const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}-${editing.value.attempt || 0}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
-const channelHasSummaryMaterial = computed(() => messages.value.filter((item) => messagePlainForAi(item)).length >= 1);
-const threadHasSummaryMaterial = computed(() => replies.value.filter((item) => messagePlainForAi(item)).length >= 1);
+const channelHasSummaryMaterial = computed(() => messages.value.some((item) => messagePlainForAi(item)));
+const threadHasSummaryMaterial = computed(() => replies.value.some((item) => messagePlainForAi(item)));
 const threadAiMessages = computed(() => {
     if (!thread.value) {
         return [];
@@ -152,6 +174,7 @@ const threadAiMessages = computed(() => {
         }));
 });
 const channelAiMessages = computed(() => messages.value
+    .slice(-60)
     .filter((item) => messagePlainForAi(item))
     .slice(-30)
     .map((item) => ({
@@ -177,6 +200,8 @@ const showThreadSummarizeCta = computed(() => {
 
     return replies.value.length >= 3;
 });
+/** Not all of a long thread is loaded, so the server's count goes first. */
+const replyCount = computed(() => Math.max(thread.value?.reply_count || 0, replies.value.filter((reply) => !reply.deleted).length));
 const aiReady = computed(() => ai.engine !== 'unavailable');
 const aiBadgeLabel = computed(() => aiReadyBadge());
 
@@ -281,20 +306,22 @@ watch(() => JSON.stringify([current.value?.id, current.value?.posting, current.v
     postingForm.poster_ids = [...(current.value?.poster_ids || [])];
 }, { immediate: true });
 
+watch([transcript.atEnd, () => Boolean(thread.value)], () => readNow());
+
 watch(canPost, (allowed) => {
     if (!allowed) editing.value = null;
 });
 
 watch(() => [route.query.m, route.query.reply], async () => {
-    if (!here() || loading.value || !route.query.m || route.query.thread) {
+    if (!here() || !settled.value || !route.query.m || route.query.thread) {
         return;
     }
 
-    await focusFromQuery();
+    await focusFromQuery().catch(() => {});
 });
 
 watch(() => route.query.thread, async (id) => {
-    if (!here() || loading.value) {
+    if (!here() || !settled.value) {
         return;
     }
 
@@ -304,16 +331,15 @@ watch(() => route.query.thread, async (id) => {
     }
 
     if (!next) {
-        thread.value = null;
-        replies.value = [];
+        chat.closeThread();
         return;
     }
 
-    await restoreThread(next);
+    await restoreThread(next).catch(() => {});
 });
 
 watch([() => current.value?.id, thread], () => {
-    reportViewing(current.value?.id ?? null, thread.value?.id ?? null);
+    reportViewing(current.value?.id ?? null, thread.value?.id ?? null, covered());
 }, { immediate: true });
 
 watch(searchQuery, (value) => {
@@ -353,13 +379,8 @@ function queryToken(value) {
     return typeof token === 'string' && token.startsWith('v1.') ? token : '';
 }
 
-function endpoint(params = {}) {
-    return api.get(`/workspaces/${slug}/channels/${props.channel}/messages`, { params });
-}
-
 async function load() {
-    loading.value = true;
-    loadFailed.value = false;
+    settled.value = false;
     const threadToken = queryToken(route.query.thread);
     if ((route.query.thread && !threadToken) || (route.query.m && !queryToken(route.query.m)) || (route.query.reply && !queryToken(route.query.reply))) {
         const cleaned = { ...route.query };
@@ -368,36 +389,43 @@ async function load() {
         if (!queryToken(route.query.reply)) delete cleaned.reply;
         router.replace({ query: cleaned });
     }
-    if ((thread.value?.ref || '') !== threadToken) {
-        thread.value = null;
-        replies.value = [];
-    }
+    if ((thread.value?.ref || '') !== threadToken) chat.closeThread();
     const focusToken = queryToken(route.query.m) || threadToken;
-    const params = focusToken ? { focus: focusToken } : {};
-    try {
-        const { data } = await endpoint(params);
-        const loaded = await hydrate(data.messages);
-        // What came live in the meantime may be newer than this answer.
-        const known = new Set(loaded.map((message) => message.id));
-        messages.value = [...loaded, ...messages.value.filter((message) => !known.has(message.id))];
-        hasMore.value = data.has_more;
-    } catch (error) {
-        loadFailed.value = true;
-        throw error;
-    } finally {
-        loading.value = false;
+    const kept = history.ready && (focusToken ? messages.value.some((message) => message.ref === focusToken) : !history.hasNewer);
+
+    if (kept) {
+        // Opened before: it is on the screen already, and what it missed follows. Offline it simply stays.
+        await nextTick();
+        transcript.toEnd();
+        await chat.sync().catch((error) => {
+            if (!history.ready) throw error;
+        });
+        chat.reopen();
+    } else {
+        const page = await chat.show(focusToken ? { focus: focusToken } : {});
+        // More is unread than one page holds: start where reading stopped.
+        if (here() && !focusToken && page?.first_unread_ref && !messages.value.some((message) => message.ref === page.first_unread_ref)) {
+            await chat.show({ focus: page.first_unread_ref });
+        }
     }
     if (!here()) return;
-    clearUnread();
+    unreadFrom.value = chat.state.firstUnreadId;
+    unreadLineRead = false;
+    countedTo = messages.value.at(-1)?.id || 0;
+    settled.value = true;
 
     if (threadToken) {
         await restoreThread(threadToken);
     } else if (queryToken(route.query.m)) {
         await focusFromQuery();
     } else {
-        await stick();
+        await nextTick();
+        const line = scroller.value?.querySelector('.unread-divider');
+        if (line) transcript.toElement(line);
+        else transcript.toEnd();
     }
 
+    readNow();
     setupTyping();
     scheduleKeyRetry();
 }
@@ -431,16 +459,13 @@ async function restoreThread(token) {
     let parent = messages.value.find((message) => message.ref === token && !message.parent_id);
 
     if (!parent && token) {
-        const { data } = await endpoint({ focus: token });
-        messages.value = await hydrate(data.messages);
+        await chat.show({ focus: token });
         if (!here()) return;
-        hasMore.value = data.has_more;
         parent = messages.value.find((message) => message.ref === token && !message.parent_id);
     }
 
     if (!parent) {
         syncThreadQuery(null);
-        await stick();
         return;
     }
 
@@ -448,8 +473,7 @@ async function restoreThread(token) {
 }
 
 function closeThread() {
-    thread.value = null;
-    replies.value = [];
+    chat.closeThread();
     resetThreadSummaryUi();
     syncThreadQuery(null);
 }
@@ -757,10 +781,8 @@ async function focusFromQuery() {
     let parent = messages.value.find((message) => message.ref === parentToken);
 
     if (!parent && parentToken) {
-        const { data } = await endpoint({ focus: parentToken });
-        messages.value = await hydrate(data.messages);
+        await chat.show({ focus: parentToken });
         if (!here()) return false;
-        hasMore.value = data.has_more;
         parent = messages.value.find((message) => message.ref === parentToken);
     }
 
@@ -770,7 +792,7 @@ async function focusFromQuery() {
 
     const replyToken = queryToken(route.query.reply);
     if (replyToken) {
-        await openThread(parent, { history: 'replace' });
+        await openThread(parent, { history: 'replace', reply: replyToken });
         const reply = replies.value.find((message) => message.ref === replyToken);
 
         return reply ? highlightMessage(reply.id) : false;
@@ -779,90 +801,86 @@ async function focusFromQuery() {
     return highlightMessage(parent.id);
 }
 
-async function older() {
-    const first = messages.value[0];
-    if (!first) return;
-    loadingOlder.value = true;
-    const height = scroller.value?.scrollHeight || 0;
-    const { data } = await endpoint({ before: first.id });
-    messages.value = [...await hydrate(data.messages), ...messages.value];
-    hasMore.value = data.has_more;
-    loadingOlder.value = false;
-    await nextTick();
-    if (scroller.value) {
-        scroller.value.scrollTop += scroller.value.scrollHeight - height;
-    }
+/** On a narrow screen an open thread lies over the conversation. */
+function covered() {
+    return Boolean(thread.value) && narrow.matches;
 }
 
-async function stick() {
-    await nextTick();
-    if (scroller.value) {
-        scroller.value.scrollTop = scroller.value.scrollHeight;
-        atBottom.value = true;
-    }
+/** The newest message is really on the screen, and the person is looking at it. */
+function reading() {
+    return here() && settled.value && !covered() && document.visibilityState === 'visible' && document.hasFocus()
+        && transcript.atEnd.value && !history.hasNewer;
 }
 
-function onScroll() {
-    const element = scroller.value;
-    if (!element) return;
-    atBottom.value = element.scrollHeight - element.scrollTop - element.clientHeight < 140;
+/** `always` also for a reply, which is not in the conversation itself. */
+function readNow({ always = false } = {}) {
+    if (!reading()) return;
+    fresh.value = 0;
+    unreadLineRead = true;
+    const news = chat.markRead();
+    if (!news && !always && !current.value?.unread) return;
+    if (current.value) current.value.unread = 0;
+    if (firstRead) tellRead();
+    // In a busy channel everyone who is looking would tell the server at the same moment, for each message.
+    else readTimer ??= setTimeout(tellRead, 1500 + Math.random() * 2500);
+    firstRead = false;
 }
 
-function clearUnread() {
-    const channel = office.channels.find((item) => item.slug === props.channel);
-    if (channel?.unread) {
-        channel.unread = 0;
-    }
+let firstRead = true;
+let readTimer = null;
+
+function tellRead() {
+    clearTimeout(readTimer);
+    readTimer = null;
+    api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
 }
 
-function mergeLive(existing, incoming) {
-    if (!existing) {
-        return incoming;
-    }
+const onLook = () => readNow();
 
-    if (incoming.deleted) {
-        return { ...existing, ...incoming, document: null, text: '' };
-    }
-
-    return {
-        ...existing,
-        ...incoming,
-        document: incoming.document || existing.document,
-        text: incoming.text || existing.text,
-        excerpt: incoming.excerpt || existing.excerpt,
-        sealed: incoming.sealed || existing.sealed,
-    };
-}
-
-function localizeReactions(message, actorId) {
-    if (!actorId || actorId === auth.user?.id) {
-        return message;
-    }
-
-    const previous = messages.value.find((item) => item.id === message.id)
-        || replies.value.find((item) => item.id === message.id)
-        || (thread.value?.id === message.id ? thread.value : null);
-    const mine = new Map((previous?.reactions || []).map((reaction) => [reaction.emoji, reaction.mine]));
-
-    return {
-        ...message,
-        reactions: (message.reactions || []).map((reaction) => ({
-            ...reaction,
-            mine: Boolean(mine.get(reaction.emoji)),
-        })),
-    };
-}
-
-function upsert(list, message, { animate = false } = {}) {
-    const index = list.value.findIndex((item) => item.id === message.id);
-    if (index === -1) {
-        list.value.push(message);
-        if (animate) {
-            markArriving(message.id);
+async function jumpToLatest() {
+    if (history.hasNewer) {
+        try {
+            await chat.show();
+        } catch (error) {
+            toast.add({ severity: 'error', summary: 'Conversation', detail: errorText(error), life: 3000 });
+            return;
         }
+        await nextTick();
+        transcript.toEnd();
     } else {
-        list.value[index] = message;
+        transcript.toEnd({ smooth: true });
     }
+    readNow();
+}
+
+/** A message that was not here before, or one that belongs to a part that is not loaded. */
+async function onArrival(message, result) {
+    const theirs = message.user?.id !== auth.user.id && !message.deleted;
+
+    if (message.parent_id) {
+        if (thread.value?.id !== message.parent_id) return;
+        if (theirs && result === 'added') markArriving(message.id);
+        await nextTick();
+        if (theirs) readNow({ always: true });
+        return;
+    }
+
+    if (!settled.value || message.id <= countedTo) return;
+    countedTo = message.id;
+    if (!theirs) return;
+    if (result === 'added') markArriving(message.id);
+
+    if (!reading()) {
+        if (!transcript.atEnd.value || history.hasNewer) fresh.value += 1;
+        if (!unreadFrom.value || unreadLineRead) {
+            unreadFrom.value = message.id;
+            unreadLineRead = false;
+        }
+        return;
+    }
+
+    await nextTick();
+    readNow();
 }
 
 function markArriving(id) {
@@ -886,52 +904,13 @@ function canDelete(message) {
     return message.user?.id === auth.user.id || office.can('chat.moderate');
 }
 
-async function hydrate(list) {
-    const opened = [];
-    const media = [];
-
-    for (const message of list || []) {
-        const next = await revealMessage(office, message);
-        opened.push(next);
-        if (next?.attachments?.length) {
-            media.push(...next.attachments);
-        }
-    }
-
-    if (media.length) {
-        prefetchAttachments(media);
-    }
-
-    return opened;
-}
-
-function hasLockedMessages() {
-    return messages.value.some((message) => message.locked)
-        || replies.value.some((message) => message.locked)
-        || thread.value?.locked;
-}
-
 async function unlockLockedMessages() {
-    if (!current.value || !hasLockedMessages()) {
-        return;
-    }
-
     // Nothing can open until this conversation's key is here.
-    if (!await sessionKey(office, current.value)) {
+    if (!current.value || !chat.locked() || !await sessionKey(office, current.value)) {
         return;
     }
 
-    if (messages.value.some((message) => message.locked)) {
-        messages.value = await hydrate(messages.value);
-    }
-
-    if (replies.value.some((message) => message.locked)) {
-        replies.value = await hydrate(replies.value);
-    }
-
-    if (thread.value?.locked) {
-        thread.value = await revealMessage(office, thread.value);
-    }
+    await chat.unlock();
 }
 
 let keyWait = 4000;
@@ -945,7 +924,7 @@ function onKeys() {
 /** The key can be hours away, so this asks less and less. `keys.shared` brings it at once. */
 function scheduleKeyRetry() {
     clearTimeout(keyRetry);
-    if (!polling || !hasLockedMessages()) {
+    if (!polling || !chat.locked()) {
         keyWait = 4000;
         return;
     }
@@ -961,132 +940,93 @@ function scheduleKeyRetry() {
     }, keyWait);
 }
 
+/** The answer to something this person did here. */
 async function absorb(payload) {
     if (payload?.message) {
-        payload = { ...payload, message: await revealMessage(office, payload.message) };
-    }
-
-    let message = payload?.message;
-    if (!here() || !message || !current.value || message.channel_id !== current.value.id) {
-        return;
-    }
-
-    message = localizeReactions(message, payload.actor_id);
-    if (thread.value?.id === message.id) {
-        thread.value = mergeLive(thread.value, message);
-    }
-
-    const isFresh = payload?.event === 'message.created' || (
-        !messages.value.some((item) => item.id === message.id)
-        && !replies.value.some((item) => item.id === message.id)
-    );
-
-    if (message.parent_id) {
-        const parent = messages.value.find((item) => item.id === message.parent_id);
-        if (parent && payload.parent) {
-            parent.reply_count = payload.parent.reply_count;
-            parent.last_reply_at = payload.parent.last_reply_at;
-        }
-        if (thread.value?.id === message.parent_id) {
-            upsert(replies, mergeLive(replies.value.find((item) => item.id === message.id), message), { animate: isFresh && message.user?.id !== auth.user.id });
-            if (payload?.event !== 'message.reacted') {
-                nextTick(() => {
-                    if (threadScroller.value) threadScroller.value.scrollTop = threadScroller.value.scrollHeight;
-                });
-            }
-        }
-        return;
-    }
-
-    if (payload?.event === 'message.reacted') {
-        upsert(messages, mergeLive(messages.value.find((item) => item.id === message.id), message));
-        return;
-    }
-
-    const nearBottom = atBottom.value;
-    upsert(messages, mergeLive(messages.value.find((item) => item.id === message.id), message), { animate: isFresh && message.user?.id !== auth.user.id });
-    clearUnread();
-    if (nearBottom) {
-        api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
-    }
-    if (nearBottom || message.user?.id === auth.user.id) {
-        stick();
+        deliverMessage(office, auth.user.id, { ...payload, message: await revealMessage(office, payload.message) }, { own: true });
     }
 }
 
-async function send(payload) {
-    const document = payload?.document || payload;
-    const attachmentIds = payload?.attachment_ids || [];
+const unsavedEdit = (id) => `smack.draft.edit-${id}`;
+
+/** What was written the last time this message was edited, when that never got through. */
+function unsaved(message) {
+    try {
+        return JSON.parse(localStorage.getItem(unsavedEdit(message.id)));
+    } catch {
+        return null;
+    }
+}
+
+/** An edit waits for its answer. When it does not get through, the composer opens again with what was written. */
+async function saveEdit(document) {
+    const message = editing.value;
+    editing.value = null;
+    // Kept like a draft until the server has it: the person may leave, or the page may be loaded again.
+    try {
+        localStorage.setItem(unsavedEdit(message.id), JSON.stringify(document));
+    } catch {
+        /* private mode or full: it still opens again below */
+    }
 
     try {
-        if (editing.value) {
-            const { id } = editing.value;
-            const sealed = await sealDocument(office, current.value, document);
-            const { data } = await api.patch(`/workspaces/${slug}/messages/${id}`, { sealed });
-            await absorb(data);
-            editing.value = null;
-            return;
-        }
-
         const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
-            sealed,
-            attachment_ids: attachmentIds,
-        });
+        const { data } = await api.patch(`/workspaces/${slug}/messages/${message.id}`, { sealed }, { timeout: 30000 });
+        localStorage.removeItem(unsavedEdit(message.id));
         await absorb(data);
-        await stick();
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Message', detail: errorText(error), life: 3000 });
+        toast.add({ severity: 'error', summary: 'Your change was not saved', detail: `${errorText(error)} Edit the message again to find what you wrote.`, life: 6000 });
+        if (here() && !editing.value) editing.value = { ...message, document, attempt: (message.attempt || 0) + 1 };
     }
 }
 
-async function sendReply(payload) {
+async function send({ document, attachments }) {
+    if (editing.value) {
+        await saveEdit(document);
+        return;
+    }
+
+    sendMessage({ slug, channelId: current.value.id, label: current.value.label, document, attachments });
+    unreadFrom.value = null;
+    // Written while reading old messages: it belongs at the end, so go there.
+    if (history.hasNewer) await chat.show().catch(() => {});
+    await nextTick();
+    transcript.toEnd();
+}
+
+async function sendReply({ document, attachments }) {
     if (!thread.value) return;
-    // Sealing takes a moment, and another thread can be opened meanwhile.
-    const parentId = thread.value.id;
-    const document = payload?.document || payload;
-    const attachmentIds = payload?.attachment_ids || [];
+    const { timeline } = chat.state.thread;
 
-    try {
-        const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
-            sealed,
-            parent_id: parentId,
-            attachment_ids: attachmentIds,
-        });
-        await absorb(data);
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Reply', detail: errorText(error), life: 3000 });
-    }
+    sendMessage({ slug, channelId: current.value.id, label: current.value.label, parentId: thread.value.id, document, attachments });
+    if (timeline.state.hasNewer) await timeline.show().catch(() => {});
+    await nextTick();
+    threadScroll.toEnd();
 }
 
-async function openThread(message, { focus = true, history = 'push' } = {}) {
+/** `reply` is the token of a reply to open the thread at. Without it, a thread opens at its newest one. */
+async function openThread(message, { focus = true, history: step = 'push', reply = '' } = {}) {
     if (!message?.id) {
         return;
     }
 
     editing.value = null;
-    const already = thread.value?.id === message.id && replies.value.length;
     if (thread.value?.id !== message.id) {
         resetThreadSummaryUi();
     }
-    thread.value = message;
-    syncThreadQuery(message.ref, history);
-    if (!already) {
-        replies.value = [];
-    }
+    const opening = chat.openThread(chat.roots.find(message.id) || message, reply ? { focus: reply } : {});
+    syncThreadQuery(message.ref, step);
 
     try {
-        const { data } = await endpoint({ parent_id: message.id });
-        replies.value = await hydrate(data.messages);
+        await opening;
         await nextTick();
-        if (!here()) return;
+        if (!here() || thread.value?.id !== message.id) return;
         restoreThreadSummaryFromCache();
-        if (threadScroller.value) threadScroller.value.scrollTop = threadScroller.value.scrollHeight;
-        document.getElementById(`msg-${message.id}`)?.scrollIntoView({ block: 'center' });
+        if (!reply) threadScroll.toEnd();
+        const row = document.getElementById(`msg-${message.id}`);
+        if (row) transcript.toElement(row, { block: 'nearest' });
         if (focus) threadComposerRef.value?.focus();
-        api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
-        clearUnread();
+        readNow({ always: true });
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Thread', detail: errorText(error), life: 3000 });
     }
@@ -1149,8 +1089,13 @@ async function copyMessage(message) {
 
 function startEdit(message) {
     closeThread();
-    editing.value = message;
+    editing.value = { ...message, document: unsaved(message) || message.document };
     nextTick(() => composerRef.value?.focus());
+}
+
+function cancelEdit() {
+    localStorage.removeItem(unsavedEdit(editing.value.id));
+    editing.value = null;
 }
 
 function stacked(message, index, list) {
@@ -1164,6 +1109,13 @@ function stacked(message, index, list) {
     return previous.user?.id === message.user?.id
         && sameDay(previous.created_at, message.created_at)
         && gap < 5 * 60 * 1000;
+}
+
+/** Under a message of my own from just before, as it will be once it is sent. */
+function stackedPending(item, index, list, before) {
+    const asMessage = (entry) => ({ user: { id: auth.user.id }, created_at: entry.createdAt });
+
+    return stacked(asMessage(item), 1, [index ? asMessage(list[index - 1]) : before]);
 }
 
 function showDay(message, index, list) {
@@ -1255,7 +1207,7 @@ async function highlightMessage(id) {
         return false;
     }
 
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    (element.closest('.thread-scroll') ? threadScroll : transcript).toElement(element);
     focusedId.value = id;
     clearTimeout(focusTimer);
     focusTimer = setTimeout(() => { focusedId.value = null; }, 2600);
@@ -1285,10 +1237,6 @@ function prompt(text) {
     composerRef.value?.insertText(text);
 }
 
-function onLive(event) {
-    absorb(event.detail);
-}
-
 function announceIncoming(message) {
     if (!message || message.user?.id === auth.user.id) {
         return;
@@ -1316,48 +1264,20 @@ function setupTyping() {
     });
 }
 
-async function pullNew() {
-    if (loadFailed.value) return load();
+async function catchUp() {
+    if (!settled.value) return load();
 
-    const last = messages.value.at(-1);
-    let changed = false;
-
-    if (last) {
-        const { data } = await endpoint({ after: last.id });
-        if (!here()) return;
-        for (const message of await hydrate(data.messages)) {
-            upsert(messages, message, { animate: message.user?.id !== auth.user.id });
-            announceIncoming(message);
-            changed = true;
-        }
-        if (data.messages.length && atBottom.value) {
-            stick();
-            clearUnread();
-            api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
-        }
-    }
-
-    if (thread.value) {
-        const params = { parent_id: thread.value.id };
-        const lastReply = replies.value.at(-1);
-        if (lastReply) params.after = lastReply.id;
-        const { data } = await endpoint(params);
-        if (!here()) return;
-        for (const message of await hydrate(data.messages)) {
-            upsert(replies, message, { animate: message.user?.id !== auth.user.id });
-            announceIncoming(message);
-        }
-    }
-
-    if (changed) {
-        office.scheduleRefresh();
-    }
+    const arrived = await chat.sync();
+    arrived.forEach(announceIncoming);
+    if (arrived.length) office.scheduleRefresh();
 }
 
 onMounted(async () => {
     // On-device AI stays hidden when this fails. The conversation does not wait for it.
     initAiCapabilities().catch(() => {});
-    window.addEventListener('smack-message', onLive);
+    stopListening = chat.onArrival(onArrival);
+    window.addEventListener('focus', onLook);
+    document.addEventListener('visibilitychange', onLook);
     window.addEventListener('smack-keys', onKeys);
     window.addEventListener('smack-live', setupTyping);
 
@@ -1383,7 +1303,11 @@ onBeforeUnmount(() => {
     arriveTimers.forEach((timer) => clearTimeout(timer));
     arriveTimers.clear();
     stopTyping();
-    window.removeEventListener('smack-message', onLive);
+    stopListening();
+    window.removeEventListener('focus', onLook);
+    document.removeEventListener('visibilitychange', onLook);
+    if (readTimer) tellRead();
+    leaveConversation(chat);
 });
 </script>
 
@@ -1460,19 +1384,12 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="chat-body">
-            <section ref="scroller" class="transcript" @scroll="onScroll">
+            <section ref="scroller" class="transcript" @scroll.passive="transcript.look">
                 <div class="transcript-inner">
-                    <Button
-                        v-if="hasMore"
-                        label="Load earlier messages"
-                        icon="pi pi-arrow-up"
-                        size="small"
-                        severity="secondary"
-                        outlined
-                        :loading="loadingOlder"
-                        class="older-button"
-                        @click="older"
-                    />
+                    <div v-if="history.hasOlder && history.ready" class="history-edge">
+                        <Button v-if="history.olderFailed" label="Load earlier messages" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.roots.older()" />
+                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading earlier messages" />
+                    </div>
 
                     <section
                         v-if="channelSummaryBusy || channelSummary"
@@ -1517,17 +1434,17 @@ onBeforeUnmount(() => {
                         />
                     </section>
 
-                    <div v-if="loading" class="message-skeletons">
+                    <div v-if="!history.ready && !history.failed" class="message-skeletons">
                         <Skeleton v-for="index in 5" :key="index" :height="index === 1 ? '4.2rem' : '3.2rem'" border-radius="16px" />
                     </div>
 
-                    <div v-else-if="loadFailed" class="channel-empty" role="alert">
+                    <div v-else-if="!history.ready" class="channel-empty" role="alert">
                         <h2>This conversation did not load</h2>
                         <p>Check your connection, then try again.</p>
                         <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load().catch(() => {})" />
                     </div>
 
-                    <div v-else-if="!messages.length" class="channel-empty">
+                    <div v-else-if="!messages.length && !pending.length" class="channel-empty">
                         <span class="empty-mark" :class="`type-${current?.type}`"><i :class="channelIcon(current?.type)" /></span>
                         <h2>{{ isDm ? `Say hi to ${current?.label}` : `Welcome to ${current?.label}` }}</h2>
                         <p>{{ current?.description || 'This is the very beginning. Make it useful.' }}</p>
@@ -1542,6 +1459,7 @@ onBeforeUnmount(() => {
                         <div v-if="showDay(message, index, messages)" class="day-divider">
                             <span>{{ formatDay(message.created_at) }}</span>
                         </div>
+                        <div v-if="message.id === unreadFrom" class="unread-divider" role="separator"><span>New</span></div>
 
                         <div
                             v-if="message.system_type === 'attendance'"
@@ -1552,132 +1470,51 @@ onBeforeUnmount(() => {
                                 {{ message.text }}
                             </Message>
                         </div>
-                        <article
+                        <MessageRow
                             v-else
-                            :id="`msg-${message.id}`"
-                            class="msg-row"
-                            :class="{
-                                mine: message.user?.id === auth.user.id,
-                                stacked: stacked(message, index, messages),
-                                focused: focusedId === message.id,
-                                deleted: message.deleted,
-                                arriving: arriving.has(message.id),
-                            }"
-                        >
-                            <div class="msg-avatar">
-                                <PersonAvatar
-                                    v-if="!stacked(message, index, messages) && message.user?.id !== auth.user.id"
-                                    :person="message.user"
-                                    color="#928875"
-                                />
-                            </div>
-                            <div class="msg-main">
-                                <div v-if="!stacked(message, index, messages)" class="msg-meta">
-                                    <strong>{{ message.user?.id === auth.user.id ? 'You' : message.user?.name || 'Someone' }}</strong>
-                                    <time>{{ formatClock(message.created_at) }}</time>
-                                    <span v-if="message.edited_at" class="edited">edited</span>
-                                </div>
-
-                                <div class="msg-bubble" :class="{ 'is-emoji-only': isEmojiOnly(message) }">
-                                    <p v-if="message.deleted" class="deleted-copy">This message was deleted.</p>
-                                    <template v-else>
-                                        <MessageBody v-if="message.document" :node="message.document" />
-                                        <p v-else-if="message.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
-                                        <MessageAttachments
-                                            v-if="message.attachments?.length"
-                                            :items="message.attachments"
-                                            :mine="message.user?.id === auth.user.id"
-                                        />
-                                    </template>
-
-                                    <div v-if="!message.deleted" class="msg-tools">
-                                        <Button
-                                            icon="pi pi-face-smile"
-                                            text
-                                            rounded
-                                            size="small"
-                                            severity="secondary"
-                                            aria-label="React"
-                                            @click="openReactions($event, message)"
-                                        />
-                                        <Button
-                                            v-if="!message.system_type && (canPost || message.reply_count)"
-                                            icon="pi pi-comments"
-                                            text
-                                            rounded
-                                            size="small"
-                                            severity="secondary"
-                                            :aria-label="message.reply_count ? `${message.reply_count} replies` : 'Reply in thread'"
-                                            @click="openThread(message)"
-                                        />
-                                        <Button
-                                            icon="pi pi-copy"
-                                            text
-                                            rounded
-                                            size="small"
-                                            severity="secondary"
-                                            aria-label="Copy message"
-                                            @click="copyMessage(message)"
-                                        />
-                                        <Button
-                                            v-if="canPost && message.user?.id === auth.user.id && !message.system_type"
-                                            icon="pi pi-pencil"
-                                            text
-                                            rounded
-                                            size="small"
-                                            severity="secondary"
-                                            aria-label="Edit message"
-                                            @click="startEdit(message)"
-                                        />
-                                        <Button
-                                            v-if="canDelete(message)"
-                                            icon="pi pi-trash"
-                                            text
-                                            rounded
-                                            size="small"
-                                            severity="danger"
-                                            aria-label="Delete message"
-                                            @click="remove(message)"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div v-if="message.reactions?.length || message.reply_count" class="msg-foot">
-                                    <button
-                                        v-for="reaction in message.reactions"
-                                        :key="reaction.emoji"
-                                        type="button"
-                                        class="reaction"
-                                        :class="{ mine: reaction.mine }"
-                                        @click="react(message, reaction.emoji)"
-                                    >
-                                        {{ reaction.emoji }} <span>{{ reaction.count }}</span>
-                                    </button>
-                                    <button
-                                        v-if="message.reply_count"
-                                        type="button"
-                                        class="thread-link"
-                                        @click="openThread(message)"
-                                    >
-                                        <i class="pi pi-comments" />
-                                        {{ message.reply_count }} {{ message.reply_count === 1 ? 'reply' : 'replies' }}
-                                        <span v-if="message.last_reply_at">· {{ timeAgo(message.last_reply_at) }}</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </article>
+                            :message="message"
+                            :mine="message.user?.id === auth.user.id"
+                            :stacked="stacked(message, index, messages)"
+                            :focused="focusedId === message.id"
+                            :arriving="arriving.has(message.id)"
+                            :emoji-only="isEmojiOnly(message)"
+                            :can-post="canPost"
+                            :can-delete="canDelete(message)"
+                            @react="react(message, $event)"
+                            @pick-reaction="openReactions($event, message)"
+                            @thread="openThread(message)"
+                            @copy="copyMessage(message)"
+                            @edit="startEdit(message)"
+                            @remove="remove(message)"
+                        />
                     </template>
+
+                    <div v-if="history.hasNewer" class="history-edge">
+                        <Button v-if="history.newerFailed" label="Load later messages" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.roots.newer()" />
+                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later messages" />
+                    </div>
+
+                    <PendingMessage
+                        v-for="(item, index) in pending"
+                        :key="item.id"
+                        :item="item"
+                        :stacked="stackedPending(item, index, pending, messages.at(-1))"
+                        :emoji-only="isEmojiOnly(item)"
+                        @retry="retryMessage(item.id)"
+                        @discard="discardMessage(item)"
+                    />
                 </div>
 
                 <Transition name="jump">
                     <Button
-                        v-if="!atBottom && messages.length"
+                        v-if="(!transcript.atEnd.value || history.hasNewer) && messages.length"
                         icon="pi pi-arrow-down"
                         rounded
                         class="jump-latest"
-                        aria-label="Jump to latest"
+                        :label="fresh ? `${fresh} new` : undefined"
+                        :aria-label="fresh ? `Jump to latest, ${fresh} new` : 'Jump to latest'"
                         v-tooltip.left="'Jump to latest'"
-                        @click="stick"
+                        @click="jumpToLatest"
                     />
                 </Transition>
             </section>
@@ -1690,11 +1527,11 @@ onBeforeUnmount(() => {
                 <div v-if="editing" class="editing-line">
                     <i class="pi pi-pencil" />
                     <span>Editing a message</span>
-                    <Button label="Cancel" link size="small" @click="editing = null" />
+                    <Button label="Cancel" link size="small" @click="cancelEdit" />
                 </div>
                 <p v-if="!canPost" class="composer-locked">
                     <i class="pi pi-lock" />
-                    <span>Only chosen people can send messages here. You can read and react.</span>
+                    <span>{{ cannotPost }}</span>
                 </p>
                 <Composer
                     v-else
@@ -1736,7 +1573,8 @@ onBeforeUnmount(() => {
                     </div>
                 </header>
 
-                <div ref="threadScroller" class="thread-scroll">
+                <div ref="threadScroller" class="thread-scroll" @scroll.passive="threadScroll.look">
+                    <div class="thread-inner">
                     <section
                         v-if="showThreadSummaryCard"
                         class="ai-summary-card thread-ai-summary"
@@ -1822,10 +1660,15 @@ onBeforeUnmount(() => {
                         </div>
                     </article>
 
-                    <p v-if="!replies.length" class="thread-empty">No replies yet.</p>
+                    <p v-if="threadHistory && !threadHistory.ready && !threadHistory.failed" class="thread-empty">Loading replies…</p>
+                    <div v-else-if="threadHistory?.failed && !replies.length" class="thread-empty" role="alert">
+                        <p>The replies did not load.</p>
+                        <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="openThread(thread, { history: 'replace' })" />
+                    </div>
+                    <p v-else-if="!replies.length && !pendingReplies.length" class="thread-empty">No replies yet.</p>
                     <div v-else class="thread-replies-row">
                         <div class="thread-replies-label">
-                            <span>{{ replies.length }} {{ replies.length === 1 ? 'reply' : 'replies' }}</span>
+                            <span>{{ replyCount }} {{ replyCount === 1 ? 'reply' : 'replies' }}</span>
                         </div>
                         <button
                             v-if="showThreadSummarizeCta"
@@ -1836,6 +1679,11 @@ onBeforeUnmount(() => {
                             <i :class="threadSummaryHidden && threadSummary ? 'pi pi-eye' : 'pi pi-sparkles'" />
                             {{ threadSummaryHidden && threadSummary ? 'Show summary' : 'Summarize thread' }}
                         </button>
+                    </div>
+
+                    <div v-if="threadHistory?.hasOlder" class="history-edge">
+                        <Button v-if="threadHistory.olderFailed" label="Load earlier replies" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.state.thread.timeline.older()" />
+                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading earlier replies" />
                     </div>
 
                     <article
@@ -1903,6 +1751,20 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                     </article>
+                    <div v-if="threadHistory?.hasNewer" class="history-edge">
+                        <Button v-if="threadHistory.newerFailed" label="Load later replies" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.state.thread.timeline.newer()" />
+                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later replies" />
+                    </div>
+
+                    <PendingMessage
+                        v-for="item in pendingReplies"
+                        :key="item.id"
+                        :item="item"
+                        :emoji-only="isEmojiOnly(item)"
+                        @retry="retryMessage(item.id)"
+                        @discard="discardMessage(item)"
+                    />
+                    </div>
                 </div>
 
                 <footer class="thread-composer">
@@ -1912,7 +1774,7 @@ onBeforeUnmount(() => {
                     </div>
                     <p v-if="!canPost" class="composer-locked">
                         <i class="pi pi-lock" />
-                        <span>Only chosen people can reply here.</span>
+                        <span>{{ cannotPost }}</span>
                     </p>
                     <Composer
                         v-else

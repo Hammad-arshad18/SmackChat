@@ -8,6 +8,8 @@ const shareTimers = new Map();
 const shareCheckedAt = new Map();
 // When a key was last asked for and not there. Fifty locked messages ask once, not fifty times.
 const missedAt = new Map();
+// A page of messages is opened at once and needs one key, asked for once.
+const keysOnTheirWay = new Map();
 const MISS_WAIT = 3000;
 let shareQueue = Promise.resolve();
 let activeUserId = null;
@@ -212,6 +214,7 @@ export function forgetEncryption() {
     shareInflight.clear();
     shareCheckedAt.clear();
     missedAt.clear();
+    keysOnTheirWay.clear();
     shareTimers.forEach((timer) => clearTimeout(timer));
     shareTimers.clear();
 }
@@ -490,6 +493,14 @@ export async function sessionKey(office, channel, { patient = false } = {}) {
         return null;
     }
 
+    if (!keysOnTheirWay.has(channel.id)) {
+        keysOnTheirWay.set(channel.id, fetchKey(office, channel).finally(() => keysOnTheirWay.delete(channel.id)));
+    }
+
+    return keysOnTheirWay.get(channel.id);
+}
+
+async function fetchKey(office, channel) {
     const me = await ensureDevice(activeUserId);
     if (!me) {
         return null;
@@ -656,6 +667,17 @@ export function snippetAround(text, needle) {
     return `${start > 0 ? '…' : ''}${slice}${flat.length > start + 150 ? '…' : ''}`;
 }
 
+/** One import for each conversation key, not one for each message. */
+const openingKeys = new WeakMap();
+
+function openingKey(raw) {
+    if (!openingKeys.has(raw)) {
+        openingKeys.set(raw, crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']));
+    }
+
+    return openingKeys.get(raw);
+}
+
 export async function revealMessage(office, message) {
     if (!message || message.deleted || message.cipher !== 'e2e' || message.document || !message.sealed) {
         return message;
@@ -674,7 +696,7 @@ export async function revealMessage(office, message) {
             return { ...message, locked: true };
         }
 
-        const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+        const aes = await openingKey(raw);
         const blob = b64ToBytes(message.sealed);
         const plain = await crypto.subtle.decrypt({
             name: 'AES-GCM',

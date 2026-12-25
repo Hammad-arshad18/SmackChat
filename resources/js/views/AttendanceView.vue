@@ -3,12 +3,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import AttendanceLedger from '@/components/AttendanceLedger.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
     currentMonth,
     formatClock,
-    formatDay,
     formatFullDay,
     formatMonth,
     averageWorkdayMinutes,
@@ -24,136 +24,99 @@ const office = useOfficeStore();
 const auth = useAuthStore();
 const toast = useToast();
 
-const tab = ref('overview');
+const EVERYONE = 0;
+const tabs = ['overview', 'ledger', 'team'];
+const tab = ref(tabs.includes(route.query.tab) ? route.query.tab : 'overview');
 const month = ref(route.query.month && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : currentMonth());
+const scope = ref(auth.user.id);
+/** One person's month. */
 const rows = ref([]);
 /** Approved leave days of the month. They have no row of their own unless someone worked. */
 const leave = ref([]);
+/** The whole team's month, added up by the server. Only asked for when it is shown. */
+const team = ref(null);
+/** People who left and still have days here. */
+const former = ref([]);
+const formerReady = ref(false);
+/** Someone the address names who was not found yet. */
+let awaited = '';
 const loading = ref(true);
-const scope = ref(auth.user.id);
-const search = ref('');
-const statusFilter = ref(null);
+const ledger = ref(null);
 const selectedRow = ref(null);
 const detailOpen = ref(false);
 const touches = ref([]);
 
-const statusOptions = [
-    { label: 'All statuses', value: null },
-    { label: 'Open', value: 'open' },
-    { label: 'On break', value: 'on_break' },
-    { label: 'Complete', value: 'completed' },
-    { label: 'No check-out', value: 'missing_checkout' },
-    { label: 'Needs review', value: 'needs_review' },
-];
-
 const manager = computed(() => office.can('attendance.view'));
 const canExport = computed(() => office.can('attendance.export'));
 const canCorrect = computed(() => office.can('attendance.correct'));
-const people = computed(() => {
-    const seen = new Map();
-    rows.value.forEach((row) => {
-        if (row.user_id && !seen.has(row.user_id)) {
-            seen.set(row.user_id, {
-                id: row.user_id,
-                name: row.user_name || office.members.find((person) => person.id === row.user_id)?.name || `Person ${row.user_id}`,
-                color: office.members.find((person) => person.id === row.user_id)?.avatar_color || '#0e7c66',
-            });
-        }
-    });
-    office.members.forEach((person) => {
-        if (!seen.has(person.id)) {
-            seen.set(person.id, { id: person.id, name: person.name, color: person.avatar_color });
-        }
-    });
-
-    return [...seen.values()];
-});
-const scopeOptions = computed(() => [
-    ...(manager.value ? [{ id: 0, name: 'Everyone', color: '#25231f' }] : []),
-    ...people.value,
-]);
+const people = computed(() => (manager.value ? [...office.members, ...former.value.map((person) => ({ ...person, former: true }))] : []));
+const everyone = computed(() => scope.value === EVERYONE);
+const scopeOptions = computed(() => [{ id: EVERYONE, name: 'Everyone', avatar_color: '#25231f' }, ...people.value]);
 const scopeName = computed(() => scopeOptions.value.find((person) => person.id === scope.value)?.name || 'You');
-const scopeRows = computed(() => (scope.value === 0 ? rows.value : rows.value.filter((row) => row.user_id === scope.value)));
 const minutesOf = (row) => row.counted_minutes ?? row.work_minutes ?? 0;
-const totalMinutes = computed(() => scopeRows.value.reduce((total, row) => total + minutesOf(row), 0));
-const overtimeMinutes = computed(() => scopeRows.value.reduce((total, row) => total + (row.overtime_minutes || 0), 0));
-const breakMinutes = computed(() => scopeRows.value.reduce((total, row) => total + (row.break_minutes || 0), 0));
-const daysWorked = computed(() => new Set(scopeRows.value.filter((row) => row.work_minutes > 0 || row.status !== 'idle').map((row) => row.work_date)).size);
-const avgMinutes = computed(() => averageWorkdayMinutes(scopeRows.value));
-const floorToday = computed(() => isoDateInZone(office.workspace?.timezone));
+const sum = (list, value) => list.reduce((total, entry) => total + value(entry), 0);
+
+const stats = computed(() => {
+    if (everyone.value) {
+        const totals = team.value?.totals || {};
+
+        return { worked: totals.worked || 0, days: totals.dates || 0, leave: totals.leave || 0, average: totals.average || 0, overtime: totals.overtime || 0, breaks: totals.breaks || 0 };
+    }
+
+    return {
+        worked: sum(rows.value, minutesOf),
+        days: rows.value.filter((row) => minutesOf(row) > 0 || ['open', 'on_break'].includes(row.status)).length,
+        leave: sum(leave.value, (off) => (off.half ? 0.5 : 1)),
+        average: averageWorkdayMinutes(rows.value),
+        overtime: sum(rows.value, (row) => row.overtime_minutes || 0),
+        breaks: sum(rows.value, (row) => row.break_minutes || 0),
+    };
+});
+
+/** Who is on the clock right now, whichever month is open. The office keeps this up to date. */
 const openToday = computed(() => {
-    const today = floorToday.value;
-    const live = rows.value.filter((row) => (
-        (row.status === 'open' || row.status === 'on_break')
-        && row.work_date === today
-    ));
-    const byUser = new Map();
+    if (manager.value) return office.activeFloor;
 
-    live.forEach((row) => {
-        const previous = byUser.get(row.user_id);
-        if (!previous || new Date(row.check_in_at) > new Date(previous.check_in_at)) {
-            byUser.set(row.user_id, row);
-        }
-    });
-
-    return [...byUser.values()];
+    return ['open', 'on_break'].includes(office.today?.status) ? [{ ...office.today, user_name: auth.user.name }] : [];
 });
-const liveNameCounts = computed(() => {
-    const counts = new Map();
-    openToday.value.forEach((row) => {
-        const key = (row.user_name || '').trim().toLowerCase();
-        counts.set(key, (counts.get(key) || 0) + 1);
-    });
+const nameOf = (row) => row.user_name || memberFor(row.user_id)?.name || 'Teammate';
+const liveNeedsEmail = (row) => openToday.value.filter((other) => nameOf(other).trim().toLowerCase() === nameOf(row).trim().toLowerCase()).length > 1;
 
-    return counts;
-});
-const liveNeedsEmail = (row) => (liveNameCounts.value.get((row.user_name || '').trim().toLowerCase()) || 0) > 1;
+const teamSummary = computed(() => (team.value?.people || [])
+    .map((entry) => {
+        const person = memberFor(entry.user_id);
 
-const teamSummary = computed(() => {
-    const map = new Map();
+        return {
+            ...entry,
+            id: entry.user_id,
+            name: entry.user_name,
+            avatar_color: person?.avatar_color || '#0e7c66',
+            avatar_url: person?.avatar_url || null,
+            title: person?.title,
+            online: person?.online,
+            open: openToday.value.some((row) => row.user_id === entry.user_id),
+        };
+    })
+    .sort((a, b) => b.worked - a.worked));
 
-    rows.value.forEach((row) => {
-        if (!map.has(row.user_id)) {
-            const person = office.members.find((member) => member.id === row.user_id);
-            map.set(row.user_id, {
-                id: row.user_id,
-                name: row.user_name || person?.name || 'Teammate',
-                color: person?.avatar_color || '#0e7c66',
-                avatar_color: person?.avatar_color || '#0e7c66',
-                avatar_url: person?.avatar_url || null,
-                title: person?.title,
-                online: person?.online,
-                minutes: 0,
-                overtime: 0,
-                breaks: 0,
-                days: 0,
-                open: false,
-            });
-        }
-
-        const entry = map.get(row.user_id);
-        const worked = row.counted_minutes ?? row.work_minutes ?? 0;
-        entry.minutes += worked;
-        entry.overtime += row.overtime_minutes || 0;
-        entry.breaks += row.break_minutes || 0;
-        if (worked > 0 || row.status === 'open' || row.status === 'on_break') entry.days += 1;
-        if (row.status === 'open' || row.status === 'on_break') entry.open = true;
-    });
-
-    return [...map.values()].sort((a, b) => b.minutes - a.minutes);
-});
-
-const rowForDate = (date) => scopeRows.value.find((row) => row.work_date === date);
-const scopeLeave = computed(() => (scope.value === 0 ? leave.value : leave.value.filter((off) => off.user_id === scope.value)));
-const leaveDays = computed(() => scopeLeave.value.reduce((total, off) => total + (off.half ? 0.5 : 1), 0));
+const scopeLeave = computed(() => (everyone.value ? team.value?.leave || [] : leave.value));
 
 /** One person: the type and the pay. Everyone: who. */
 function leaveText(offs) {
     if (!offs.length) return '';
-    if (scope.value === 0) return `On leave: ${offs.map((off) => memberFor(off.user_id)?.name || 'Former teammate').join(', ')}`;
+    if (everyone.value) return `On leave: ${offs.map((off) => people.value.find((person) => person.id === off.user_id)?.name || 'Former teammate').join(', ')}`;
     const [off] = offs;
 
     return `${off.type}${off.half ? `, ${off.half} off` : ''} (${off.pay})`;
+}
+
+/** How full a day was: hours for one person, hours for each person who worked for everyone. */
+function levelOf(minutes) {
+    if (!minutes) return 'none';
+    if (minutes < 180) return 'low';
+    if (minutes < 360) return 'mid';
+
+    return minutes < 480 ? 'high' : 'deep';
 }
 
 const heatmap = computed(() => {
@@ -165,18 +128,21 @@ const heatmap = computed(() => {
 
     for (let day = 1; day <= days; day += 1) {
         const date = `${month.value}-${String(day).padStart(2, '0')}`;
-        const row = rowForDate(date);
+        const row = everyone.value ? null : rows.value.find((entry) => entry.work_date === date);
+        const total = everyone.value ? team.value?.dates.find((entry) => entry.date === date) : null;
         const offs = scopeLeave.value.filter((off) => off.date === date);
-        const minutes = row?.counted_minutes ?? row?.work_minutes ?? 0;
+        const minutes = row ? minutesOf(row) : total?.worked || 0;
+        const hours = total?.people ? `${total.people} ${total.people === 1 ? 'person' : 'people'} · ${minutesLabel(minutes)}` : minutes ? minutesLabel(minutes) : '';
         cells.push({
             date,
             day,
             minutes,
             row,
             // Everyone's month is about hours; a single person's shows their days off.
-            leave: scope.value !== 0 && offs.length ? (offs[0].half ? 'leave-half' : 'leave') : '',
-            text: [formatFullDay(date), minutes || !offs.length ? (minutes ? minutesLabel(minutes) : 'No hours') : '', leaveText(offs)].filter(Boolean).join(' · '),
-            level: !minutes ? 'none' : minutes < 180 ? 'low' : minutes < 360 ? 'mid' : minutes < 480 ? 'high' : 'deep',
+            leave: !everyone.value && offs.length ? (offs[0].half ? 'leave-half' : 'leave') : '',
+            people: total?.people || 0,
+            text: [formatFullDay(date), hours || (offs.length ? '' : 'No hours'), leaveText(offs)].filter(Boolean).join(' · '),
+            level: levelOf(total?.people ? minutes / total.people : minutes),
             weekend: [0, 6].includes(new Date(`${date}T12:00:00`).getDay()),
             today: date === isoDate(),
         });
@@ -186,44 +152,94 @@ const heatmap = computed(() => {
 });
 const heatmapWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const filteredRows = computed(() => rows.value
-    .filter((row) => (!statusFilter.value || row.status === statusFilter.value || row[statusFilter.value] === true))
-    .filter((row) => {
-        const needle = search.value.trim().toLowerCase();
-        if (!needle) return true;
-        return `${row.user_name || ''} ${row.work_date} ${row.status}`.toLowerCase().includes(needle);
-    })
-    .sort((a, b) => `${b.work_date}${b.user_id}`.localeCompare(`${a.work_date}${a.user_id}`)));
-
 onMounted(() => {
+    // The address names a person by a ref, never by a number.
+    const wanted = manager.value && String(route.query.person || '');
+    if (wanted === 'everyone') scope.value = EVERYONE;
+    else if (wanted) scope.value = people.value.find((person) => person.ref === wanted)?.id ?? scope.value;
+    if (wanted && scope.value === auth.user.id) awaited = wanted;
     load();
-    window.addEventListener('smack-attendance', load);
-    window.addEventListener('smack-leave', load);
+    loadFormer();
+    window.addEventListener('smack-attendance', refresh);
+    window.addEventListener('smack-leave', refresh);
 });
 onBeforeUnmount(() => {
-    window.removeEventListener('smack-attendance', load);
-    window.removeEventListener('smack-leave', load);
+    window.removeEventListener('smack-attendance', refresh);
+    window.removeEventListener('smack-leave', refresh);
 });
 
 watch([month, scope], () => { pickedDay.value = null; });
-watch(month, (value) => {
-    router.replace({ query: { ...route.query, month: value } });
+watch([month, scope, tab], ([, nextScope, nextTab], [, previousScope, previousTab]) => {
+    if (nextScope !== previousScope) awaited = '';
+    const person = awaited || (scope.value === auth.user.id ? undefined : everyone.value ? 'everyone' : people.value.find((entry) => entry.id === scope.value)?.ref);
+    router.replace({ query: { ...route.query, month: month.value, person, tab: nextTab === 'overview' ? undefined : nextTab } });
+    if (nextTab === 'ledger' && previousTab !== 'ledger') return;
     load();
 });
+// Someone who may no longer see the others is back on their own month.
+watch(manager, (allowed) => {
+    if (allowed) loadFormer();
+    if (!allowed) {
+        scope.value = auth.user.id;
+        if (tab.value === 'team') tab.value = 'overview';
+    }
+});
 
-async function load() {
-    loading.value = true;
+let asked = 0;
+
+/** Only what is on the screen: one person's month, or the team's totals. The ledger loads its own page. */
+async function load({ quiet = false } = {}) {
+    if (tab.value === 'ledger') {
+        loading.value = false;
+        return;
+    }
+
+    const mine = ++asked;
+    const totals = everyone.value || tab.value === 'team';
+    // News from the office does not turn a load someone waits for into a silent one.
+    const silent = quiet && !loading.value;
+    loading.value = !silent;
+    // One person's hours never stand under the next one's name.
+    if (!silent) {
+        rows.value = [];
+        leave.value = [];
+        team.value = null;
+    }
     try {
-        const { data } = await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value } });
-        rows.value = data.rows;
-        leave.value = data.leave;
-        if (!manager.value) {
-            scope.value = auth.user.id;
+        const { data } = totals
+            ? await api.get(`/workspaces/${office.slug}/attendance/summary`, { params: { month: month.value } })
+            : await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value, user_id: scope.value } });
+        // Another person or month was chosen while this one was on its way.
+        if (mine !== asked) return;
+        if (totals) {
+            team.value = data;
+        } else {
+            rows.value = data.rows;
+            leave.value = data.leave;
         }
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 3500 });
+        if (mine === asked && !silent) toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 3500 });
     } finally {
-        loading.value = false;
+        if (mine === asked) loading.value = false;
+    }
+}
+
+function refresh() {
+    load({ quiet: true });
+    ledger.value?.reload();
+}
+
+async function loadFormer() {
+    if (!manager.value) return;
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/attendance/former`);
+        former.value = data.people;
+        const person = former.value.find((entry) => entry.ref === awaited);
+        if (person) scope.value = person.id;
+    } catch {
+        // Everyone who is still here can be chosen without it.
+    } finally {
+        formerReady.value = true;
     }
 }
 
@@ -235,20 +251,29 @@ function thisMonth() {
     month.value = currentMonth();
 }
 
+/** What is on the screen: the ledger's filters, or this month for whoever is chosen. */
 async function download() {
+    const onLedger = tab.value === 'ledger' && ledger.value;
+    if (onLedger && !ledger.value.ready()) return;
+    const params = onLedger
+        ? ledger.value.params()
+        : { month: month.value, ...(everyone.value || tab.value === 'team' ? {} : { people: [scope.value] }) };
+
     try {
         const response = await api.get(`/workspaces/${office.slug}/attendance/export`, {
-            params: { month: month.value },
+            params,
             responseType: 'blob',
         });
         const url = URL.createObjectURL(response.data);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `attendance-${office.slug}-${month.value}.xlsx`;
+        link.download = `attendance-${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
         link.click();
         URL.revokeObjectURL(url);
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Export', detail: errorText(error), life: 3000 });
+        // The answer was asked for as a file, so the reason comes as one too.
+        const reason = await error?.response?.data?.text?.().then(JSON.parse).catch(() => null);
+        toast.add({ severity: 'error', summary: 'Export', detail: reason?.message || errorText(error), life: 5000 });
     }
 }
 
@@ -311,7 +336,7 @@ async function saveDay(request, done) {
         fix.open = false;
         loadTouches(selectedRow.value);
         toast.add({ severity: 'success', summary: 'Attendance', detail: done, life: 2600 });
-        await load();
+        refresh();
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 4500 });
     } finally {
@@ -421,12 +446,12 @@ function pickDay(cell) {
     <div class="page attendance-page">
         <header class="page-head">
             <div>
-                <p class="eyebrow">Attendance <span class="dot-sep">·</span> {{ formatMonth(month) }}</p>
+                <p class="eyebrow">Attendance <template v-if="tab !== 'ledger'"><span class="dot-sep">·</span> {{ formatMonth(month) }}</template></p>
                 <h1 class="display-title">{{ manager ? 'The floor, in focus' : 'Your hours, in focus' }}</h1>
                 <p class="lede">A clear read on who worked, when, and how the month is shaping up.</p>
             </div>
             <div class="page-tools">
-                <div class="month-switcher">
+                <div v-if="tab !== 'ledger'" class="month-switcher">
                     <Button icon="pi pi-chevron-left" text rounded aria-label="Previous month" @click="moveMonth(-1)" />
                     <button type="button" class="month-label" @click="thisMonth">{{ formatMonth(month) }}</button>
                     <Button icon="pi pi-chevron-right" text rounded aria-label="Next month" @click="moveMonth(1)" />
@@ -435,35 +460,35 @@ function pickDay(cell) {
             </div>
         </header>
 
-        <div class="stat-strip">
+        <div v-if="tab === 'overview'" class="stat-strip" :aria-busy="loading">
             <div class="stat-card">
                 <span class="stat-icon"><i class="pi pi-clock" /></span>
-                <div><strong>{{ minutesLabel(totalMinutes) }}</strong><small>Total worked</small></div>
-                <Tag v-if="openToday.length" :value="`${openToday.length} live`" severity="success" />
+                <div><strong>{{ loading ? '–' : minutesLabel(stats.worked) }}</strong><small>Total worked</small></div>
+                <Tag v-if="openToday.length && (everyone || !manager)" :value="`${openToday.length} live`" severity="success" />
             </div>
             <div class="stat-card">
                 <span class="stat-icon amber"><i class="pi pi-calendar" /></span>
-                <div><strong>{{ daysWorked }}</strong><small>Days with hours</small></div>
+                <div><strong>{{ loading ? '–' : stats.days }}</strong><small>Days with hours</small></div>
             </div>
-            <div v-if="leaveDays" class="stat-card">
+            <div v-if="stats.leave" class="stat-card">
                 <span class="stat-icon amber"><i class="pi pi-calendar-minus" /></span>
-                <div><strong>{{ leaveDays }}</strong><small>{{ leaveDays === 1 ? 'Day' : 'Days' }} of leave</small></div>
+                <div><strong>{{ stats.leave }}</strong><small>{{ stats.leave === 1 ? 'Day' : 'Days' }} of leave</small></div>
             </div>
             <div class="stat-card">
                 <span class="stat-icon blue"><i class="pi pi-chart-line" /></span>
-                <div><strong>{{ minutesLabel(avgMinutes) }}</strong><small>Average day</small></div>
+                <div><strong>{{ loading ? '–' : minutesLabel(stats.average) }}</strong><small>Average day</small></div>
             </div>
             <div class="stat-card">
                 <span class="stat-icon amber"><i class="pi pi-hourglass" /></span>
-                <div><strong>{{ minutesLabel(overtimeMinutes) }}</strong><small>Overtime</small></div>
+                <div><strong>{{ loading ? '–' : minutesLabel(stats.overtime) }}</strong><small>Overtime</small></div>
             </div>
             <div class="stat-card">
                 <span class="stat-icon rose"><i class="pi pi-pause" /></span>
-                <div><strong>{{ minutesLabel(breakMinutes) }}</strong><small>Break time</small></div>
+                <div><strong>{{ loading ? '–' : minutesLabel(stats.breaks) }}</strong><small>Break time</small></div>
             </div>
         </div>
 
-        <Tabs v-model:value="tab" class="attendance-tabs">
+        <Tabs v-model:value="tab" lazy class="attendance-tabs">
             <TabList>
                 <Tab value="overview"><i class="pi pi-chart-bar" /> Overview</Tab>
                 <Tab value="ledger"><i class="pi pi-list" /> Ledger</Tab>
@@ -486,17 +511,19 @@ function pickDay(cell) {
                                     option-label="name"
                                     option-value="id"
                                     class="scope-select"
+                                    filter
+                                    aria-label="Whose month"
                                 >
                                     <template #value="slotProps">
                                         <div v-if="slotProps.value !== null" class="select-person compact">
-                                            <span class="person-dot" :style="{ background: scopeOptions.find((person) => person.id === slotProps.value)?.color }" />
+                                            <span class="person-dot" :style="{ background: scopeOptions.find((person) => person.id === slotProps.value)?.avatar_color }" />
                                             <span>{{ scopeOptions.find((person) => person.id === slotProps.value)?.name }}</span>
                                         </div>
                                     </template>
                                     <template #option="slotProps">
                                         <div class="select-person compact">
-                                            <span class="person-dot" :style="{ background: slotProps.option.color }" />
-                                            <span>{{ slotProps.option.name }}</span>
+                                            <span class="person-dot" :style="{ background: slotProps.option.avatar_color }" />
+                                            <span>{{ slotProps.option.name }}<small v-if="slotProps.option.former"> · former</small></span>
                                         </div>
                                     </template>
                                 </Select>
@@ -516,6 +543,7 @@ function pickDay(cell) {
                                         @click="pickDay(cell)"
                                     >
                                         <span>{{ cell.day }}</span>
+                                        <small v-if="cell.people" class="heat-people"><i class="pi pi-user" /> {{ cell.people }}</small>
                                         <i v-if="cell.row?.status === 'open' || cell.row?.status === 'on_break'" class="live-dot pulsing" />
                                     </button>
                                 </template>
@@ -529,7 +557,7 @@ function pickDay(cell) {
                                 <span>Less</span>
                                 <i class="level-none" /><i class="level-low" /><i class="level-mid" /><i class="level-high" /><i class="level-deep" />
                                 <span>More</span>
-                                <template v-if="scope !== 0 && scopeLeave.length"><i class="leave" /><span>Leave</span></template>
+                                <template v-if="!everyone && scopeLeave.length"><i class="leave" /><span>Leave</span></template>
                                 <span class="heat-note">{{ openToday.length ? `${openToday.length} shift${openToday.length === 1 ? '' : 's'} on the clock now` : 'No live shifts' }}</span>
                             </div>
                         </section>
@@ -545,10 +573,10 @@ function pickDay(cell) {
                             <div v-if="openToday.length" class="live-list">
                                 <div v-for="row in openToday" :key="row.user_id" class="live-row">
                                     <span class="presence-avatar online">
-                                        <PersonAvatar :person="memberFor(row.user_id)" :name="row.user_name" />
+                                        <PersonAvatar :person="memberFor(row.user_id)" :name="nameOf(row)" />
                                     </span>
                                     <span>
-                                        <strong>{{ row.user_name }}</strong>
+                                        <strong>{{ nameOf(row) }}</strong>
                                         <small>
                                             {{ row.status === 'on_break' ? 'On a break' : 'Working now' }}
                                             · in at {{ formatClock(row.check_in_at) }}
@@ -560,7 +588,7 @@ function pickDay(cell) {
                             </div>
                             <div v-else class="empty-mini">
                                 <i class="pi pi-sun" />
-                                <p>No one is on the clock right now.</p>
+                                <p>{{ manager ? 'No one is on the clock right now.' : 'You are not on the clock right now.' }}</p>
                             </div>
                             <Divider />
                             <div class="today-meta">
@@ -573,72 +601,7 @@ function pickDay(cell) {
                 </TabPanel>
 
                 <TabPanel value="ledger">
-                    <section class="panel ledger-panel">
-                        <header class="ledger-tools">
-                            <IconField class="ledger-search">
-                                <InputIcon class="pi pi-search" />
-                                <InputText v-model="search" placeholder="Search person or date…" fluid />
-                            </IconField>
-                            <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" />
-                        </header>
-                        <DataTable
-                            :value="filteredRows"
-                            :loading="loading"
-                            paginator
-                            :rows="10"
-                            data-key="id"
-                            striped-rows
-                            removable-sort
-                            scrollable
-                            class="attendance-table"
-                        >
-                            <Column field="user_name" header="Person" sortable>
-                                <template #body="{ data }">
-                                    <div class="table-person">
-                                        <PersonAvatar :person="office.members.find((person) => person.id === data.user_id)" :name="data.user_name" />
-                                        <span><strong>{{ data.user_name }}</strong><small>{{ data.user_email }}</small></span>
-                                    </div>
-                                </template>
-                            </Column>
-                            <Column field="work_date" header="Date" sortable>
-                                <template #body="{ data }">{{ formatDay(data.work_date) }}</template>
-                            </Column>
-                            <Column field="check_in_at" header="In">
-                                <template #body="{ data }">{{ data.check_in_at ? formatClock(data.check_in_at) : '—' }}</template>
-                            </Column>
-                            <Column field="check_out_at" header="Out">
-                                <template #body="{ data }">{{ data.check_out_at ? formatClock(data.check_out_at) : '—' }}</template>
-                            </Column>
-                            <Column field="counted_minutes" header="Worked" sortable>
-                                <template #body="{ data }"><strong>{{ data.counted_label || data.work_label }}</strong></template>
-                            </Column>
-                            <Column field="overtime_minutes" header="Overtime" sortable>
-                                <template #body="{ data }">
-                                    <Tag v-if="data.overtime_minutes > 0" :value="data.overtime_label" severity="warn" />
-                                    <span v-else>{{ data.overtime_label || '0m' }}</span>
-                                </template>
-                            </Column>
-                            <Column field="break_minutes" header="Breaks">
-                                <template #body="{ data }">{{ data.break_label }}</template>
-                            </Column>
-                            <Column field="status" header="Status">
-                                <template #body="{ data }">
-                                    <Tag :value="dayState(data).label" :severity="dayState(data).severity" />
-                                </template>
-                            </Column>
-                            <Column header="">
-                                <template #body="{ data }">
-                                    <Button icon="pi pi-arrow-up-right" text rounded size="small" aria-label="Shift details" @click="inspectRow(data)" />
-                                </template>
-                            </Column>
-                            <template #empty>
-                                <div class="table-empty">
-                                    <i class="pi pi-calendar" />
-                                    <p>No shifts match this month or filter.</p>
-                                </div>
-                            </template>
-                        </DataTable>
-                    </section>
+                    <AttendanceLedger ref="ledger" :people="people" :people-ready="formerReady" :sees-everyone="manager" :day-state="dayState" @inspect="inspectRow" />
                 </TabPanel>
 
                 <TabPanel value="team" v-if="manager">
@@ -652,19 +615,20 @@ function pickDay(cell) {
                             @click="selectPerson(person.id)"
                         >
                             <span class="presence-avatar" :class="{ online: person.online }">
-                                <PersonAvatar :person="person" :color="person.color" />
+                                <PersonAvatar :person="person" />
                             </span>
                             <span class="team-copy">
                                 <strong>{{ person.name }}</strong>
                                 <small>{{ person.title || 'Teammate' }}</small>
                             </span>
                             <span class="team-hours">
-                                <strong>{{ minutesLabel(person.minutes) }}</strong>
+                                <strong>{{ minutesLabel(person.worked) }}</strong>
                                 <small>{{ person.days }} day{{ person.days === 1 ? '' : 's' }}<template v-if="person.overtime"> · {{ minutesLabel(person.overtime) }} overtime</template></small>
                             </span>
                             <Tag v-if="person.open" value="Live" severity="success" />
                         </button>
-                        <div v-if="!teamSummary.length" class="empty-state small">
+                        <Skeleton v-for="index in loading ? 4 : 0" :key="index" height="4.5rem" border-radius="16px" />
+                        <div v-if="!loading && !teamSummary.length" class="empty-state small">
                             <i class="pi pi-users" />
                             <p>No team attendance in this month yet.</p>
                         </div>
@@ -679,7 +643,7 @@ function pickDay(cell) {
                     <span class="dialog-icon"><i class="pi pi-stopwatch" /></span>
                     <div>
                         <strong>{{ selectedRow ? formatFullDay(selectedRow.work_date) : 'Shift' }}</strong>
-                        <small>{{ selectedRow?.user_name }} · {{ selectedRow ? formatMonth(month) : '' }}</small>
+                        <small>{{ selectedRow?.user_name }}</small>
                     </div>
                 </div>
             </template>
