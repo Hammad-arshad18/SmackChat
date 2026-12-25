@@ -648,8 +648,14 @@ function pickDay(cell) {
                     </div>
                 </div>
                 <form v-else-if="canCorrect && fix.open" class="day-fix" @submit.prevent="saveFix">
-                    <label>Check in<InputText v-model="fix.in" type="time" required /></label>
-                    <label>Check out<InputText v-model="fix.out" type="time" required /></label>
+                    <div class="field">
+                        <label for="fix-in">Check in</label>
+                        <DateField v-model="fix.in" input-id="fix-in" time required />
+                    </div>
+                    <div class="field">
+                        <label for="fix-out">Check out</label>
+                        <DateField v-model="fix.out" input-id="fix-out" time required />
+                    </div>
                     <label class="day-fix-next"><ToggleSwitch v-model="fix.next" /> Left after midnight</label>
                     <p class="fine">Office time ({{ office.workspace.timezone }}). Later machine punches will not change this day.</p>
                     <div class="settings-actions">

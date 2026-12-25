@@ -153,6 +153,15 @@ export const SmackPreset = definePreset(Aura, {
         select: {
             root: {
                 borderRadius: '12px',
+                paddingX: '0.9rem',
+                paddingY: '0.66rem',
+            },
+        },
+        multiselect: {
+            root: {
+                borderRadius: '12px',
+                paddingX: '0.9rem',
+                paddingY: '0.66rem',
             },
         },
         dialog: {

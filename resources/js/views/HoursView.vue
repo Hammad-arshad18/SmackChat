@@ -6,7 +6,7 @@ import api, { errorText } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { readLocation } from '@/lib/place';
-import { dateFromTime, formatFullDay, isoDate, minutesLabel, timeFromDate, wallClockLabel } from '@/time';
+import { dateFromTime, formatFullDay, minutesLabel, timeFromDate, wallClockLabel } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
@@ -43,7 +43,7 @@ const breakOptions = [
 ];
 const form = reactive({ timezone: 'UTC', work_days: [1, 2, 3, 4, 5] });
 const timesheetIds = ref([]);
-const holiday = reactive({ name: '', observed_on: null, repeats_yearly: false });
+const holiday = reactive({ name: '', observed_on: '', repeats_yearly: false });
 const workspaceForm = reactive({ name: '', timezone: 'UTC' });
 const locationForm = reactive({
     location_restricted: false,
@@ -223,11 +223,11 @@ async function addHoliday() {
     try {
         await api.post(`/workspaces/${office.slug}/holidays`, {
             name: holiday.name,
-            observed_on: holiday.observed_on ? isoDate(holiday.observed_on) : null,
+            observed_on: holiday.observed_on,
             repeats_yearly: holiday.repeats_yearly,
         });
         holiday.name = '';
-        holiday.observed_on = null;
+        holiday.observed_on = '';
         holiday.repeats_yearly = false;
         holidayOpen.value = false;
         await refreshSchedule();
@@ -378,6 +378,7 @@ function useViewerIp() {
                             time-only
                             hour-format="24"
                             :show-icon="true"
+                            icon="pi pi-clock"
                             icon-display="input"
                             :disabled="!canEdit"
                             fluid
@@ -390,6 +391,7 @@ function useViewerIp() {
                             time-only
                             hour-format="24"
                             :show-icon="true"
+                            icon="pi pi-clock"
                             icon-display="input"
                             :disabled="!canEdit"
                             fluid
@@ -695,8 +697,8 @@ function useViewerIp() {
                     <label for="holiday-name">Holiday name</label>
                 </FloatLabel>
                 <div class="field">
-                    <label>Date</label>
-                    <DatePicker v-model="holiday.observed_on" date-format="yy-mm-dd" show-icon icon-display="input" fluid />
+                    <label for="holiday-date">Date</label>
+                    <DateField v-model="holiday.observed_on" input-id="holiday-date" />
                 </div>
                 <div class="switch-row">
                     <div><strong>Repeats every year</strong><small>Useful for fixed public holidays.</small></div>

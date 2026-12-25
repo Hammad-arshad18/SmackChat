@@ -164,6 +164,13 @@ watch(() => route.params.slug, (slug, previous) => {
     }
 });
 
+/** A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open. */
+const offLimits = computed(() => Boolean(route.meta.managersOnly && ready.value && office.workspace && office.slug === route.params.slug && !office.manages));
+
+watch(offLimits, (blocked) => {
+    if (blocked) router.replace(`/w/${office.slug}`);
+}, { immediate: true });
+
 watch(() => route.fullPath, () => {
     navOpen.value = false;
     notifications.value?.hide?.();
@@ -537,7 +544,7 @@ function openNotifications(event) {
             </header>
 
             <main class="app-stage">
-                <RouterView />
+                <RouterView v-if="!offLimits" />
             </main>
         </div>
 

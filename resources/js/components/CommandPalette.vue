@@ -31,23 +31,24 @@ watch(() => ui.commandOpen, (open) => {
 
 function focusSearch() {
     nextTick(() => {
-        const field = searchField.value;
+        const field = searchField.value?.$el;
 
         if (field) {
             field.focus();
             return;
         }
 
-        requestAnimationFrame(() => searchField.value?.focus());
+        requestAnimationFrame(() => searchField.value?.$el.focus());
     });
 }
 
 // PrimeVue's menu treats Space as Enter. The search field must keep the character.
 function searchInputProps(inputProps) {
-    const { onKeydown, ...rest } = inputProps;
+    const { onKeydown, value, ...rest } = inputProps;
 
     return {
         ...rest,
+        modelValue: value,
         onKeydown(event) {
             if (event.code === 'Space' || event.key === ' ') {
                 return;
@@ -333,13 +334,13 @@ const model = computed(() => {
             <template #header="{ inputProps }">
                 <div class="cmd-search">
                     <i class="pi pi-search" />
-                    <input
+                    <InputText
                         ref="searchField"
                         v-bind="searchInputProps(inputProps)"
                         class="cmd-input"
                         autofocus
                         placeholder="Search messages, people, or jump somewhere…"
-                    >
+                    />
                     <span v-if="searching" class="cmd-spinner"><i class="pi pi-spin pi-spinner" /></span>
                     <kbd v-else class="cmd-hotkey">⌘K</kbd>
                     <button type="button" class="cmd-close" aria-label="Close search" @click="ui.commandOpen = false">

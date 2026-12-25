@@ -48,12 +48,7 @@ function selectEmoji(emoji) {
         </div>
 
         <div class="emoji-filter-bar">
-            <input
-                v-model="query"
-                type="text"
-                placeholder="Search emoji…"
-                class="emoji-search-input"
-            />
+            <InputText v-model="query" placeholder="Search emoji…" aria-label="Search emoji" class="emoji-search-input" fluid />
             <div class="category-pills">
                 <button
                     type="button"

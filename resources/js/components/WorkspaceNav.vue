@@ -26,7 +26,7 @@ const links = computed(() => [
     { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
-    { label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` },
+    ...(office.manages ? [{ label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
     { label: 'Settings', icon: 'pi pi-sliders-h', to: `/w/${office.slug}/settings` },
 ]);
 
@@ -168,7 +168,7 @@ function toggleUserMenu(event) {
 
                 <div class="nav-filter">
                     <i class="pi pi-search" />
-                    <input v-model="query" type="search" placeholder="Filter conversations" aria-label="Filter conversations">
+                    <InputText v-model="query" type="search" placeholder="Filter conversations" aria-label="Filter conversations" />
                     <button v-if="query" type="button" class="clear-filter" aria-label="Clear filter" @click="query = ''">
                         <i class="pi pi-times" />
                     </button>

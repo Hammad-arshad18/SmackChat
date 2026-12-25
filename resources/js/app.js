@@ -55,6 +55,7 @@ import ToggleSwitch from 'primevue/toggleswitch';
 import Toolbar from 'primevue/toolbar';
 import 'primeicons/primeicons.css';
 
+import DateField from './components/DateField.vue';
 import PersonAvatar from './components/PersonAvatar.vue';
 import App from './App.vue';
 import { registerWorker } from './push';
@@ -96,6 +97,7 @@ const components = {
     CommandMenu,
     ConfirmDialog,
     DataTable,
+    DateField,
     DatePicker,
     Dialog,
     Divider,
