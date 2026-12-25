@@ -51,6 +51,8 @@ let permissionsAsked = false;
 
 const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
 const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
+// A new view for every conversation. One that is reused shows the last chat under the next one's name.
+const conversation = computed(() => (route.params.channel ? `${route.params.slug}/${route.params.channel}` : undefined));
 const currentChannel = computed(() => office.channels.find((item) => item.slug === route.params.channel));
 const pageTitle = computed(() => {
     if (route.params.channel) {
@@ -547,7 +549,9 @@ function openNotifications(event) {
             </header>
 
             <main class="app-stage">
-                <RouterView v-if="!offLimits" />
+                <RouterView v-if="!offLimits" v-slot="{ Component }">
+                    <component :is="Component" :key="conversation" />
+                </RouterView>
             </main>
         </div>
 

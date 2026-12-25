@@ -39,6 +39,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
 - Attachments stay normal file uploads. Do not claim they are end to end.
 - Everything that touches a chat file or a profile photo goes through `ChatFiles`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link or a raw S3 error.
+- One conversation, one `ChannelView`. Do not remove its `:key` in `Shell.vue`: messages would show under another person's name.
 - Drafts stay in `localStorage` under `smack.draft.`. Do not send draft text to the server.
 
 ## Threads, reactions, URLs

@@ -41,11 +41,15 @@ const calls = useCallStore();
 const toast = useToast();
 const confirm = useConfirm();
 
+// This view belongs to one conversation for as long as it lives: `Shell` makes a new one for the next.
+const slug = office.slug;
+
 const messages = ref([]);
 const replies = ref([]);
 const thread = ref(null);
 const hasMore = ref(false);
 const loading = ref(true);
+const loadFailed = ref(false);
 const loadingOlder = ref(false);
 const scroller = ref(null);
 const threadScroller = ref(null);
@@ -83,6 +87,8 @@ const downloadConfirm = ref(false);
 const downloadBusy = ref(false);
 const pendingDownloadAction = ref(null);
 let polling = true;
+/** False once the person has moved on. Ask after every wait, before touching the address, the read marks or a listener. */
+const here = () => polling && route.params.slug === slug && route.params.channel === props.channel;
 // Ably brings new messages. This is for an office without it, and for what a lost line missed.
 const poll = createPoll(pullNew, ({ hidden }) => {
     if (realtimeConnected()) return hidden ? null : 60000;
@@ -279,19 +285,8 @@ watch(canPost, (allowed) => {
     if (!allowed) editing.value = null;
 });
 
-watch(() => props.channel, async () => {
-    editing.value = null;
-    detailsOpen.value = false;
-    searchOpen.value = false;
-    typing.value = '';
-    dismissChannelSummary();
-    resetThreadSummaryUi();
-    await load();
-});
-
-watch(() => [route.query.m, route.query.reply, props.channel], async (value, previous) => {
-    const channelChanged = !previous || value[2] !== previous[2];
-    if (channelChanged || loading.value || !route.query.m || route.query.thread) {
+watch(() => [route.query.m, route.query.reply], async () => {
+    if (!here() || loading.value || !route.query.m || route.query.thread) {
         return;
     }
 
@@ -299,7 +294,7 @@ watch(() => [route.query.m, route.query.reply, props.channel], async (value, pre
 });
 
 watch(() => route.query.thread, async (id) => {
-    if (loading.value) {
+    if (!here() || loading.value) {
         return;
     }
 
@@ -319,7 +314,7 @@ watch(() => route.query.thread, async (id) => {
 
 watch([() => current.value?.id, thread], () => {
     reportViewing(current.value?.id ?? null, thread.value?.id ?? null);
-});
+}, { immediate: true });
 
 watch(searchQuery, (value) => {
     clearTimeout(searchTimer);
@@ -359,11 +354,12 @@ function queryToken(value) {
 }
 
 function endpoint(params = {}) {
-    return api.get(`/workspaces/${office.slug}/channels/${props.channel}/messages`, { params });
+    return api.get(`/workspaces/${slug}/channels/${props.channel}/messages`, { params });
 }
 
 async function load() {
     loading.value = true;
+    loadFailed.value = false;
     const threadToken = queryToken(route.query.thread);
     if ((route.query.thread && !threadToken) || (route.query.m && !queryToken(route.query.m)) || (route.query.reply && !queryToken(route.query.reply))) {
         const cleaned = { ...route.query };
@@ -378,10 +374,20 @@ async function load() {
     }
     const focusToken = queryToken(route.query.m) || threadToken;
     const params = focusToken ? { focus: focusToken } : {};
-    const { data } = await endpoint(params);
-    messages.value = await hydrate(data.messages);
-    hasMore.value = data.has_more;
-    loading.value = false;
+    try {
+        const { data } = await endpoint(params);
+        const loaded = await hydrate(data.messages);
+        // What came live in the meantime may be newer than this answer.
+        const known = new Set(loaded.map((message) => message.id));
+        messages.value = [...loaded, ...messages.value.filter((message) => !known.has(message.id))];
+        hasMore.value = data.has_more;
+    } catch (error) {
+        loadFailed.value = true;
+        throw error;
+    } finally {
+        loading.value = false;
+    }
+    if (!here()) return;
     clearUnread();
 
     if (threadToken) {
@@ -427,6 +433,7 @@ async function restoreThread(token) {
     if (!parent && token) {
         const { data } = await endpoint({ focus: token });
         messages.value = await hydrate(data.messages);
+        if (!here()) return;
         hasMore.value = data.has_more;
         parent = messages.value.find((message) => message.ref === token && !message.parent_id);
     }
@@ -752,6 +759,7 @@ async function focusFromQuery() {
     if (!parent && parentToken) {
         const { data } = await endpoint({ focus: parentToken });
         messages.value = await hydrate(data.messages);
+        if (!here()) return false;
         hasMore.value = data.has_more;
         parent = messages.value.find((message) => message.ref === parentToken);
     }
@@ -959,7 +967,7 @@ async function absorb(payload) {
     }
 
     let message = payload?.message;
-    if (!message || !current.value || message.channel_id !== current.value.id) {
+    if (!here() || !message || !current.value || message.channel_id !== current.value.id) {
         return;
     }
 
@@ -999,7 +1007,7 @@ async function absorb(payload) {
     upsert(messages, mergeLive(messages.value.find((item) => item.id === message.id), message), { animate: isFresh && message.user?.id !== auth.user.id });
     clearUnread();
     if (nearBottom) {
-        api.post(`/workspaces/${office.slug}/channels/${props.channel}/read`).catch(() => {});
+        api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
     }
     if (nearBottom || message.user?.id === auth.user.id) {
         stick();
@@ -1012,15 +1020,16 @@ async function send(payload) {
 
     try {
         if (editing.value) {
+            const { id } = editing.value;
             const sealed = await sealDocument(office, current.value, document);
-            const { data } = await api.patch(`/workspaces/${office.slug}/messages/${editing.value.id}`, { sealed });
+            const { data } = await api.patch(`/workspaces/${slug}/messages/${id}`, { sealed });
             await absorb(data);
             editing.value = null;
             return;
         }
 
         const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${office.slug}/channels/${props.channel}/messages`, {
+        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
             sealed,
             attachment_ids: attachmentIds,
         });
@@ -1033,14 +1042,16 @@ async function send(payload) {
 
 async function sendReply(payload) {
     if (!thread.value) return;
+    // Sealing takes a moment, and another thread can be opened meanwhile.
+    const parentId = thread.value.id;
     const document = payload?.document || payload;
     const attachmentIds = payload?.attachment_ids || [];
 
     try {
         const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${office.slug}/channels/${props.channel}/messages`, {
+        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
             sealed,
-            parent_id: thread.value.id,
+            parent_id: parentId,
             attachment_ids: attachmentIds,
         });
         await absorb(data);
@@ -1069,11 +1080,12 @@ async function openThread(message, { focus = true, history = 'push' } = {}) {
         const { data } = await endpoint({ parent_id: message.id });
         replies.value = await hydrate(data.messages);
         await nextTick();
+        if (!here()) return;
         restoreThreadSummaryFromCache();
         if (threadScroller.value) threadScroller.value.scrollTop = threadScroller.value.scrollHeight;
         document.getElementById(`msg-${message.id}`)?.scrollIntoView({ block: 'center' });
         if (focus) threadComposerRef.value?.focus();
-        api.post(`/workspaces/${office.slug}/channels/${props.channel}/read`).catch(() => {});
+        api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
         clearUnread();
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Thread', detail: errorText(error), life: 3000 });
@@ -1082,7 +1094,7 @@ async function openThread(message, { focus = true, history = 'push' } = {}) {
 
 async function react(message, emoji) {
     try {
-        const { data } = await api.post(`/workspaces/${office.slug}/messages/${message.id}/reactions`, { emoji });
+        const { data } = await api.post(`/workspaces/${slug}/messages/${message.id}/reactions`, { emoji });
         await absorb(data);
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Reaction', detail: errorText(error), life: 3000 });
@@ -1117,7 +1129,7 @@ function remove(message) {
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: async () => {
             try {
-                const { data } = await api.delete(`/workspaces/${office.slug}/messages/${message.id}`);
+                const { data } = await api.delete(`/workspaces/${slug}/messages/${message.id}`);
                 await absorb(data);
             } catch (error) {
                 toast.add({ severity: 'error', summary: 'Delete', detail: errorText(error), life: 3000 });
@@ -1179,7 +1191,7 @@ function subtitle() {
 async function saveChannel() {
     savingChannel.value = true;
     try {
-        await api.patch(`/workspaces/${office.slug}/channels/${props.channel}`, {
+        await api.patch(`/workspaces/${slug}/channels/${props.channel}`, {
             topic: channelForm.topic,
             description: channelForm.description,
         });
@@ -1195,7 +1207,7 @@ async function saveChannel() {
 async function saveMembers() {
     savingMembers.value = true;
     try {
-        const { data } = await api.put(`/workspaces/${office.slug}/channels/${props.channel}/members`, {
+        const { data } = await api.put(`/workspaces/${slug}/channels/${props.channel}/members`, {
             member_ids: memberIds.value,
         });
         memberIds.value = data.member_ids;
@@ -1211,7 +1223,7 @@ async function saveMembers() {
 async function savePosting() {
     savingPosting.value = true;
     try {
-        await api.put(`/workspaces/${office.slug}/channels/${props.channel}/posting`, postingForm);
+        await api.put(`/workspaces/${slug}/channels/${props.channel}/posting`, postingForm);
         await office.refreshChannels();
         toast.add({ severity: 'success', summary: 'Who can send updated', life: 2200 });
     } catch (error) {
@@ -1293,7 +1305,8 @@ function setupTyping() {
     if (!channel) return;
 
     whenRealtime().then((connected) => {
-        if (!connected || current.value?.id !== channel.id) return;
+        if (!connected || !here()) return;
+        stopTyping();
         stopTyping = watchTyping(office.workspace.id, channel.id, (payload) => {
             if (Number(payload.user_id) === auth.user.id) return;
             typing.value = payload.name;
@@ -1304,11 +1317,14 @@ function setupTyping() {
 }
 
 async function pullNew() {
+    if (loadFailed.value) return load();
+
     const last = messages.value.at(-1);
     let changed = false;
 
     if (last) {
         const { data } = await endpoint({ after: last.id });
+        if (!here()) return;
         for (const message of await hydrate(data.messages)) {
             upsert(messages, message, { animate: message.user?.id !== auth.user.id });
             announceIncoming(message);
@@ -1317,7 +1333,7 @@ async function pullNew() {
         if (data.messages.length && atBottom.value) {
             stick();
             clearUnread();
-            api.post(`/workspaces/${office.slug}/channels/${props.channel}/read`).catch(() => {});
+            api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
         }
     }
 
@@ -1326,6 +1342,7 @@ async function pullNew() {
         const lastReply = replies.value.at(-1);
         if (lastReply) params.after = lastReply.id;
         const { data } = await endpoint(params);
+        if (!here()) return;
         for (const message of await hydrate(data.messages)) {
             upsert(replies, message, { animate: message.user?.id !== auth.user.id });
             announceIncoming(message);
@@ -1338,17 +1355,18 @@ async function pullNew() {
 }
 
 onMounted(async () => {
-    try {
-        await initAiCapabilities();
-    } catch {
-        /* on-device AI stays hidden */
-    }
-
-    await load();
-    scheduleKeyRetry();
+    // On-device AI stays hidden when this fails. The conversation does not wait for it.
+    initAiCapabilities().catch(() => {});
     window.addEventListener('smack-message', onLive);
     window.addEventListener('smack-keys', onKeys);
     window.addEventListener('smack-live', setupTyping);
+
+    try {
+        await load();
+    } catch {
+        /* the page says so and offers to try again */
+    }
+
     if (polling) poll.start();
 });
 
@@ -1501,6 +1519,12 @@ onBeforeUnmount(() => {
 
                     <div v-if="loading" class="message-skeletons">
                         <Skeleton v-for="index in 5" :key="index" :height="index === 1 ? '4.2rem' : '3.2rem'" border-radius="16px" />
+                    </div>
+
+                    <div v-else-if="loadFailed" class="channel-empty" role="alert">
+                        <h2>This conversation did not load</h2>
+                        <p>Check your connection, then try again.</p>
+                        <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load().catch(() => {})" />
                     </div>
 
                     <div v-else-if="!messages.length" class="channel-empty">
