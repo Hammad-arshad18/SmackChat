@@ -247,7 +247,8 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                                 fluid
                             />
                             <Textarea v-else-if="field.type === 'long'" :id="`employee-${field.key}`" v-model="form[field.key]" :maxlength="field.max" rows="2" auto-resize fluid />
-                            <InputText v-else :id="`employee-${field.key}`" v-model="form[field.key]" :type="field.type || 'text'" :maxlength="field.max" :max="field.type === 'date' ? '9999-12-31' : undefined" autocomplete="off" fluid />
+                            <DateField v-else-if="field.type === 'date'" v-model="form[field.key]" :input-id="`employee-${field.key}`" />
+                            <InputText v-else :id="`employee-${field.key}`" v-model="form[field.key]" :type="field.type || 'text'" :maxlength="field.max" autocomplete="off" fluid />
                         </div>
                     </div>
                 </section>
@@ -297,7 +298,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                 </div>
                 <div class="field">
                     <label for="document-expires">Expires (optional)</label>
-                    <InputText id="document-expires" v-model="upload.expires_on" type="date" max="9999-12-31" fluid />
+                    <DateField v-model="upload.expires_on" input-id="document-expires" />
                 </div>
                 <div class="dialog-actions">
                     <Button label="Cancel" text severity="secondary" type="button" @click="uploadOpen = false" />

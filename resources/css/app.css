@@ -142,23 +142,32 @@ h3 {
     outline-offset: 2px;
 }
 
+/* Only the element that draws the border gets a background. On a square box inside
+   it, or around it, a background shows over the rounded corners. */
 .p-inputtext,
 .p-textarea,
 .p-select,
 .p-multiselect,
 .p-datepicker-input,
-.p-password,
 .p-password-input,
 .p-inputnumber-input,
 .p-inputotp-input,
-.p-select-label,
-.p-multiselect-label,
 .p-floatlabel input,
 .p-floatlabel textarea,
 .p-iconfield .p-inputtext {
     background: var(--surface) !important;
     color: var(--text) !important;
     border-color: var(--line-strong);
+}
+
+.p-select-label,
+.p-multiselect-label {
+    color: var(--text) !important;
+}
+
+.p-select-label.p-placeholder,
+.p-multiselect-label.p-placeholder {
+    color: var(--muted) !important;
 }
 
 .p-inputtext::placeholder,
@@ -383,9 +392,7 @@ select:-webkit-autofill {
 
 .p-checkbox-label,
 .p-radiobutton-label,
-.p-floatlabel label,
-.p-select-label.p-placeholder,
-.p-multiselect-label.p-placeholder {
+.p-floatlabel label {
     color: var(--muted-strong);
 }
 
@@ -815,18 +822,21 @@ kbd {
     font-size: 0.72rem;
 }
 
-.nav-filter input {
+.nav-filter .p-inputtext {
     flex: 1;
     min-width: 0;
+    padding: 0;
     border: 0;
+    border-radius: 0;
     outline: 0;
-    background: transparent;
-    color: var(--sidebar-text);
+    background: transparent !important;
+    box-shadow: none;
+    color: var(--sidebar-text) !important;
     font-size: 0.77rem;
 }
 
-.nav-filter input::placeholder {
-    color: var(--sidebar-muted);
+.nav-filter .p-inputtext::placeholder {
+    color: var(--sidebar-muted) !important;
 }
 
 .nav-filter input::-webkit-search-cancel-button {
@@ -2540,18 +2550,16 @@ kbd {
     font-size: 0.9rem;
 }
 
-.cmd-input {
+.cmd-search .cmd-input {
     flex: 1;
     min-width: 0;
+    padding: 0;
     border: 0;
+    border-radius: 0;
     outline: 0;
-    background: transparent;
-    color: var(--text);
+    background: transparent !important;
+    box-shadow: none;
     font-size: 0.95rem;
-}
-
-.cmd-input::placeholder {
-    color: var(--muted);
 }
 
 .cmd-spinner {
@@ -4347,20 +4355,9 @@ kbd {
     gap: 6px;
 }
 
-.emoji-search-input {
-    width: 100%;
+.emoji-filter-bar .emoji-search-input {
     padding: 6px 9px;
     font-size: 0.82rem;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    outline: none;
-    box-sizing: border-box;
-}
-
-.emoji-search-input:focus {
-    border-color: var(--primary);
 }
 
 .category-pills {
@@ -6771,12 +6768,6 @@ kbd {
 
 .app-dark .settings-page .p-selectbutton .p-togglebutton-checked {
     color: #022620;
-}
-
-/* The label's own background squared off the field's rounded border. */
-.settings-page .p-select-label {
-    padding: 0.66rem 0.9rem;
-    background: transparent !important;
 }
 
 .p-avatar img {
@@ -10594,11 +10585,13 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
 @media (max-width: 700px) {
     /* iOS zooms the page into any field under 16px and leaves it zoomed. */
     .composer-input .ProseMirror,
-    .nav-filter input,
-    .cmd-input,
+    .nav-filter .p-inputtext,
+    .cmd-search .cmd-input,
+    .emoji-filter-bar .emoji-search-input,
     .p-inputtext,
     .p-textarea,
-    .p-select-label,
+    .p-select .p-select-label,
+    .p-multiselect .p-multiselect-label,
     textarea,
     input[type='text'],
     input[type='email'],
@@ -10883,8 +10876,6 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
 }
 
 .day-fix label {
-    display: grid;
-    gap: 6px;
     color: var(--muted-strong);
     font-size: 0.82rem;
     font-weight: 600;

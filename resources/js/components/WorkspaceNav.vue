@@ -168,7 +168,7 @@ function toggleUserMenu(event) {
 
                 <div class="nav-filter">
                     <i class="pi pi-search" />
-                    <input v-model="query" type="search" placeholder="Filter conversations" aria-label="Filter conversations">
+                    <InputText v-model="query" type="search" placeholder="Filter conversations" aria-label="Filter conversations" />
                     <button v-if="query" type="button" class="clear-filter" aria-label="Clear filter" @click="query = ''">
                         <i class="pi pi-times" />
                     </button>

@@ -6,9 +6,14 @@ export function formatClock(iso) {
     return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 }
 
+/** A YYYY-MM-DD day, read as that day wherever the browser is. */
+export function dateFromDay(day) {
+    return new Date(`${day}T12:00:00`);
+}
+
 function asDate(value) {
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        return new Date(`${value}T12:00:00`);
+        return dateFromDay(value);
     }
 
     return new Date(value);
