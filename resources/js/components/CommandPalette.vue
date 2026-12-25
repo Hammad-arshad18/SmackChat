@@ -198,6 +198,12 @@ const actionItems = computed(() => {
             command: run(() => go(`/w/${office.slug}/attendance`)),
         },
         {
+            label: 'Leave',
+            icon: 'pi pi-calendar-minus',
+            keywords: ['time off', 'holiday', 'vacation', 'sick', 'annual', 'absence'],
+            command: run(() => go(`/w/${office.slug}/leave`)),
+        },
+        {
             label: 'Schedule',
             icon: 'pi pi-calendar',
             keywords: ['office hours', 'floor clock', 'working week'],

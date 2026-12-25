@@ -16,6 +16,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
 - Threads, reactions, edit, delete, copy. Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
+- Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Plans: `standard` keeps history `SMACKCHAT_RETENTION_DAYS` (90). `archive` is forever at `SMACKCHAT_ARCHIVE_PRICE_CENTS` (700) per person. Not a real card charge. `smackchat:prune-history` deletes old standard-plan rows.
 - Huddles: WebRTC audio/video from the channel header. The server is only the switchboard. Free `standard` is one-to-one; `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
 - Realtime key: the owner can put the workspace's own Ably key in Settings. It is encrypted at rest, never shown again, and minted into short-lived tokens. Without a workspace or server key the app polls.
@@ -32,6 +33,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug` | Today, `LoungeView.vue` |
 | `/w/:slug/c/:channel` | `ChannelView.vue` |
 | `/w/:slug/attendance` | `AttendanceView.vue` |
+| `/w/:slug/leave` | `LeaveView.vue` |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
@@ -50,7 +52,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
 - Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
 - An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
-- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
 - The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
 - When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
@@ -91,10 +93,11 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 ## Permissions
 
-`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
 
 - `workspace_members.permissions` (JSON) holds only what was given. Owners and admins have all of them without it. `PUT /members/{user}/permissions` replaces the list; owner only, members only, written to the audit log.
 - `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`. A role change clears the list, so an old set never comes back.
+- `leave.manage` opens leave types and quotas. It does not choose approvers (owner and admins do) and does not show other people's requests.
 - Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
 - Someone given `people.invite` can invite members only and never sees an admin's invite: its link would make them an admin. Someone given `people.remove` cannot remove anyone who has extra access.
 - `GET /workspaces/{slug}` returns the viewer's own `permissions`; `GET /members` returns them as `viewer`, which the client polls so a change reaches an open tab. Other people's `permissions` are sent to owners and admins only.
@@ -133,6 +136,23 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - `events()` on a day leaves out superseded events; `allEvents()` has them all.
 - The workspace event `attendance.changed` reaches every member, so it carries no data. Managers reload the floor on it.
 
+## Leave
+
+Types and quotas are set in Settings → Leave (`LeaveSettingsController`); asking and deciding are on the Leave page (`LeaveController`). `LeaveService` owns the changes.
+
+- Amounts are stored as whole half days (`units`, 2 = a day). The API speaks days.
+- A type counts `working` days (weekends and holidays inside a request are free) or `calendar` days. Quota null is no limit; 0 is leave that is always unpaid.
+- The leave year is the calendar year. Balances are worked out on read by `LeaveLedger` from `leave_quotas` and `leave_days`; nothing is stored and nothing rolls over on 1 January. `leave_quotas` holds what applies from a year on, for everyone (`scope_key` 0) or one person, so a change this year leaves earlier years alone.
+- Unused days carry over up to the type's limit, starting with those of its `first_year` (or the year the person joined).
+- Full days inside the quota are paid. Days past it are unpaid unless the approver sends `pay_over_quota`, and the balance then goes below zero. For half a day the approver always says `paid` or not. `decide` carries the `over_days` the approver saw; if that changed it answers 409.
+- Approver: the person's own, else the workspace's, else the owner. It is looked up each time, so a request never waits on someone who left. The owner can always decide, and is the only one who can decide their own.
+- `leave_days` has one row per approved day. Attendance never stores leave: `LeaveCalendar` is asked each time, so approving old leave or cancelling needs no repair. A full day makes the day off (work is overtime); half a day halves `standard_day_minutes`. The month endpoint sends `leave` beside `rows`, because a day off has no attendance row.
+- A holiday added later gives the day back on `working` types, or covers an unpaid day of the same request. Removing a holiday or changing the working week does not charge anyone.
+- Cancelling returns the days to the balance. It does not turn another request's unpaid days into paid ones: cancel and approve that one again.
+- The person can cancel until the leave starts; after that whoever decides can.
+- Everyone sees who is away, the type and the dates. The reason and the note are for the person, their approver, the owner and admins. Whether a day was paid is also shown to people given `attendance.view` or `attendance.export`, who do the payroll. Reason and note are encrypted, and never in the audit log or a push; a push does not name the type either.
+- Leaving the workspace cancels what has not started and keeps the past. Leave is never pruned: carry-over depends on it.
+
 ## File map
 
 | Area | File |
@@ -151,6 +171,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Attendance | `AttendanceController`, `AttendanceService` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
+| Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
@@ -158,7 +179,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

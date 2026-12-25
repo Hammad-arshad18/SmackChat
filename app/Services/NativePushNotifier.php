@@ -66,8 +66,24 @@ class NativePushNotifier
             return;
         }
 
-        $payload = PushPayloads::message($channel, $author, $message, $excerpt);
+        $this->deliver($tokens, PushPayloads::message($channel, $author, $message, $excerpt));
+    }
 
+    /** @param  array<string, mixed>  $payload  from PushPayloads */
+    public function tell(int $userId, array $payload): void
+    {
+        $this->deliver(DevicePushToken::query()
+            ->whereIn('kind', [DevicePushToken::EXPO, DevicePushToken::FCM])
+            ->where('user_id', $userId)
+            ->get(), $payload);
+    }
+
+    /**
+     * @param  Collection<int, DevicePushToken>  $tokens
+     * @param  array<string, mixed>  $payload
+     */
+    private function deliver(Collection $tokens, array $payload): void
+    {
         $this->sendExpo($tokens->where('kind', DevicePushToken::EXPO), $payload, [
             'sound' => 'default',
             'priority' => 'high',

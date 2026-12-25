@@ -61,6 +61,11 @@ const router = createRouter({
                     meta: { title: 'Attendance — SmackChat' },
                 },
                 {
+                    path: 'leave',
+                    component: () => import('@/views/LeaveView.vue'),
+                    meta: { title: 'Leave — SmackChat' },
+                },
+                {
                     path: 'hours',
                     component: () => import('@/views/HoursView.vue'),
                     meta: { title: 'Schedule — SmackChat' },

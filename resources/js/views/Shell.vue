@@ -56,6 +56,7 @@ const pageTitle = computed(() => {
     }
 
     if (route.path.endsWith('/attendance')) return 'Attendance';
+    if (route.path.endsWith('/leave')) return 'Leave';
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.params.person) return 'Employee';

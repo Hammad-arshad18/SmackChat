@@ -20,6 +20,7 @@ class WorkspaceMember extends Model
         'role',
         'office_id',
         'permissions',
+        'leave_approver_id',
     ];
 
     protected function casts(): array

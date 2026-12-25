@@ -4,8 +4,10 @@ namespace App\Support;
 
 use App\Models\Call;
 use App\Models\Channel;
+use App\Models\LeaveRequest;
 use App\Models\Message;
 use App\Models\User;
+use App\Models\Workspace;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -96,6 +98,29 @@ class PushPayloads
             'call_id' => $call->id,
             'workspace' => $call->channel->workspace->slug,
             'answered' => $answered,
+        ];
+    }
+
+    /**
+     * Neither the type nor the reason: a lock screen is read by others too.
+     *
+     * @return array<string, mixed>
+     */
+    public static function leave(Workspace $workspace, LeaveRequest $request, string $what, User $by): array
+    {
+        return [
+            'type' => 'leave',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'asked' => $by->name.' asked for leave',
+                'withdrawn' => $by->name.' cancelled their leave',
+                'approved' => 'Your leave request was approved',
+                'rejected' => 'Your leave request was declined',
+                default => 'Your leave was cancelled',
+            },
+            'url' => '/w/'.$workspace->slug.'/leave',
+            'tag' => 'smack-leave-'.$request->id,
+            'workspace' => $workspace->slug,
         ];
     }
 

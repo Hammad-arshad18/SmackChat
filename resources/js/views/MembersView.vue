@@ -5,6 +5,7 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
+import { awayLabel } from '@/lib/leave';
 import { PERMISSION_GROUPS, permissionLabel, togglePermission } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -363,7 +364,8 @@ function revoke(invite) {
 
                     <p class="person-status">
                         <span class="status-dot" :class="{ online: isPersonOnline(person) }" />
-                        {{ person.status_text || (isPersonOnline(person) ? 'Online now' : person.last_seen_at ? `Last seen ${timeAgo(person.last_seen_at)}` : 'Away') }}
+                        <span v-if="person.on_leave" class="person-away">On leave · {{ awayLabel(person.on_leave) }}</span>
+                        <template v-else>{{ person.status_text || (isPersonOnline(person) ? 'Online now' : person.last_seen_at ? `Last seen ${timeAgo(person.last_seen_at)}` : 'Away') }}</template>
                     </p>
 
                     <div class="person-foot">

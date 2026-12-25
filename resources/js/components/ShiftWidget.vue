@@ -19,7 +19,8 @@ let timer;
 const status = computed(() => office.today?.status || 'idle');
 const totals = computed(() => shiftTotals(office.today?.events || [], tick.value));
 const standardMinutes = computed(() => {
-    const expected = office.workspace?.standard_day_minutes || office.today?.standard_day_minutes || 480;
+    // The day's own comes first: it is shorter with half a day of leave.
+    const expected = office.today?.standard_day_minutes || office.workspace?.standard_day_minutes || 480;
 
     return Math.max(60, expected);
 });
@@ -88,6 +89,8 @@ const stateDetail = computed(() => {
 });
 const note = computed(() => {
     if (office.today?.missing_checkout) return 'No check-out was recorded. Ask a manager to correct it.';
+    const leave = office.today ? office.today.leave : office.myLeave;
+    if (leave) return leave.half ? `On leave this ${leave.half} · ${leave.type}` : `On leave today · ${leave.type}`;
     if (office.today?.holiday_name) return `Holiday · ${office.today.holiday_name}`;
     if (office.today?.non_working_day) return 'Outside the working week';
     if (office.today?.outside_hours) return 'Outside scheduled hours';

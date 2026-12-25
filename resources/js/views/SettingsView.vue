@@ -13,6 +13,7 @@ import {
 } from '@/ai';
 import api, { errorText } from '@/api';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
+import LeaveSettings from '@/components/LeaveSettings.vue';
 import { RINGTONES, previewRingtone } from '@/lib/ringtone';
 import { disablePush, ensurePush } from '@/push';
 import { useAuthStore } from '@/stores/auth';
@@ -55,6 +56,7 @@ const allSections = [
     { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
+    { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
     { id: 'account', label: 'Account', icon: 'pi pi-shield' },
 ];
 const sections = computed(() => allSections.filter((item) => !item.needs || office.can(item.needs)));
@@ -737,6 +739,8 @@ async function deleteAccount() {
                     </section>
 
                     <AttendanceSettings v-else-if="current.id === 'attendance'" />
+
+                    <LeaveSettings v-else-if="current.id === 'leave'" />
 
                     <section v-else-if="current.id === 'ai'" class="panel settings-card">
                         <header class="settings-card-head">

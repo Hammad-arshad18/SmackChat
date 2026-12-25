@@ -6,18 +6,21 @@ use App\Models\Holiday;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
+use App\Services\LeaveCalendar;
+use App\Services\LeaveService;
 use App\Services\OfficePresence;
 use App\Services\ScheduleInspector;
 use App\Support\OfficeNetwork;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ScheduleController extends ApiController
 {
-    public function show(Request $request, ScheduleInspector $inspector)
+    public function show(Request $request, ScheduleInspector $inspector, LeaveCalendar $calendar)
     {
         $workspace = $this->workspace($request);
         $timesheet = $workspace->channels()->where('type', 'attendance')->with('members:id,name,avatar_color,avatar_path,updated_at')->first();
@@ -37,7 +40,11 @@ class ScheduleController extends ApiController
                 'work_days' => array_map('intval', $workspace->work_days ?? []),
                 'week_starts_on' => $weekStart->toDateString(),
                 'week_ends_on' => $weekEnd->toDateString(),
-                'week_expected_minutes' => $inspector->workingDays($workspace, $weekStart, $weekEnd) * $workspace->standardDayMinutes(),
+                'week_expected_minutes' => $calendar->expectedMinutes(
+                    $workspace,
+                    $inspector->workingDates($workspace, $weekStart, $weekEnd),
+                    $calendar->between($workspace, $weekStart->toDateString(), $weekEnd->toDateString(), $request->user()->id),
+                ),
                 'location_restricted' => (bool) $workspace->location_restricted,
                 'location_mode' => app(OfficePresence::class)->mode($workspace),
                 'location_guards_login' => (bool) $workspace->location_guards_login,
@@ -123,10 +130,10 @@ class ScheduleController extends ApiController
             'location_guards_login' => $workspace->location_guards_login,
         ], null, $request);
 
-        return $this->show($request, app(ScheduleInspector::class));
+        return $this->show($request, app(ScheduleInspector::class), app(LeaveCalendar::class));
     }
 
-    public function storeHoliday(Request $request, AuditLogger $audit)
+    public function storeHoliday(Request $request, AuditLogger $audit, LeaveService $leave)
     {
         $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
         $data = $request->validate([
@@ -135,11 +142,16 @@ class ScheduleController extends ApiController
             'repeats_yearly' => ['sometimes', 'boolean'],
         ]);
 
-        $holiday = $this->workspace($request)->holidays()->create([
-            'name' => $data['name'],
-            'observed_on' => $data['observed_on'],
-            'repeats_yearly' => (bool) ($data['repeats_yearly'] ?? false),
-        ]);
+        $holiday = DB::transaction(function () use ($request, $data, $leave) {
+            $holiday = $this->workspace($request)->holidays()->create([
+                'name' => $data['name'],
+                'observed_on' => $data['observed_on'],
+                'repeats_yearly' => (bool) ($data['repeats_yearly'] ?? false),
+            ]);
+            $leave->holidayAdded($this->workspace($request));
+
+            return $holiday;
+        });
 
         $audit->record('holiday.added', $this->workspace($request), $request->user(), [
             'name' => $holiday->name,
