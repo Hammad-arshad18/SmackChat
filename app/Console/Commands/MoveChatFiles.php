@@ -3,24 +3,27 @@
 namespace App\Console\Commands;
 
 use App\Models\Attachment;
+use App\Models\User;
 use App\Services\ChatFiles;
 use Illuminate\Console\Command;
 use Throwable;
 
 /**
- * Moves chat files from before R2 into the bucket. Safe to stop and run again:
+ * Moves chat files and profile photos from before R2 into the bucket. Safe to stop and run again:
  * a file counts as moved only after its copy in R2 was checked.
  */
 class MoveChatFiles extends Command
 {
     protected $signature = 'smackchat:move-files-to-r2 {--dry-run : Only say what would be moved} {--delete-local : Delete each local file once its copy was checked}';
 
-    protected $description = 'Move chat files stored on this server to Cloudflare R2';
+    protected $description = 'Move chat files and profile photos stored on this server to Cloudflare R2';
 
     public function handle(ChatFiles $files): int
     {
         $old = Attachment::query()->where('disk', 'local');
+        $photos = User::query()->whereNotNull('avatar_path')->where('avatar_disk', 'local');
         $this->info($old->count().' chat files are on this server ('.round($old->sum('size') / 1024 / 1024, 1).' MB).');
+        $this->info($photos->count().' profile photos are on this server.');
 
         if ($this->option('dry-run')) {
             return self::SUCCESS;
@@ -48,6 +51,23 @@ class MoveChatFiles extends Command
             } catch (Throwable $exception) {
                 $failed++;
                 $this->warn('Attachment '.$attachment->id.' was not moved: '.$exception->getMessage());
+            }
+        });
+
+        $photos->eachById(function (User $user) use ($files, &$moved, &$missing, &$failed) {
+            try {
+                if (! $files->hasAvatar($user)) {
+                    $missing++;
+                    $this->warn('Profile photo of user '.$user->id.': its file is not on this server.');
+
+                    return;
+                }
+
+                $files->moveAvatarToR2($user, (bool) $this->option('delete-local'));
+                $moved++;
+            } catch (Throwable $exception) {
+                $failed++;
+                $this->warn('Profile photo of user '.$user->id.' was not moved: '.$exception->getMessage());
             }
         });
 

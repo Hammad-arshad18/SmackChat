@@ -353,6 +353,7 @@ class AuthController extends ApiController
         $files = $theirs(Attachment::query())->get(['disk', 'path'])
             ->map(fn (Attachment $file) => [$file->disk, $file->path])
             ->concat($theirs(AttachmentUpload::query())->pluck('path')->map(fn (string $path) => [ChatFiles::R2, $path]))
+            ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: 'local', $user->avatar_path]))
             ->all();
 
         DB::transaction(function () use ($user, $ownedAlone): void {
@@ -440,12 +441,12 @@ class AuthController extends ApiController
         ]);
     }
 
-    public function avatar(Request $request, User $user)
+    public function avatar(Request $request, User $user, ChatFiles $files)
     {
         abort_unless($this->sharesWorkspace($request->user(), $user), 403);
-        abort_unless($user->avatar_path && Storage::disk('local')->exists($user->avatar_path), 404);
+        abort_unless($user->avatar_path, 404);
 
-        $etag = '"'.sha1($user->id.'|'.$user->avatar_path.'|'.$user->updated_at).'"';
+        $etag = '"'.sha1($user->id.'|'.$user->avatar_path).'"';
 
         if ($request->headers->get('If-None-Match') === $etag) {
             return response('', 304, [
@@ -454,7 +455,7 @@ class AuthController extends ApiController
             ]);
         }
 
-        return Storage::disk('local')->response($user->avatar_path, null, [
+        return $files->avatar($user, [
             'Cache-Control' => 'private, max-age=604800',
             'ETag' => $etag,
         ]);

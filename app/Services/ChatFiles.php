@@ -17,11 +17,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * Where chat files are kept: a private Cloudflare R2 bucket, or the local disk
- * while no R2 keys are set. The only place that talks to R2.
+ * Where chat files and profile photos are kept: a private Cloudflare R2 bucket, or
+ * the local disk while no R2 keys are set. The only place that talks to R2.
  *
  * An app uploads straight to R2 with a link from `issue`, then calls `confirm`.
  * Nothing about the file is believed until `confirm` has looked at it.
@@ -29,6 +30,9 @@ use Throwable;
 class ChatFiles
 {
     public const R2 = 'r2';
+
+    /** What a profile photo may be. */
+    private const AVATAR_TYPES = ['jpg', 'png', 'webp', 'gif'];
 
     /** A link that ran out may still have an upload in flight. */
     private const GRACE_MINUTES = 60;
@@ -172,6 +176,102 @@ class ChatFiles
         }
     }
 
+    /** A new profile photo. The one before goes only once this one is in place. */
+    public function keepAvatar(User $user, UploadedFile $file): void
+    {
+        // From what the file is, never from the name it came with.
+        $extension = strtolower((string) $file->guessExtension());
+        $extension = in_array($extension, self::AVATAR_TYPES, true) ? $extension : 'jpg';
+        $disk = $this->direct() ? self::R2 : 'local';
+        $path = $this->avatarPath($user, $extension);
+        $stored = $this->remote(fn () => $this->disk($disk)->putFileAs(dirname($path), $file, basename($path), [
+            'ContentType' => UploadRules::mime($extension),
+        ]));
+        abort_if($stored === false, 503, 'That photo could not be stored. Try again in a moment.');
+
+        [$oldDisk, $oldPath] = [$user->avatar_disk ?: 'local', $user->avatar_path];
+        $user->forceFill(['avatar_disk' => $disk, 'avatar_path' => $path])->save();
+
+        if ($oldPath) {
+            $this->erase($oldDisk, $oldPath);
+        }
+    }
+
+    public function clearAvatar(User $user): void
+    {
+        [$disk, $path] = [$user->avatar_disk ?: 'local', $user->avatar_path];
+        $user->forceFill(['avatar_disk' => 'local', 'avatar_path' => null])->save();
+
+        if ($path) {
+            $this->erase($disk, $path);
+        }
+    }
+
+    public function hasAvatar(User $user): bool
+    {
+        return filled($user->avatar_path)
+            && $this->remote(fn () => $this->disk($user->avatar_disk ?: 'local')->exists($user->avatar_path));
+    }
+
+    /**
+     * A profile photo, read through this server: apps keep one address for it, wherever it is kept.
+     *
+     * @param  array<string, string>  $headers
+     */
+    public function avatar(User $user, array $headers = []): StreamedResponse
+    {
+        abort_unless($this->hasAvatar($user), 404);
+        $name = $user->avatar_disk ?: 'local';
+        $path = $user->avatar_path;
+        $disk = $this->disk($name);
+
+        // A key in R2 ends in what the file is. A local name may end in anything, so that disk looks at the file.
+        $extension = pathinfo($path, PATHINFO_EXTENSION);
+        $type = $name === self::R2 && in_array($extension, self::AVATAR_TYPES, true)
+            ? ['Content-Type' => UploadRules::mime($extension)]
+            : [];
+
+        return $this->remote(fn () => $disk->response($path, null, [...$type, 'X-Content-Type-Options' => 'nosniff', ...$headers]));
+    }
+
+    /**
+     * A photo from before R2. Its old name may end in anything, so the copy is named after what
+     * the file is. The account points at the copy only after the copy was checked.
+     */
+    public function moveAvatarToR2(User $user, bool $deleteLocal): void
+    {
+        $from = $user->avatar_path;
+        $local = $this->disk('local');
+        $type = $local->mimeType($from) ?: 'application/octet-stream';
+        $extension = collect(self::AVATAR_TYPES)->first(fn (string $known) => UploadRules::mime($known) === $type, 'bin');
+        $path = $this->avatarPath($user, $extension);
+
+        try {
+            $this->remote(function () use ($local, $from, $path, $type) {
+                $stream = $local->readStream($from);
+                $this->disk(self::R2)->writeStream($path, $stream, ['ContentType' => $type]);
+
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+            });
+            abort_unless($this->remote(fn () => $this->disk(self::R2)->size($path)) === $local->size($from), 503, 'The copy is not complete.');
+
+            // Nothing to update when the photo was changed while it was being copied.
+            $updated = User::query()->whereKey($user->id)->where('avatar_path', $from)->update(['avatar_disk' => self::R2, 'avatar_path' => $path]);
+        } catch (Throwable $exception) {
+            $this->erase(self::R2, $path);
+
+            throw $exception;
+        }
+
+        if ($updated === 0) {
+            $this->erase(self::R2, $path);
+        } elseif ($deleteLocal) {
+            $local->delete($from);
+        }
+    }
+
     public function erase(string $disk, string $path): bool
     {
         try {
@@ -270,6 +370,11 @@ class ChatFiles
             'width' => $dimensions[0] ?? null,
             'height' => $dimensions[1] ?? null,
         ]);
+    }
+
+    private function avatarPath(User $user, string $extension): string
+    {
+        return 'avatars/'.$user->id.'/'.Str::uuid()->toString().'.'.$extension;
     }
 
     private function newPath(Channel $channel, string $extension): string

@@ -23,6 +23,7 @@ class User extends Authenticatable
         'title',
         'avatar_color',
         'avatar_path',
+        'avatar_disk',
         'status_text',
         'status_emoji',
         'last_seen_at',
@@ -66,9 +67,8 @@ class User extends Authenticatable
             return null;
         }
 
-        $version = $this->updated_at?->getTimestamp() ?? $this->id;
-
-        return '/api/avatars/'.$this->id.'?v='.$version;
+        // Changes with the photo and with nothing else, so a browser keeps its copy.
+        return '/api/avatars/'.$this->id.'?v='.substr(sha1($this->avatar_path), 0, 12);
     }
 
     public static function colorFor(string $email): string
