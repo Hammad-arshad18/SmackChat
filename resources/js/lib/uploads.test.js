@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import axios from 'axios';
-import { refusal, sendFile } from './uploads.js';
+import { discardFile, refusal, sendFile } from './uploads.js';
 
 const file = { name: 'plan.pdf', size: 10 };
 const link = { upload: 'v1.abc', url: 'https://bucket.test/key?sig', headers: { 'Content-Type': 'application/pdf' } };
@@ -76,6 +76,22 @@ test('retry after a lost answer does not send the file again, but a refused file
     assert.equal(calls.put, 1);
     await sendFile(args);
     assert.equal(calls.put, 2);
+});
+
+test('a file taken back is deleted however far it got', async () => {
+    const deleted = [];
+    const api = { async delete(url) { deleted.push(url); throw status(503); } };
+    const path = '/c/attachments';
+
+    // Cancelled while uploading: the link was handed out, so something may be there.
+    const { args } = setup({ puts: [new axios.CanceledError()] });
+    await assert.rejects(sendFile(args));
+    await discardFile({ api, path, job: args.job });
+    await discardFile({ api, path, job: args.job, ref: 'v1.file' });
+    // Nothing was started, or it went through this server.
+    await discardFile({ api, path, job: {} });
+
+    assert.deepEqual(deleted, ['/c/attachments/uploads/v1.abc', '/attachments/v1.file']);
 });
 
 test('says why a file cannot be sent', () => {

@@ -16,7 +16,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 - `MessageWriter::post` is for server-written posts only (welcome, seed, attendance checkout). It stores `cipher=server` with Laravel Crypt.
 - `MessageWriter::edit` is the old plaintext edit. No route calls it. Do not wire it back up.
 - All message JSON comes from `MessagePresenter::present`. For `e2e` rows it returns `sealed` and leaves `text`, `document`, and `excerpt` empty. Do not add a field that leaks user text.
-- Delete clears `ciphertext` and sets `deleted_at`; the row stays so threads keep their shape.
+- Delete clears `ciphertext` and sets `deleted_at`; the row stays so threads keep their shape. The message's files are deleted from storage.
 - Push and mail run in `defer()` after the response. Nothing is queued.
 
 ## Ids in URLs

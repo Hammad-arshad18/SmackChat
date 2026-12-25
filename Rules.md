@@ -38,7 +38,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Leave `cipher=server` for welcome, seed, and checkout posts. The server has no channel key then.
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
 - Attachments stay normal file uploads. Do not claim they are end to end.
-- Everything that touches a chat file or a profile photo goes through `ChatFiles`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link or a raw S3 error.
+- Everything that touches a chat file or a profile photo goes through `ChatFiles`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link or a raw S3 error. Delete the object before the row that names it: when storage does not answer, that row is the only way to try again.
 - One conversation, one `ChannelView`. Do not remove its `:key` in `Shell.vue`: messages would show under another person's name.
 - Drafts stay in `localStorage` under `smack.draft.`. Do not send draft text to the server.
 

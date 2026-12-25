@@ -64,7 +64,7 @@ async function put(link, file, { onProgress, signal, send, wait }) {
 /**
  * `path` is the channel's attachments path. `job` is an empty object kept with
  * the file: after a failure it remembers what is already in R2, so Retry does
- * not send the file twice.
+ * not send the file twice, and `discardFile` knows what to delete.
  */
 export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause }) {
     if (!direct) {
@@ -77,6 +77,7 @@ export async function sendFile({ api, path, file, direct, job = {}, onProgress =
 
     if (!job.sent) {
         const { data: link } = await api.post(`${path}/uploads`, { name: file.name, size: file.size }, { signal });
+        job.upload = link.upload;
         await put(link, file, { onProgress, signal, send, wait });
         job.sent = link.upload;
     }
@@ -92,4 +93,15 @@ export async function sendFile({ api, path, file, direct, job = {}, onProgress =
         if ([404, 422].includes(error?.response?.status)) job.sent = null;
         throw error;
     }
+}
+
+/**
+ * Deletes a file that was taken back before it was sent, however far it got:
+ * `ref` when it is an attachment already, otherwise what `job` remembers.
+ * What this misses, the server clears at night.
+ */
+export async function discardFile({ api, path, job = {}, ref }) {
+    if (!ref && !job.upload) return;
+
+    await api.delete(ref ? `/attachments/${ref}` : `${path}/uploads/${job.upload}`).catch(() => {});
 }

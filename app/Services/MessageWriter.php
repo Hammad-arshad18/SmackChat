@@ -20,6 +20,7 @@ class MessageWriter
         private MessagePresenter $presenter,
         private AblyPublisher $ably,
         private ChannelAccess $access,
+        private ChatFiles $files,
     ) {}
 
     public function post(
@@ -214,6 +215,8 @@ class MessageWriter
             'message' => $this->presenter->present($message, $actor),
         ];
         $this->ably->publish($message->channel->workspace_id, $message->channel_id, $payload);
+        // After the response, so deleting a message never waits on file storage.
+        defer(fn () => $this->files->deleteFrom($message));
 
         return $payload;
     }
