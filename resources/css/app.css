@@ -3165,14 +3165,18 @@ kbd {
 
 .msg-row.mine .msg-tools {
     justify-content: flex-start;
+}
+
+/* White is for the green bubble. An emoji on its own has no bubble behind it. */
+.msg-row.mine .msg-bubble:not(.is-emoji-only) .msg-tools {
     border-top-color: rgba(255, 255, 255, 0.22);
 }
 
-.msg-row.mine .msg-tools .p-button {
+.msg-row.mine .msg-bubble:not(.is-emoji-only) .msg-tools .p-button {
     color: rgba(255, 255, 255, 0.88);
 }
 
-.msg-row.mine .msg-tools .p-button:hover {
+.msg-row.mine .msg-bubble:not(.is-emoji-only) .msg-tools .p-button:hover {
     color: #fff;
     background: rgba(0, 0, 0, 0.12) !important;
 }
@@ -3187,6 +3191,15 @@ kbd {
 .msg-tools .p-button:hover {
     color: var(--text);
     background: var(--surface-2) !important;
+}
+
+/* On the page itself, surface-2 cannot be seen. */
+.msg-bubble.is-emoji-only .msg-tools .p-button:hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent) !important;
+}
+
+.msg-bubble.is-emoji-only .msg-tools .p-button:not(.p-button-danger):hover {
+    color: var(--text);
 }
 
 .msg-tools .p-button.p-button-danger,
