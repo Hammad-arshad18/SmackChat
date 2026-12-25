@@ -398,6 +398,25 @@ class MachineAttendanceTest extends TestCase
         $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.work_minutes', 480);
     }
 
+    public function test_a_day_left_running_by_the_old_rule_is_worked_out_again(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('18:06');
+        $this->punchAt($token, ['09:06', '13:00', '18:05'], live: true);
+
+        // As the old rule left it: the evening touch counted as coming back in.
+        $day = AttendanceDay::query()->sole();
+        $day->allEvents()->where('type', 'check_out')->delete();
+        $day->update(['status' => 'open', 'check_out_at' => null]);
+        $this->at('22:00');
+        $this->today()->assertJsonPath('day.status', 'open');
+
+        (require database_path('migrations/2026_12_25_150000_rebuild_running_machine_days.php'))->up();
+        Artisan::call('smackchat:build-attendance');
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.work_minutes', 539);
+        $this->assertSame('18:05', $day->fresh()->check_out_at->timezone('Asia/Dubai')->format('H:i'));
+    }
+
     public function test_someone_who_never_touched_back_in_still_checks_out_in_the_evening(): void
     {
         $token = $this->machineOffice();
