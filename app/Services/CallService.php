@@ -467,7 +467,9 @@ class CallService
 
     private function nudge(Call $call, string $event, array $extra = []): void
     {
-        $this->ably->publishCall(
+        // Whoever hears this asks for the call at once. Said before the change is
+        // saved, they find nothing, and the phone does not ring.
+        DB::afterCommit(fn () => $this->ably->publishCall(
             $call->workspace_id,
             $call->channel_id,
             array_merge([
@@ -475,6 +477,6 @@ class CallService
                 'call_id' => $call->id,
                 'channel_id' => $call->channel_id,
             ], $extra),
-        );
+        ));
     }
 }

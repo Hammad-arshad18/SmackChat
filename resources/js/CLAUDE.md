@@ -36,7 +36,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Realtime
 
-- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels and the shift, `stores/calls.js` polls active calls and signals. Polling keeps running at a slower rate when Ably is connected.
+- Assume Ably may be absent. Anything that reacts to a live event also needs a polling path that reaches the same state: `ChannelView.vue` polls the open conversation, `stores/office.js` polls channels, people and the shift, `stores/calls.js` polls active calls and signals. All of it goes through `createPoll` (`lib/poll.js`): slow while Ably is connected, stopped or slow in a hidden tab, and slower after every failure. Its tests: `node --test resources/js/lib/poll.test.js`.
 - On `message.reacted`, keep the viewer's own `mine` flag unless `actor_id` is the viewer.
 
 ## Layout

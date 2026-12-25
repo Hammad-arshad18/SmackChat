@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import { createPoll } from '@/lib/poll';
 import { useOfficeStore } from '@/stores/office';
 import { timeAgo } from '@/time';
 
@@ -22,7 +23,10 @@ const newServer = ref(false);
 const copied = ref(false);
 const onlyUnmatched = ref(true);
 const search = ref('');
-let timer = null;
+// The connector reports every minute, so the page keeps up by itself.
+const poll = createPoll(async () => {
+    if (!await load(true)) throw new Error('Offices did not load.');
+}, ({ hidden }) => (hidden ? null : 30000));
 
 const types = [
     { label: 'SmackChat', value: 'app' },
@@ -57,10 +61,9 @@ const shownEmployees = computed(() => {
 
 onMounted(async () => {
     await load();
-    // The connector reports every minute, so the page keeps up by itself.
-    timer = setInterval(() => load(true), 20000);
+    poll.start();
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => poll.stop());
 
 const url = (path) => `/workspaces/${office.slug}/${path}`;
 
@@ -71,8 +74,12 @@ async function load(quiet = false) {
         data.value = next;
         failed.value = '';
         if (more) await loadEmployees();
+
+        return true;
     } catch (error) {
         if (!quiet) failed.value = errorText(error);
+
+        return false;
     }
 }
 

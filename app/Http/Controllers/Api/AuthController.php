@@ -15,6 +15,7 @@ use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
@@ -366,7 +367,7 @@ class AuthController extends ApiController
         ]);
     }
 
-    public function updateProfile(Request $request)
+    public function updateProfile(Request $request, AblyPublisher $ably)
     {
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:80'],
@@ -377,26 +378,29 @@ class AuthController extends ApiController
         ]);
 
         $request->user()->update($data);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($request->user()->fresh()),
         ]);
     }
 
-    public function updateAvatar(Request $request)
+    public function updateAvatar(Request $request, AblyPublisher $ably)
     {
         $user = $request->user();
         $this->storeAvatar($request, $user);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($user->fresh()),
         ]);
     }
 
-    public function destroyAvatar(Request $request)
+    public function destroyAvatar(Request $request, AblyPublisher $ably)
     {
         $user = $request->user();
         $this->clearAvatar($user);
+        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
             'user' => $this->userPayload($user->fresh()),

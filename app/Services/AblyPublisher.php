@@ -42,6 +42,24 @@ class AblyPublisher
         $this->send($workspaceId, $this->workspaceEventsChannel($workspaceId), $event, $payload);
     }
 
+    /**
+     * Tells everyone in a workspace that something changed, after the response.
+     * Every member hears it, so it never says what or who: each person asks for
+     * what they may see.
+     *
+     * @param  iterable<int>|int  $workspaceIds
+     */
+    public function announce(iterable|int $workspaceIds, string $event): void
+    {
+        $ids = is_int($workspaceIds) ? [$workspaceIds] : [...$workspaceIds];
+
+        defer(function () use ($ids, $event) {
+            foreach ($ids as $id) {
+                $this->publishWorkspace($id, $event);
+            }
+        });
+    }
+
     public function token(User $user, ?Workspace $workspace = null): array
     {
         $workspace ??= $user->currentWorkspace ?: $user->workspaces()->first();

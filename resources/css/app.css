@@ -487,6 +487,16 @@ select:-webkit-autofill {
     font-size: 0.85rem;
 }
 
+.boot-screen > span {
+    max-width: 22rem;
+    padding: 0 1rem;
+    text-align: center;
+}
+
+.boot-screen .p-button {
+    margin-top: 0.75rem;
+}
+
 .brand-mark {
     display: block;
     flex-shrink: 0;

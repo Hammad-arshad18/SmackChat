@@ -6,6 +6,7 @@ use App\Models\AttendanceIdentity;
 use App\Models\Invitation;
 use App\Models\User;
 use App\Models\WorkspaceMember;
+use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
@@ -139,7 +140,7 @@ class MemberController extends ApiController
         ], 201);
     }
 
-    public function updateRole(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function updateRole(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requireOwner($request);
         $workspaceModel = $this->workspace($request);
@@ -162,6 +163,7 @@ class MemberController extends ApiController
             'from' => $previous,
             'to' => $target->role,
         ], $user, $request);
+        $ably->announce($workspaceModel->id, 'member.changed');
 
         return response()->json([
             'member' => [
@@ -173,7 +175,7 @@ class MemberController extends ApiController
     }
 
     /** Extra access for one member, on top of the role. The list sent replaces the one before. */
-    public function updatePermissions(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function updatePermissions(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requireOwner($request);
         $workspaceModel = $this->workspace($request);
@@ -198,6 +200,7 @@ class MemberController extends ApiController
                 'from' => $previous,
                 'to' => $next,
             ], $user, $request);
+            $ably->announce($workspaceModel->id, 'member.changed');
         }
 
         return response()->json([
@@ -223,7 +226,7 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $workspaceModel = $this->workspace($request);
         $actor = $this->membership($request);
@@ -264,6 +267,7 @@ class MemberController extends ApiController
             'member_id' => $user->id,
             'role' => $target->role,
         ], $user, $request);
+        $ably->announce($workspaceModel->id, 'member.changed');
 
         return response()->json(['ok' => true]);
     }

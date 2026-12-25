@@ -8,6 +8,7 @@ import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
 import { placeNeeds } from '@/lib/place';
+import { createPoll, retryWait, spread } from '@/lib/poll';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -42,7 +43,8 @@ const quickMenu = ref(null);
 const channelForm = ref({ name: '', description: '', private: false, member_ids: [] });
 const dmUser = ref(null);
 const workspaceForm = ref({ name: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
-let heartbeat;
+// Any request keeps someone shown as online, so this is for a tab that is not asking for anything.
+const heartbeat = createPoll(() => api.post('/heartbeat'), () => 120000);
 let permissionsAsked = false;
 
 const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
@@ -78,20 +80,56 @@ const quickItems = computed(() => [
     { label: 'Workspace settings', icon: 'pi pi-cog', command: () => router.push(`/w/${office.slug}/settings`) },
 ]);
 
+const unreachable = ref(false);
+const retrying = ref(false);
+let retryTimer = null;
+let loadFailures = 0;
+let left = false;
+
+/** SmackChat answers in JSON. A host's block or error page does not, and says nothing about this person. */
+const answeredBySmackChat = (error) => typeof error?.response?.data?.message === 'string';
+
 async function load(slug) {
+    clearTimeout(retryTimer);
     ready.value = false;
+    retrying.value = true;
     try {
         await office.load(slug);
-        await refreshPermissionState();
-        ready.value = true;
-        await maybeAskPermissions();
     } catch (error) {
-        if (error?.response?.status === 401 || error?.response?.status === 403) {
-            auth.user = null;
+        if (left || slug !== route.params.slug) return;
+        const status = answeredBySmackChat(error) ? error.response.status : 0;
+
+        if ([401, 403, 404].includes(status)) {
+            if (status !== 404) auth.user = null;
+            toast.add({ severity: 'error', summary: 'Workspace', detail: errorText(error), life: 4000 });
+            router.push('/login');
+
+            return;
         }
-        toast.add({ severity: 'error', summary: 'Workspace', detail: errorText(error), life: 4000 });
-        router.push('/login');
+
+        // The server is in trouble, not the person. Sending them to sign in brought
+        // them straight back here, again and again, as fast as it could refuse.
+        loadFailures += 1;
+        unreachable.value = true;
+        retryTimer = setTimeout(() => load(slug), spread(retryWait(loadFailures, error)));
+
+        return;
+    } finally {
+        retrying.value = false;
     }
+
+    if (left) {
+        // The page was closed while this loaded.
+        office.reset();
+
+        return;
+    }
+
+    loadFailures = 0;
+    unreachable.value = false;
+    await refreshPermissionState();
+    ready.value = true;
+    await maybeAskPermissions();
 }
 
 async function maybeAskPermissions() {
@@ -105,30 +143,11 @@ async function maybeAskPermissions() {
     }
 }
 
-let lastBeat = 0;
-
-function beat() {
-    // Focus fires on every window switch; one beat per 10 s is plenty.
-    const now = Date.now();
-    if (now - lastBeat < 10000) {
-        return;
-    }
-    lastBeat = now;
-
-    api.post('/heartbeat').catch(() => {});
-    if (office.slug) {
-        office.refreshMembers().catch(() => {});
-        office.refreshChannels().catch(() => {});
-    }
-}
-
 onMounted(() => {
     load(route.params.slug);
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('smack-message', onOfficeMessage);
-    window.addEventListener('focus', beat);
-    beat();
-    heartbeat = setInterval(beat, 30000);
+    heartbeat.start();
     ensurePush().then((ok) => {
         if (ok) {
             ui.setPreference('desktopNotifications', true);
@@ -139,6 +158,8 @@ onMounted(() => {
 
 watch(() => route.params.slug, (slug, previous) => {
     if (slug && slug !== previous) {
+        loadFailures = 0;
+        unreachable.value = false;
         load(slug);
     }
 });
@@ -153,8 +174,9 @@ watch(() => office.totalUnread, (total) => {
 });
 
 onBeforeUnmount(() => {
-    clearInterval(heartbeat);
-    window.removeEventListener('focus', beat);
+    left = true;
+    clearTimeout(retryTimer);
+    heartbeat.stop();
     window.removeEventListener('keydown', onGlobalKey);
     window.removeEventListener('smack-message', onOfficeMessage);
     document.title = 'SmackChat — your team\'s day, in one place';
@@ -759,6 +781,13 @@ function openNotifications(event) {
             </template>
             <AgentAsk :heading="false" @close="agentOpen = false" />
         </Dialog>
+    </div>
+
+    <div v-else-if="unreachable" class="boot-screen" role="status">
+        <BrandMark size="lg" />
+        <strong>SmackChat is not answering</strong>
+        <span>You are still signed in. It tries again by itself, a little later each time.</span>
+        <Button label="Try now" icon="pi pi-refresh" size="small" severity="secondary" :loading="retrying" @click="load(route.params.slug)" />
     </div>
 
     <div v-else class="boot-screen">

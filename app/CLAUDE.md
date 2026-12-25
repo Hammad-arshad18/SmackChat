@@ -31,6 +31,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 - `AblyPublisher` is the only place that talks to Ably. Channel names come from its helpers (`messageChannel`, `shiftChannel`, `workspaceEventsChannel`, `typingChannel`); do not build the strings elsewhere.
 - Token capability is scoped to one workspace. `SecurityTest` asserts this; keep it passing when touching `capability()`.
+- When a change should show in other people's open tabs, call `$ably->announce($workspaceId, 'member.changed')` or the like. It runs after the response and carries no data. Clients no longer poll often enough to notice by themselves.
 - A missing key means `publish` does nothing and the client polls. Do not treat that as an error.
 - `CallService::signal` restores the trailing CRLF on SDP that `TrimStrings` removed. Leave that guard in.
 

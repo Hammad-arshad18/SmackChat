@@ -89,6 +89,7 @@ class ChannelController extends ApiController
                 'topic' => $channel->topic,
                 'description' => $channel->description,
                 'excerpt' => $excerpt,
+                'latest_id' => $message?->id,
                 'latest_sealed' => $latestSealed,
                 'unread' => $unreadCounts->get($channel->id, 0),
                 'last_at' => $message?->created_at?->toIso8601String(),
@@ -150,7 +151,7 @@ class ChannelController extends ApiController
         return response()->json(['slug' => $channel->slug], 201);
     }
 
-    public function update(Request $request, string $workspace, string $channel, ChannelAccess $access)
+    public function update(Request $request, string $workspace, string $channel, ChannelAccess $access, AblyPublisher $ably)
     {
         $model = $access->find($this->workspace($request), $channel);
         $access->assertCanView($model, $request->user());
@@ -161,11 +162,12 @@ class ChannelController extends ApiController
         ]);
 
         $model->update($data);
+        $ably->announce($model->workspace_id, 'channel.changed');
 
         return response()->json(['ok' => true, 'topic' => $model->topic, 'description' => $model->description]);
     }
 
-    public function syncMembers(Request $request, string $workspace, string $channel, ChannelAccess $access)
+    public function syncMembers(Request $request, string $workspace, string $channel, ChannelAccess $access, AblyPublisher $ably)
     {
         $workspaceModel = $this->workspace($request);
         $model = $access->find($workspaceModel, $channel);
@@ -203,6 +205,8 @@ class ChannelController extends ApiController
         $model->members()->sync($ids->unique()->mapWithKeys(fn ($id) => [
             $id => ['last_read_at' => now()],
         ])->all());
+
+        $ably->announce($workspaceModel->id, 'channel.changed');
 
         return response()->json(['member_ids' => $model->members()->pluck('users.id')->values()]);
     }

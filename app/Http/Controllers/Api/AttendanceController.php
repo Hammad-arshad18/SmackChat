@@ -73,6 +73,8 @@ class AttendanceController extends ApiController
         $day = $attendance->presentDay($result['day']);
         if (! ($result['replayed'] ?? false)) {
             $ably->publishShift($workspace->id, $request->user()->id, $day);
+            // Whoever watches the floor sees this punch without asking for it.
+            $ably->announce($workspace->id, 'attendance.changed');
         }
 
         return response()->json([

@@ -24,6 +24,7 @@ import MessageBody from '@/components/MessageBody.vue';
 import { prefetchAttachments } from '@/lib/attachments';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
+import { createPoll } from '@/lib/poll';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
@@ -78,8 +79,13 @@ const threadSummaryCachedAt = ref(null);
 const downloadConfirm = ref(false);
 const downloadBusy = ref(false);
 const pendingDownloadAction = ref(null);
-let poll;
 let polling = true;
+// Ably brings new messages. This is for an office without it, and for what a lost line missed.
+const poll = createPoll(pullNew, ({ hidden }) => {
+    if (realtimeConnected()) return hidden ? null : 60000;
+
+    return hidden ? 30000 : 8000;
+});
 let keyRetry;
 let stopTyping = () => {};
 let typingTimer;
@@ -884,9 +890,8 @@ async function unlockLockedMessages() {
         return;
     }
 
-    try {
-        await sessionKey(office, current.value);
-    } catch {
+    // Nothing can open until this conversation's key is here.
+    if (!await sessionKey(office, current.value)) {
         return;
     }
 
@@ -903,9 +908,19 @@ async function unlockLockedMessages() {
     }
 }
 
+let keyWait = 4000;
+
+/** A teammate just shared keys. */
+function onKeys() {
+    keyWait = 4000;
+    unlockLockedMessages().catch(() => {}).finally(scheduleKeyRetry);
+}
+
+/** The key can be hours away, so this asks less and less. `keys.shared` brings it at once. */
 function scheduleKeyRetry() {
     clearTimeout(keyRetry);
     if (!polling || !hasLockedMessages()) {
+        keyWait = 4000;
         return;
     }
 
@@ -915,8 +930,9 @@ function scheduleKeyRetry() {
         } catch {
             /* the next pass retries */
         }
+        keyWait = Math.min(keyWait * 2, 120000);
         scheduleKeyRetry();
-    }, 4000);
+    }, keyWait);
 }
 
 async function absorb(payload) {
@@ -1290,25 +1306,6 @@ async function pullNew() {
     }
 }
 
-function schedulePoll() {
-    if (!polling) {
-        return;
-    }
-
-    const wait = realtimeConnected() ? 20000 : 8000;
-    poll = setTimeout(async () => {
-        if (!polling) {
-            return;
-        }
-        try {
-            await pullNew();
-        } catch {
-            /* the next pass retries */
-        }
-        schedulePoll();
-    }, wait);
-}
-
 onMounted(async () => {
     try {
         await initAiCapabilities();
@@ -1319,13 +1316,17 @@ onMounted(async () => {
     await load();
     scheduleKeyRetry();
     window.addEventListener('smack-message', onLive);
-    whenRealtime().finally(schedulePoll);
+    window.addEventListener('smack-keys', onKeys);
+    window.addEventListener('smack-live', setupTyping);
+    if (polling) poll.start();
 });
 
 onBeforeUnmount(() => {
     reportViewing(null, null);
     polling = false;
-    clearTimeout(poll);
+    poll.stop();
+    window.removeEventListener('smack-keys', onKeys);
+    window.removeEventListener('smack-live', setupTyping);
     clearTimeout(keyRetry);
     clearTimeout(typingTimer);
     clearTimeout(searchTimer);

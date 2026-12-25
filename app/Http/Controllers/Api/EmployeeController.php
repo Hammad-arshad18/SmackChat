@@ -9,6 +9,7 @@ use App\Models\EmployeeRecord;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
@@ -68,7 +69,7 @@ class EmployeeController extends ApiController
         return $this->present($request, $user);
     }
 
-    public function update(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function update(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
         $this->employee($request, $user);
@@ -91,6 +92,9 @@ class EmployeeController extends ApiController
         $changed = [...array_keys($user->getDirty()), ...array_values(array_intersect(EmployeeRecord::FIELDS, array_keys($record->getDirty())))];
 
         if ($changed !== []) {
+            if ($user->isDirty()) {
+                $ably->announce($model->id, 'member.changed');
+            }
             $user->save();
             $record->save();
             $audit->record('employee.updated', $model, $request->user(), ['member_id' => $user->id, 'fields' => $changed], $user, $request);
@@ -99,24 +103,26 @@ class EmployeeController extends ApiController
         return $this->present($request, $user);
     }
 
-    public function updatePhoto(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function updatePhoto(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
         $this->employee($request, $user);
         $this->requireOwnAccount($request, $user);
         $this->storeAvatar($request, $user);
         $audit->record('employee.photo_changed', $this->workspace($request), $request->user(), ['member_id' => $user->id], $user, $request);
+        $ably->announce($this->workspace($request)->id, 'member.changed');
 
         return $this->present($request, $user);
     }
 
-    public function destroyPhoto(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function destroyPhoto(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
         $this->employee($request, $user);
         $this->requireOwnAccount($request, $user);
         $this->clearAvatar($user);
         $audit->record('employee.photo_removed', $this->workspace($request), $request->user(), ['member_id' => $user->id], $user, $request);
+        $ably->announce($this->workspace($request)->id, 'member.changed');
 
         return $this->present($request, $user);
     }

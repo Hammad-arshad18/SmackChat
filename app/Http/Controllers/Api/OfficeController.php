@@ -9,6 +9,7 @@ use App\Models\AttendancePunch;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\WorkspaceMember;
+use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\ConnectorTokens;
 use App\Services\MachineAttendance;
@@ -131,7 +132,7 @@ class OfficeController extends ApiController
         return $this->index($request);
     }
 
-    public function placeMember(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function placeMember(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $model = $this->workspace($request);
@@ -139,6 +140,7 @@ class OfficeController extends ApiController
         $member = WorkspaceMember::query()->where('workspace_id', $model->id)->where('user_id', $user->id)->firstOrFail();
         $member->update($data);
         $audit->record('member.office_changed', $model, $request->user(), ['member_id' => $user->id, 'office_id' => $data['office_id']], $user, $request);
+        $ably->announce($model->id, 'member.changed');
 
         return response()->json(['ok' => true]);
     }

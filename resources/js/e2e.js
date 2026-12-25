@@ -1,10 +1,15 @@
 import api from '@/api';
+import { realtimeConnected } from '@/realtime';
 
 const channelKeys = new Map();
 const backedUpChannels = new Set();
 const shareInflight = new Set();
 const shareTimers = new Map();
 const shareCheckedAt = new Map();
+// When a key was last asked for and not there. Fifty locked messages ask once, not fifty times.
+const missedAt = new Map();
+const MISS_WAIT = 3000;
+let shareQueue = Promise.resolve();
 let activeUserId = null;
 let identity = null;
 let masterKey = null;
@@ -206,6 +211,7 @@ export function forgetEncryption() {
     backedUpChannels.clear();
     shareInflight.clear();
     shareCheckedAt.clear();
+    missedAt.clear();
     shareTimers.forEach((timer) => clearTimeout(timer));
     shareTimers.clear();
 }
@@ -283,6 +289,7 @@ export async function ensureDevice(userId) {
         channelKeys.clear();
         backedUpChannels.clear();
         shareCheckedAt.clear();
+        missedAt.clear();
         clearMaster(identity?.userId);
     }
 
@@ -392,25 +399,28 @@ async function shareMissing(office, channel, raw, { force = false } = {}) {
         return;
     }
 
-    const lastChecked = shareCheckedAt.get(channel.id) || 0;
-    if (!force && Date.now() - lastChecked < 15000) {
+    // Ably says when someone needs a key (`keys.needed`), so looking is only a safety net.
+    const recheck = realtimeConnected() ? 600000 : 60000;
+    if (!force && Date.now() - (shareCheckedAt.get(channel.id) || 0) < recheck) {
         return;
     }
 
     shareInflight.add(channel.id);
+    shareCheckedAt.set(channel.id, Date.now());
 
     try {
-        const bundle = await bundleFor(office, channel);
-        shareCheckedAt.set(channel.id, Date.now());
-        const missing = bundle.devices.filter((device) => !bundle.wraps.some((item) => item.device_id === device.id));
-
-        if (!missing.length) {
-            return;
-        }
-
-        await publishWraps(office, channel, await wrapsForDevices(raw, missing));
+        await shareFromBundle(office, channel, raw, await bundleFor(office, channel));
     } finally {
         shareInflight.delete(channel.id);
+    }
+}
+
+async function shareFromBundle(office, channel, raw, bundle) {
+    shareCheckedAt.set(channel.id, Date.now());
+    const missing = bundle.devices.filter((device) => !bundle.wraps.some((item) => item.device_id === device.id));
+
+    if (missing.length) {
+        await publishWraps(office, channel, await wrapsForDevices(raw, missing));
     }
 }
 
@@ -421,8 +431,23 @@ function queueShareMissing(office, channel, raw, options = {}) {
 
     clearTimeout(shareTimers.get(channel.id));
     shareTimers.set(channel.id, setTimeout(() => {
-        shareMissing(office, channel, raw, options).catch(() => {});
+        // One channel after the other: together they are a burst the server has to absorb.
+        shareQueue = shareQueue.then(() => shareMissing(office, channel, raw, options)).catch(() => {});
     }, 75));
+}
+
+/** Someone has a new device, or joined a channel: give them the keys this device holds. */
+export function shareWithNewDevices(office) {
+    for (const channel of office?.channels || []) {
+        if (channelKeys.has(channel.id)) {
+            queueShareMissing(office, channel, channelKeys.get(channel.id), { force: true });
+        }
+    }
+}
+
+/** A teammate handed out keys, so what was locked is worth asking for again. */
+export function retryMissingKeys() {
+    missedAt.clear();
 }
 
 async function recoverFromVault(office, channel, me) {
@@ -448,7 +473,7 @@ async function recoverFromVault(office, channel, me) {
     return raw;
 }
 
-export async function sessionKey(office, channel) {
+export async function sessionKey(office, channel, { patient = false } = {}) {
     if (!office?.slug || !channel?.id || !activeUserId) {
         return null;
     }
@@ -459,6 +484,10 @@ export async function sessionKey(office, channel) {
         rememberBackup(channel, cached).catch(() => {});
 
         return cached;
+    }
+
+    if (patient && Date.now() - (missedAt.get(channel.id) || 0) < MISS_WAIT) {
+        return null;
     }
 
     const me = await ensureDevice(activeUserId);
@@ -495,12 +524,15 @@ export async function sessionKey(office, channel) {
             /* vault missing or password not unlocked yet */
         }
 
+        missedAt.set(channel.id, Date.now());
+
         return null;
     }
 
     const raw = await unwrapRaw(wrap.wrapped, me);
     channelKeys.set(channel.id, raw);
-    queueShareMissing(office, channel, raw, { force: true });
+    // The answer above already says who is missing the key.
+    shareFromBundle(office, channel, raw, bundle).catch(() => {});
     rememberBackup(channel, raw).catch(() => {});
 
     return raw;
@@ -522,7 +554,7 @@ export async function syncChannelKeys(office) {
         }
 
         try {
-            await sessionKey(office, channel);
+            await sessionKey(office, channel, { patient: true });
         } catch {
             /* keep going; locked channels retry later */
         }
@@ -636,7 +668,7 @@ export async function revealMessage(office, message) {
     }
 
     try {
-        const raw = await sessionKey(office, channel);
+        const raw = await sessionKey(office, channel, { patient: true });
 
         if (!raw) {
             return { ...message, locked: true };
