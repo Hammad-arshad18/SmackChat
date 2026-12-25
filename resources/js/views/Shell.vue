@@ -67,7 +67,7 @@ const pageTitle = computed(() => {
 const pageKicker = computed(() => (route.params.channel ? (currentChannel.value?.type === 'dm' ? 'Direct message' : 'Channel') : 'Workspace'));
 const shiftLabel = computed(() => ({
     idle: 'Not checked in',
-    open: 'On the clock',
+    open: office.today?.hours_pending ? 'Checked in' : 'On the clock',
     on_break: 'On a break',
     completed: 'Day complete',
 }[office.today?.status || 'idle']));

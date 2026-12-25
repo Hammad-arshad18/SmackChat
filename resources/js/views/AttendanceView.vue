@@ -72,6 +72,8 @@ const scopeOptions = computed(() => [
 const scopeName = computed(() => scopeOptions.value.find((person) => person.id === scope.value)?.name || 'You');
 const scopeRows = computed(() => (scope.value === 0 ? rows.value : rows.value.filter((row) => row.user_id === scope.value)));
 const minutesOf = (row) => row.counted_minutes ?? row.work_minutes ?? 0;
+// Still in at the machine: a dash, not a zero, until there are hours to show.
+const workedLabel = (row) => (row.hours_pending && !minutesOf(row) ? '—' : row.counted_label || row.work_label);
 const totalMinutes = computed(() => scopeRows.value.reduce((total, row) => total + minutesOf(row), 0));
 const overtimeMinutes = computed(() => scopeRows.value.reduce((total, row) => total + (row.overtime_minutes || 0), 0));
 const breakMinutes = computed(() => scopeRows.value.reduce((total, row) => total + (row.break_minutes || 0), 0));
@@ -548,7 +550,7 @@ function pickDay(cell) {
                                 <template #body="{ data }">{{ data.check_out_at ? formatClock(data.check_out_at) : '—' }}</template>
                             </Column>
                             <Column field="counted_minutes" header="Worked" sortable>
-                                <template #body="{ data }"><strong>{{ data.counted_label || data.work_label }}</strong></template>
+                                <template #body="{ data }"><strong>{{ workedLabel(data) }}</strong></template>
                             </Column>
                             <Column field="overtime_minutes" header="Overtime" sortable>
                                 <template #body="{ data }">
@@ -623,7 +625,7 @@ function pickDay(cell) {
             </template>
             <div v-if="selectedRow" class="shift-detail">
                 <div class="shift-detail-stats">
-                    <div><span>Worked</span><strong>{{ selectedRow.counted_label || selectedRow.work_label }}</strong></div>
+                    <div><span>Worked</span><strong>{{ workedLabel(selectedRow) }}</strong></div>
                     <div><span>Regular</span><strong>{{ selectedRow.regular_label || '0m' }}</strong></div>
                     <div><span>Overtime</span><strong>{{ selectedRow.overtime_label || '0m' }}</strong></div>
                     <div><span>Breaks</span><strong>{{ selectedRow.break_label }}</strong></div>

@@ -459,7 +459,8 @@ class MachineAttendance
             ? ['work_minutes' => 0, 'break_minutes' => 0]
             : $this->calculator->summarize(
                 collect($events)->map(fn (array $event) => (object) ['type' => $event[0], 'happened_at' => $event[1]]),
-                $out ?? now(),
+                // Still in: a day with only machine punches counts up to the last of its events.
+                $out ?? ($withApp ? now() : $events[array_key_last($events)][1]),
             );
         $midday = Carbon::parse($date.' 12:00:00', $workspace->timezone);
         $context = $this->inspector->describe($workspace, $midday);

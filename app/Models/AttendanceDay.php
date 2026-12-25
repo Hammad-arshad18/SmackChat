@@ -86,4 +86,13 @@ class AttendanceDay extends Model
     {
         return $this->source !== 'app' && $this->filed_at === null;
     }
+
+    /**
+     * Checked in at the machine and not out yet. The machine's punches can arrive late or never,
+     * so the time since the last one is not known to be work and is not counted.
+     */
+    public function hoursPending(): bool
+    {
+        return $this->source === 'machine' && in_array($this->status, ['open', 'on_break'], true);
+    }
 }

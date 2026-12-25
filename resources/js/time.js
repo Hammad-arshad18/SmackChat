@@ -208,6 +208,15 @@ export function greeting(value = new Date()) {
     return 'Good evening';
 }
 
+/** Where a day's count stops: now, or the last punch while an attendance machine still owes the next one. */
+export function shiftEnd(day, now = Date.now()) {
+    if (!day?.hours_pending) {
+        return now;
+    }
+
+    return Math.max(0, ...(day.events || []).map((event) => new Date(event.happened_at).getTime()));
+}
+
 export function shiftTotals(events = [], now = Date.now()) {
     let work = 0;
     let breaks = 0;
