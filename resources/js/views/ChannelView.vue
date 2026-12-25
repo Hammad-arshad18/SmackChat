@@ -17,6 +17,7 @@ import {
 } from '@/ai';
 import api, { errorText } from '@/api';
 import { plainText, revealMessage, sealDocument, searchMessages, sessionKey } from '@/e2e';
+import ChannelPosting from '@/components/ChannelPosting.vue';
 import Composer from '@/components/Composer.vue';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
@@ -62,6 +63,8 @@ const atBottom = ref(true);
 const savingChannel = ref(false);
 const savingMembers = ref(false);
 const memberIds = ref([]);
+const savingPosting = ref(false);
+const postingForm = reactive({ posting: 'everyone', poster_ids: [] });
 const reactionTarget = ref(null);
 const reactionPop = ref(null);
 const channelForm = reactive({ topic: '', description: '' });
@@ -98,8 +101,11 @@ const arriveTimers = new Map();
 
 const current = computed(() => office.channels.find((item) => item.slug === props.channel));
 const isDm = computed(() => current.value?.type === 'dm');
-const canHuddle = computed(() => Boolean(current.value) && current.value.type !== 'attendance');
+// A private channel can keep sending for chosen people. The server decides and enforces it.
+const canPost = computed(() => current.value?.can_post !== false);
 const channelCall = computed(() => (current.value ? calls.callFor(current.value.id) : null));
+// Starting a huddle rings everyone, so it goes with sending. Joining one does not.
+const canHuddle = computed(() => Boolean(current.value) && current.value.type !== 'attendance' && (canPost.value || Boolean(channelCall.value)));
 const callNoun = computed(() => (isDm.value ? 'call' : 'huddle'));
 const mentionPeople = computed(() => {
     if (!current.value || current.value.type === 'public') {
@@ -120,6 +126,8 @@ const channelMembers = computed(() => {
     return office.members.filter((person) => ids.has(person.id));
 });
 const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.can('timesheets.manage')));
+const canChoosePosters = computed(() => current.value?.type === 'private' && office.can('chat.moderate'));
+const savedMembers = computed(() => office.members.filter((person) => current.value?.member_ids?.includes(person.id)));
 const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
@@ -260,6 +268,16 @@ watch(current, (channel) => {
     channelForm.description = channel?.description || '';
     memberIds.value = [...(channel?.member_ids || [])];
 }, { immediate: true });
+
+// The channel list is fetched again and again; only a real change may replace what is being chosen.
+watch(() => JSON.stringify([current.value?.id, current.value?.posting, current.value?.poster_ids]), () => {
+    postingForm.posting = current.value?.posting || 'everyone';
+    postingForm.poster_ids = [...(current.value?.poster_ids || [])];
+}, { immediate: true });
+
+watch(canPost, (allowed) => {
+    if (!allowed) editing.value = null;
+});
 
 watch(() => props.channel, async () => {
     editing.value = null;
@@ -1190,6 +1208,19 @@ async function saveMembers() {
     }
 }
 
+async function savePosting() {
+    savingPosting.value = true;
+    try {
+        await api.put(`/workspaces/${office.slug}/channels/${props.channel}/posting`, postingForm);
+        await office.refreshChannels();
+        toast.add({ severity: 'success', summary: 'Who can send updated', life: 2200 });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Who can send', detail: errorText(error), life: 3000 });
+    } finally {
+        savingPosting.value = false;
+    }
+}
+
 function openSearch() {
     searchOpen.value = true;
     searchQuery.value = '';
@@ -1476,7 +1507,7 @@ onBeforeUnmount(() => {
                         <span class="empty-mark" :class="`type-${current?.type}`"><i :class="channelIcon(current?.type)" /></span>
                         <h2>{{ isDm ? `Say hi to ${current?.label}` : `Welcome to ${current?.label}` }}</h2>
                         <p>{{ current?.description || 'This is the very beginning. Make it useful.' }}</p>
-                        <div class="prompt-chips">
+                        <div v-if="canPost" class="prompt-chips">
                             <button type="button" @click="prompt('Hey team, here is what I am working on today: ')">Share an update</button>
                             <button type="button" @click="prompt('Quick question: ')">Ask a question</button>
                             <button type="button" @click="prompt('👋 Hello!')">Say hello</button>
@@ -1546,7 +1577,7 @@ onBeforeUnmount(() => {
                                             @click="openReactions($event, message)"
                                         />
                                         <Button
-                                            v-if="!message.system_type"
+                                            v-if="!message.system_type && (canPost || message.reply_count)"
                                             icon="pi pi-comments"
                                             text
                                             rounded
@@ -1565,7 +1596,7 @@ onBeforeUnmount(() => {
                                             @click="copyMessage(message)"
                                         />
                                         <Button
-                                            v-if="message.user?.id === auth.user.id && !message.system_type"
+                                            v-if="canPost && message.user?.id === auth.user.id && !message.system_type"
                                             icon="pi pi-pencil"
                                             text
                                             rounded
@@ -1637,7 +1668,12 @@ onBeforeUnmount(() => {
                     <span>Editing a message</span>
                     <Button label="Cancel" link size="small" @click="editing = null" />
                 </div>
+                <p v-if="!canPost" class="composer-locked">
+                    <i class="pi pi-lock" />
+                    <span>Only chosen people can send messages here. You can read and react.</span>
+                </p>
                 <Composer
+                    v-else
                     ref="composerRef"
                     :key="composerKey"
                     :placeholder="composerPlaceholder"
@@ -1850,7 +1886,12 @@ onBeforeUnmount(() => {
                         <span class="typing-dots"><i /><i /><i /></span>
                         <strong>{{ typing }}</strong> is typing…
                     </div>
+                    <p v-if="!canPost" class="composer-locked">
+                        <i class="pi pi-lock" />
+                        <span>Only chosen people can reply here.</span>
+                    </p>
                     <Composer
+                        v-else
                         ref="threadComposerRef"
                         :key="`reply-${thread.id}`"
                         placeholder="Reply…"
@@ -1887,7 +1928,7 @@ onBeforeUnmount(() => {
                     </div>
                 </section>
 
-                <section class="detail-section">
+                <section v-if="canPost" class="detail-section">
                     <header><span>About</span></header>
                     <FloatLabel variant="on">
                         <InputText id="detail-topic" v-model="channelForm.topic" fluid />
@@ -1898,6 +1939,12 @@ onBeforeUnmount(() => {
                         <label for="detail-description">Description</label>
                     </FloatLabel>
                     <Button label="Save details" icon="pi pi-check" size="small" :loading="savingChannel" @click="saveChannel" />
+                </section>
+
+                <section v-else-if="current.topic || current.description" class="detail-section">
+                    <header><span>About</span></header>
+                    <p v-if="current.topic">{{ current.topic }}</p>
+                    <p v-if="current.description" class="fine">{{ current.description }}</p>
                 </section>
 
                 <section class="detail-section">
@@ -1936,6 +1983,17 @@ onBeforeUnmount(() => {
                         </MultiSelect>
                         <Button label="Update members" icon="pi pi-users" size="small" :loading="savingMembers" @click="saveMembers" />
                     </template>
+                </section>
+
+                <section v-if="canChoosePosters" class="detail-section">
+                    <header><span>Sending</span></header>
+                    <ChannelPosting
+                        v-model:posting="postingForm.posting"
+                        v-model:poster-ids="postingForm.poster_ids"
+                        :people="savedMembers"
+                        :disabled="savingPosting"
+                    />
+                    <Button label="Save who can send" icon="pi pi-check" size="small" :loading="savingPosting" @click="savePosting" />
                 </section>
 
                 <section class="detail-section">

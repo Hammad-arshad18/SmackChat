@@ -17,11 +17,21 @@ class Channel extends Model
 
     public const ATTENDANCE = 'attendance';
 
+    /** Who can send in a private channel. */
+    public const POSTING_EVERYONE = 'everyone';
+
+    public const POSTING_CHOSEN = 'chosen';
+
+    protected $attributes = [
+        'posting' => self::POSTING_EVERYONE,
+    ];
+
     protected $fillable = [
         'workspace_id',
         'name',
         'slug',
         'type',
+        'posting',
         'description',
         'topic',
         'created_by',
@@ -41,7 +51,7 @@ class Channel extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'channel_user')
-            ->withPivot('last_read_at')
+            ->withPivot('last_read_at', 'can_post')
             ->withTimestamps();
     }
 
@@ -53,5 +63,11 @@ class Channel extends Model
     public function isOpen(): bool
     {
         return $this->type === self::PUBLIC;
+    }
+
+    /** Only some of the people in this channel can send in it. */
+    public function limitsPosting(): bool
+    {
+        return $this->type === self::PRIVATE && $this->posting === self::POSTING_CHOSEN;
     }
 }

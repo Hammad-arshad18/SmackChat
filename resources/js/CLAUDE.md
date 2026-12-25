@@ -43,6 +43,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 ## Layout
 
 - All styles are in `resources/css/app.css`. Find the existing block for a component and extend it; match the tokens already used there.
+- A `display: grid` without columns grows to fit its widest child. Give one that holds chips, names or previews `grid-template-columns: minmax(0, 1fr)`, or it runs out of its dialog, drawer or sidebar.
 - Under `max-width: 1080px` the thread is a full-screen sheet and the channel composer is hidden. Check both widths after any chat layout change.
 - Light, dark, and system themes all need to work. `theme.js` holds the PrimeVue preset.
 

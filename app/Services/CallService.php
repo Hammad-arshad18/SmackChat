@@ -23,6 +23,7 @@ class CallService
         private AblyPublisher $ably,
         private WebPushNotifier $push,
         private NativePushNotifier $nativePush,
+        private ChannelAccess $access,
     ) {}
 
     public function limit(Workspace $workspace): int
@@ -60,6 +61,9 @@ class CallService
 
                 $this->end($existing);
             }
+
+            // Joining a huddle is open to everyone in the channel; ringing them all is not.
+            $this->access->assertCanPost($channel, $user);
 
             $call = Call::create([
                 'workspace_id' => $channel->workspace_id,

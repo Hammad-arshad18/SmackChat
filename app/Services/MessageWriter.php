@@ -33,6 +33,7 @@ class MessageWriter
     ): array {
         if (! $internal) {
             $this->access->assertCanView($channel, $author);
+            $this->access->assertCanPost($channel, $author);
         }
         $document = RichText::document($document, ! empty($attachmentIds));
         $parent = $this->parent($channel, $parentId);
@@ -93,6 +94,7 @@ class MessageWriter
             return $existing;
         }
 
+        $this->access->assertCanPost($channel, $author);
         $parent = $this->parent($channel, $parentId);
 
         try {
@@ -170,6 +172,7 @@ class MessageWriter
         $this->guardAuthor($message, $editor);
         abort_if($message->system_type !== null, 422, 'System posts stay as they were written.');
         abort_unless($message->cipher === 'e2e', 422, 'That message cannot be edited.');
+        $this->access->assertCanPost($message->channel, $editor);
         E2eSealer::assertMessageBlob($sealed);
 
         $message->update([

@@ -33,6 +33,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 ## Channels and messages
 
 - Types: `public`, `private`, `dm`, `attendance`. DMs use `dm_key`. Do not let a third person read a DM.
+- Every new way to put something in a channel calls `ChannelAccess::assertCanPost` after `assertCanView`. Seeing a private channel does not mean being allowed to send in it.
 - User create/update sends `sealed`. Never accept a plaintext `document` again.
 - Leave `cipher=server` for welcome, seed, and checkout posts. The server has no channel key then.
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
