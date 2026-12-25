@@ -134,10 +134,15 @@ class AttendanceController extends ApiController
     /** Every punch the attendance machine has for a day: your own day, or anyone's for those who see attendance. */
     public function touches(Request $request, string $workspace, AttendanceDay $day, MachineAttendance $machine)
     {
-        $this->ownDay($request, $day);
-        abort_unless($day->user_id === $request->user()->id || $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW), 403);
+        $this->readableDay($request, $day);
 
         return response()->json(['touches' => $machine->touches($day)]);
+    }
+
+    private function readableDay(Request $request, AttendanceDay $day): void
+    {
+        $this->ownDay($request, $day);
+        abort_unless($day->user_id === $request->user()->id || $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW), 403);
     }
 
     private function ownDay(Request $request, AttendanceDay $day): void
@@ -149,16 +154,28 @@ class AttendanceController extends ApiController
     {
         [$start, $end] = $this->range($request);
         $workspace = $this->workspace($request);
-        $everyone = $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW);
-        $rows = $this->query($request, $start, $end)->get();
+        // `mine=1`: Today shows a person their own week, and does not need the whole team's month for it.
+        $mine = (bool) ($request->validate(['mine' => ['sometimes', 'boolean']])['mine'] ?? false)
+            || ! $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW);
+        $rows = $this->query($request, $start, $end)
+            ->when($mine, fn ($query) => $query->where('user_id', $request->user()->id))
+            ->get();
+        $leave = $calendar->between($workspace, $start->toDateString(), $end->toDateString(), $mine ? $request->user()->id : null);
 
         return response()->json([
             'month' => $start->format('Y-m'),
-            'rows' => $attendance->presentDays($workspace, $rows),
+            'rows' => $attendance->listDays($rows, $leave),
             // Days off have no attendance row, so they come on their own.
-            'leave' => $calendar->between($workspace, $start->toDateString(), $end->toDateString(), $everyone ? null : $request->user()->id)
-                ->map(fn (LeaveDay $off) => ['user_id' => $off->user_id, 'date' => $off->date->toDateString(), ...$off->forAttendance()]),
+            'leave' => $leave->map(fn (LeaveDay $off) => ['user_id' => $off->user_id, 'date' => $off->date->toDateString(), ...$off->forAttendance()]),
         ]);
+    }
+
+    /** One day with its timeline: your own, or anyone's for those who see attendance. */
+    public function show(Request $request, string $workspace, AttendanceDay $day, AttendanceService $attendance)
+    {
+        $this->readableDay($request, $day);
+
+        return response()->json(['day' => $attendance->presentDay($day->load(['events', 'user', 'workspace', 'office.connector']))]);
     }
 
     public function export(Request $request, AttendanceWorkbook $workbook, AuditLogger $audit)

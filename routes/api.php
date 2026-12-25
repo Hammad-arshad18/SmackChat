@@ -168,6 +168,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/attendance/days/{day}', [AttendanceController::class, 'correct'])->whereNumber('day')->middleware('throttle:presence');
         Route::post('/attendance/days/{day}/review', [AttendanceController::class, 'review'])->whereNumber('day')->middleware('throttle:presence');
         Route::get('/attendance/days/{day}/touches', [AttendanceController::class, 'touches'])->whereNumber('day');
+        Route::get('/attendance/days/{day}', [AttendanceController::class, 'show'])->whereNumber('day');
         Route::get('/attendance/today', [AttendanceController::class, 'today']);
         Route::get('/attendance/floor', [AttendanceController::class, 'floor']);
         Route::post('/attendance/punch', [AttendanceController::class, 'punch'])->middleware('throttle:presence');

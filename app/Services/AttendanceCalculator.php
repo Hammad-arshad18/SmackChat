@@ -19,21 +19,24 @@ class AttendanceCalculator
         $openWork = null;
         $openBreak = null;
 
-        foreach ($events->sortBy(fn ($event) => Carbon::parse($event->happened_at)->getTimestamp())->values() as $event) {
-            $at = Carbon::parse($event->happened_at);
+        // Reading a date from an event is the slow part of a team's month, so it is done once each.
+        $moments = $events
+            ->map(fn ($event) => ['type' => $event->type, 'at' => $this->milliseconds($event->happened_at)])
+            ->sortBy(fn (array $moment) => intdiv($moment['at'], 1000));
 
-            if ($event->type === 'check_in') {
+        foreach ($moments as ['type' => $type, 'at' => $at]) {
+            if ($type === 'check_in') {
                 $openWork = $at;
                 $openBreak = null;
-            } elseif ($event->type === 'break_in' && $openWork) {
+            } elseif ($type === 'break_in' && $openWork) {
                 $work += $this->minutesBetween($openWork, $at);
                 $openWork = null;
                 $openBreak = $at;
-            } elseif ($event->type === 'break_out' && $openBreak) {
+            } elseif ($type === 'break_out' && $openBreak) {
                 $break += $this->minutesBetween($openBreak, $at);
                 $openBreak = null;
                 $openWork = $at;
-            } elseif ($event->type === 'check_out') {
+            } elseif ($type === 'check_out') {
                 if ($openBreak) {
                     $break += $this->minutesBetween($openBreak, $at);
                     $openBreak = null;
@@ -44,7 +47,7 @@ class AttendanceCalculator
             }
         }
 
-        $end = Carbon::parse($checkOut);
+        $end = $this->milliseconds($checkOut);
 
         if ($openBreak) {
             $break += $this->minutesBetween($openBreak, $end);
@@ -83,12 +86,13 @@ class AttendanceCalculator
         ];
     }
 
-    private function minutesBetween(CarbonInterface $start, CarbonInterface $end): int
+    private function minutesBetween(int $start, int $end): int
     {
-        if ($end->lessThanOrEqualTo($start)) {
-            return 0;
-        }
+        return $end > $start ? intdiv($end - $start, 60000) : 0;
+    }
 
-        return intdiv((int) $start->diffInSeconds($end, true), 60);
+    private function milliseconds(CarbonInterface|string $moment): int
+    {
+        return ($moment instanceof CarbonInterface ? $moment : Carbon::parse($moment))->getTimestampMs();
     }
 }

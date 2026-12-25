@@ -141,6 +141,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 
 ## Leave
 
+- `GET attendance?month=` lists days without coordinates, IPs, `events`, `version`, `office_id` or `standard_day_minutes`; `GET attendance/days/{day}` has one day in full. `mine=1` gives only the viewer's own days: use it wherever the team is not shown, as Today does.
 Types and quotas are set in Settings → Leave (`LeaveSettingsController`); asking and deciding are on the Leave page (`LeaveController`). `LeaveService` owns the changes.
 
 - Amounts are stored as whole half days (`units`, 2 = a day). The API speaks days.

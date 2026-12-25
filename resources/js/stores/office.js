@@ -347,7 +347,8 @@ export const useOfficeStore = defineStore('office', {
                 return [];
             }
 
-            const { data } = await api.get(`/workspaces/${this.slug}/attendance`, { params: { month } });
+        /** The viewer's own days. The team's month is for the Attendance page, which asks for it itself. */
+            const { data } = await api.get(`/workspaces/${this.slug}/attendance`, { params: { month, mine: 1 } });
             this.monthRows = data.rows;
             this.loadedMonth = month;
 

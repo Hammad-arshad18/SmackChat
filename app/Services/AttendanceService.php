@@ -308,31 +308,31 @@ class AttendanceService
     {
         if ($days->isNotEmpty()) {
             $dates = $days->map(fn (AttendanceDay $day) => $day->work_date->toDateString());
-            $leave = $this->leave->between($workspace, $dates->min(), $dates->max())
-                ->keyBy(fn (LeaveDay $off) => LeaveCalendar::key($off->user_id, $off->date));
-            $days->each(fn (AttendanceDay $day) => $day->setRelation('leave', $leave->get(LeaveCalendar::key($day->user_id, $day->work_date))));
+            $this->fillLeave($days, $this->leave->between($workspace, $dates->min(), $dates->max()));
         }
 
         return $days->map(fn (AttendanceDay $day) => $this->presentDay($day))->values();
     }
 
+    /**
+     * A month of days as a list shows them. Where each punch came from and its timeline are in
+     * presentDay(): over a whole team they were most of the answer, and no list reads them.
+     *
+     * @param  Collection<int, AttendanceDay>  $days
+     * @param  Collection<int, LeaveDay>  $leave  the approved leave of those people in that month
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function listDays(Collection $days, Collection $leave): Collection
+    {
+        $this->fillLeave($days, $leave);
+
+        return $days->map(fn (AttendanceDay $day) => $this->summary($day))->values();
+    }
+
     public function presentDay(AttendanceDay $day): array
     {
-        $day->loadMissing('workspace');
-        $standard = $this->standardMinutes($day);
-        $totals = $this->totalsFor($day);
-        $counted = $totals['work_minutes'];
-        $break = $totals['break_minutes'];
-        $portions = $this->calculator->portions($counted, $standard, $this->offDay($day));
-
         return [
-            'id' => $day->id,
-            'user_id' => $day->user_id,
-            'user_name' => $day->relationLoaded('user') ? $day->user?->name : null,
-            'user_email' => $day->relationLoaded('user') ? $day->user?->email : null,
-            'work_date' => $day->work_date->toDateString(),
-            'check_in_at' => optional($day->check_in_at)?->toIso8601String(),
-            'check_out_at' => optional($day->check_out_at)?->toIso8601String(),
+            ...$this->summary($day),
             'check_in_latitude' => $day->check_in_latitude,
             'check_in_longitude' => $day->check_in_longitude,
             'check_out_latitude' => $day->check_out_latitude,
@@ -344,12 +344,40 @@ class AttendanceService
             'presence_verified' => $day->check_in_latitude !== null
                 && $day->check_in_longitude !== null
                 && $day->check_in_ip !== null,
+            'standard_day_minutes' => $this->standardMinutes($day),
+            'office_id' => $day->office_id,
+            'version' => $day->updated_at?->getTimestampMs(),
+            'events' => $day->relationLoaded('events')
+                ? $day->events->sortBy('happened_at')->map(fn (AttendanceEvent $event) => [
+                    'type' => $event->type,
+                    'happened_at' => $event->happened_at->toIso8601String(),
+                ])->values()->all()
+                : [],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function summary(AttendanceDay $day): array
+    {
+        $day->loadMissing('workspace');
+        $totals = $this->totalsFor($day);
+        $counted = $totals['work_minutes'];
+        $break = $totals['break_minutes'];
+        $portions = $this->calculator->portions($counted, $this->standardMinutes($day), $this->offDay($day));
+
+        return [
+            'id' => $day->id,
+            'user_id' => $day->user_id,
+            'user_name' => $day->relationLoaded('user') ? $day->user?->name : null,
+            'user_email' => $day->relationLoaded('user') ? $day->user?->email : null,
+            'work_date' => $day->work_date->toDateString(),
+            'check_in_at' => optional($day->check_in_at)?->toIso8601String(),
+            'check_out_at' => optional($day->check_out_at)?->toIso8601String(),
             'work_minutes' => $counted,
             'break_minutes' => $break,
             'counted_minutes' => $counted,
             'regular_minutes' => $portions['regular_minutes'],
             'overtime_minutes' => $portions['overtime_minutes'],
-            'standard_day_minutes' => $standard,
             'work_label' => Duration::label($counted),
             'counted_label' => Duration::label($counted),
             'regular_label' => Duration::label($portions['regular_minutes']),
@@ -361,7 +389,6 @@ class AttendanceService
             'holiday_name' => $day->holiday_name,
             'leave' => $this->leaveOn($day)?->forAttendance(),
             'source' => $day->source ?? 'app',
-            'office_id' => $day->office_id,
             // A machine day before its cutoff: "completed" only means they are out right now.
             'provisional' => $day->isProvisional(),
             // The hours are as of the machine's last report: show them still, with no running clock.
@@ -369,14 +396,17 @@ class AttendanceService
             'missing_checkout' => (bool) $day->missing_checkout,
             'needs_review' => (bool) $day->needs_review,
             'corrected' => $day->corrected_at !== null,
-            'version' => $day->updated_at?->getTimestampMs(),
-            'events' => $day->relationLoaded('events')
-                ? $day->events->sortBy('happened_at')->map(fn (AttendanceEvent $event) => [
-                    'type' => $event->type,
-                    'happened_at' => $event->happened_at->toIso8601String(),
-                ])->values()->all()
-                : [],
         ];
+    }
+
+    /**
+     * @param  Collection<int, AttendanceDay>  $days
+     * @param  Collection<int, LeaveDay>  $leave
+     */
+    private function fillLeave(Collection $days, Collection $leave): void
+    {
+        $byDay = $leave->keyBy(fn (LeaveDay $off) => LeaveCalendar::key($off->user_id, $off->date));
+        $days->each(fn (AttendanceDay $day) => $day->setRelation('leave', $byDay->get(LeaveCalendar::key($day->user_id, $day->work_date))));
     }
 
     /**
