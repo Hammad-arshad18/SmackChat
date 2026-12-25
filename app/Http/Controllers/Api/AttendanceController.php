@@ -131,6 +131,15 @@ class AttendanceController extends ApiController
         return response()->json(['day' => $attendance->presentDay($day->load(['events', 'user', 'workspace']))]);
     }
 
+    /** Every punch the attendance machine has for a day: your own day, or anyone's for those who see attendance. */
+    public function touches(Request $request, string $workspace, AttendanceDay $day, MachineAttendance $machine)
+    {
+        $this->ownDay($request, $day);
+        abort_unless($day->user_id === $request->user()->id || $this->membership($request)->allows(Permissions::ATTENDANCE_VIEW), 403);
+
+        return response()->json(['touches' => $machine->touches($day)]);
+    }
+
     private function ownDay(Request $request, AttendanceDay $day): void
     {
         abort_unless($day->workspace_id === $this->workspace($request)->id, 404);

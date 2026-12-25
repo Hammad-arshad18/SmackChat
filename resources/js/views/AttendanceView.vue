@@ -35,6 +35,7 @@ const search = ref('');
 const statusFilter = ref(null);
 const selectedRow = ref(null);
 const detailOpen = ref(false);
+const touches = ref([]);
 
 const statusOptions = [
     { label: 'All statuses', value: null },
@@ -308,6 +309,7 @@ async function saveDay(request, done) {
         const { data } = await request();
         selectedRow.value = { ...selectedRow.value, ...data.day };
         fix.open = false;
+        loadTouches(selectedRow.value);
         toast.add({ severity: 'success', summary: 'Attendance', detail: done, life: 2600 });
         await load();
     } catch (error) {
@@ -366,6 +368,24 @@ function selectPerson(personId) {
 function inspectRow(row) {
     selectedRow.value = row;
     detailOpen.value = true;
+    loadTouches(row);
+}
+
+// Everything the machine recorded that day, also the touches that did not change the hours.
+async function loadTouches(row) {
+    touches.value = [];
+    if (!row?.id || (row.source === 'app' && !row.needs_review)) {
+        return;
+    }
+
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/attendance/days/${row.id}/touches`);
+        if (selectedRow.value?.id === row.id) {
+            touches.value = data.touches;
+        }
+    } catch {
+        // The card is complete without them.
+    }
 }
 
 // Phones have no hover, so the heatmap tooltip never shows. Tapping a day
@@ -668,6 +688,16 @@ function pickDay(cell) {
                         <time>{{ formatClock(event.happened_at) }}</time>
                     </li>
                 </ol>
+                <section v-if="touches.length" class="touch-list" aria-labelledby="touch-list-title">
+                    <h3 id="touch-list-title">Touches at the machine</h3>
+                    <ol class="event-timeline">
+                        <li v-for="(touch, index) in touches" :key="index" :class="{ 'is-uncounted': !touch.counted }">
+                            <span class="timeline-dot" />
+                            <span>{{ touch.counted ? shiftLabel(touch.counted) : 'No change to the hours' }}</span>
+                            <time>{{ formatClock(touch.at) }}</time>
+                        </li>
+                    </ol>
+                </section>
                 <Message v-if="notes(selectedRow)" severity="info" :closable="false">{{ notes(selectedRow) }}</Message>
                 <div v-if="canCorrect && selectedRow.needs_review" class="day-review">
                     <p>The attendance machine also has punches for this day. These hours are SmackChat's. Which record is right?</p>
