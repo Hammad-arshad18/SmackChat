@@ -22,9 +22,10 @@ use Illuminate\Support\Facades\DB;
  * Punches are saved as they came and never changed. A day is worked out from all of its
  * punches again whenever one arrives, so the order they arrive in does not matter.
  *
- * While a day is running, punches alternate in and out. After the cutoff the first punch is
- * the check-in and the last is the check-out. Time between counts as a break only when the
- * machine recorded it as one.
+ * While a day is running, punches alternate in and out, until the office's working hours end:
+ * from then on a punch is a check-out, and a later one moves the check-out to its own time.
+ * After the cutoff the first punch is the check-in and the last one that counted is the
+ * check-out. Time between counts as a break only when the machine recorded it as one.
  */
 class MachineAttendance
 {
@@ -33,6 +34,9 @@ class MachineAttendance
 
     /** In "both", pressing the button and touching the machine on the way in is one act. */
     private const SAME_ACT_SECONDS = 600;
+
+    /** After working hours, a second touch this soon after checking out is the same check-out. */
+    private const SAME_CHECKOUT_SECONDS = 300;
 
     /** How far ahead a machine's clock may run before its punches are refused. */
     private const CLOCK_SLACK_MINUTES = 10;
@@ -337,7 +341,7 @@ class MachineAttendance
                 return null;
             }
 
-            $acts = $this->acts($punches, $machineOnly || ! $live ? collect() : $appEvents);
+            $acts = $this->acts($punches, $machineOnly || ! $live ? collect() : $appEvents, $this->workEnd($workspace, $date));
             $closed = $date < $this->workDate($workspace, now());
 
             return $this->save($workspace, $user, $date, $day, $punches, $acts, $closed, $appEvents->isNotEmpty() && ! $machineOnly, $live);
@@ -369,24 +373,39 @@ class MachineAttendance
             ->exists();
     }
 
+    /** When the office's working hours end on a day, or null on a day it is closed. */
+    private function workEnd(Workspace $workspace, string $date): ?Carbon
+    {
+        $workspace->loadMissing('holidays');
+        $open = $this->inspector->describe($workspace, Carbon::parse($date.' 12:00:00', $workspace->timezone))['office_open'];
+
+        return $open ? Carbon::parse($date.' '.$this->inspector->clock($workspace->work_end), $workspace->timezone) : null;
+    }
+
     /**
      * What happened, in order, with double reads removed.
      *
-     * @return array<int, array{at: Carbon, is: string, app: bool}> `is`: in, out, break, back, or touch (the machine does not say which)
+     * The machine does not say what a touch means. The first is the way in, and after that each
+     * one turns in to out and out to in. Once working hours have ended a touch is always the way
+     * out: a second one soon after changes nothing, and a later one is the new check-out.
+     *
+     * @return array<int, array{at: Carbon, is: string, app: bool, touch: bool}> `is`: in, out, break or back
      */
-    private function acts(Collection $punches, Collection $appEvents): array
+    private function acts(Collection $punches, Collection $appEvents, ?Carbon $workEnd): array
     {
         $app = $appEvents->map(fn (AttendanceEvent $event) => [
             'at' => $event->happened_at,
             'is' => ['check_in' => 'in', 'check_out' => 'out', 'break_in' => 'break', 'break_out' => 'back'][$event->type],
             'app' => true,
+            'touch' => false,
         ]);
         // BioTime's states 2 and 3 are "break out" (leaving) and "break in" (coming back). Its
         // check-in and check-out states are not used: people rarely press the right key.
         $machine = $punches->map(fn (AttendancePunch $punch) => [
             'at' => $punch->punched_at,
-            'is' => ['2' => 'break', '3' => 'back'][$punch->state] ?? 'touch',
+            'is' => ['2' => 'break', '3' => 'back'][$punch->state] ?? 'in',
             'app' => false,
+            'touch' => ! in_array($punch->state, ['2', '3'], true),
         ]);
 
         $acts = [];
@@ -394,17 +413,28 @@ class MachineAttendance
             $before = $acts === [] ? null : $acts[array_key_last($acts)];
             $gap = $before ? $act['at']->getTimestamp() - $before['at']->getTimestamp() : null;
 
-            if ($before && $act['is'] === 'touch' && $gap <= ($before['app'] ? self::SAME_ACT_SECONDS : self::SAME_PUNCH_SECONDS)) {
+            if ($before && $act['touch'] && $gap <= ($before['app'] ? self::SAME_ACT_SECONDS : self::SAME_PUNCH_SECONDS)) {
                 continue;
             }
-            if ($before && $act['is'] === $before['is'] && $gap <= self::SAME_PUNCH_SECONDS) {
+            if ($before && ! $act['touch'] && ! $before['touch'] && $act['is'] === $before['is'] && $gap <= self::SAME_PUNCH_SECONDS) {
                 continue;
             }
-            if ($before && $before['is'] === 'touch' && in_array($act['is'], ['in', 'out'], true) && $act['app'] && $gap <= self::SAME_ACT_SECONDS) {
+            if ($before && $before['touch'] && in_array($act['is'], ['in', 'out'], true) && $act['app'] && $gap <= self::SAME_ACT_SECONDS) {
                 // The button says what the touch meant. The earlier time stands.
-                $acts[array_key_last($acts)] = ['at' => $before['at'], 'is' => $act['is'], 'app' => true];
+                $acts[array_key_last($acts)] = ['at' => $before['at'], 'is' => $act['is'], 'app' => true, 'touch' => false];
 
                 continue;
+            }
+
+            if ($before && $act['touch']) {
+                // The first act of a day is the way in, whatever it was.
+                $isOut = count($acts) > 1 && $before['is'] === 'out';
+                $afterHours = $workEnd !== null && $act['at']->gte($workEnd);
+
+                if ($afterHours && $isOut && $gap <= self::SAME_CHECKOUT_SECONDS) {
+                    continue;
+                }
+                $act['is'] = $isOut && ! $afterHours ? 'in' : 'out';
             }
             $acts[] = $act;
         }
@@ -431,12 +461,7 @@ class MachineAttendance
         $onBreak = false;
 
         foreach ($acts as $index => $act) {
-            $status = match ($act['is']) {
-                'in', 'back' => 'open',
-                'break' => 'on_break',
-                'out' => 'out',
-                default => $status === 'out' ? 'open' : 'out',
-            };
+            $status = ['in' => 'open', 'back' => 'open', 'break' => 'on_break', 'out' => 'out'][$act['is']];
 
             if ($index === 0) {
                 $status = 'open';
@@ -525,6 +550,26 @@ class MachineAttendance
         ]);
 
         return $day->fresh(['events', 'workspace', 'user']);
+    }
+
+    /**
+     * Every punch the machine has for a day, with the part it has in the day's hours. Null is a
+     * punch that changed nothing: out and back in during the day, or a second touch on the way out.
+     *
+     * @return array<int, array{at: string, counted: ?string}>
+     */
+    public function touches(AttendanceDay $day): array
+    {
+        // A corrected day's machine events are superseded, so none of its punches count.
+        $counted = $day->events()->where('source', 'machine')->orderBy('id')->get()
+            ->mapWithKeys(fn (AttendanceEvent $event) => [$event->happened_at->getTimestamp() => $event->type]);
+
+        return $this->punches($day->workspace, $day->user, $day->work_date->toDateString())
+            ->map(fn (AttendancePunch $punch) => [
+                'at' => $punch->punched_at->toIso8601String(),
+                // Taken once: of two machines reading the same second, one made the event.
+                'counted' => $counted->pull($punch->punched_at->getTimestamp()),
+            ])->all();
     }
 
     /** After an app punch in an office that uses both. Without machine punches the day stays as it is. */

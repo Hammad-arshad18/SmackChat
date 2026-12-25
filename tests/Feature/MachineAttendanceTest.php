@@ -325,6 +325,135 @@ class MachineAttendanceTest extends TestCase
         $this->assertSame([self::DAY, 510], [$day->work_date->toDateString(), $day->work_minutes]);
     }
 
+    public function test_after_working_hours_a_touch_is_a_check_out_and_a_later_one_moves_it(): void
+    {
+        $token = $this->machineOffice();
+        $out = fn () => AttendanceDay::query()->sole()->check_out_at?->timezone('Asia/Dubai')->format('H:i');
+        $this->at('09:07');
+        $this->punchAt($token, ['09:06'], live: true);
+
+        // Working hours end at 17:00. The evening touch ends the day and the hours stop.
+        $this->at('18:06');
+        $this->punchAt($token, ['18:05'], live: true);
+        $this->today()
+            ->assertJsonPath('day.status', 'completed')
+            ->assertJsonPath('day.provisional', true)
+            ->assertJsonPath('day.hours_pending', false)
+            ->assertJsonPath('day.work_minutes', 539);
+
+        // Touching again on the way out is the same check-out, not two more minutes.
+        $this->at('18:08');
+        $this->punchAt($token, ['18:07'], live: true);
+        $this->at('19:00');
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.work_minutes', 539);
+        $this->assertSame('18:05', $out());
+
+        // Still at work later: the check-out moves there and the time between is overtime.
+        $this->at('20:31');
+        $this->punchAt($token, ['20:30'], live: true);
+        $this->today()
+            ->assertJsonPath('day.status', 'completed')
+            ->assertJsonPath('day.work_minutes', 684)
+            ->assertJsonPath('day.overtime_minutes', 204);
+
+        // The cutoff settles the same day it showed.
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(['20:30', 684], [$out(), AttendanceDay::query()->sole()->work_minutes]);
+        $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_a_second_touch_on_the_way_out_adds_nothing_after_the_cutoff_either(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('04:10', '2026-12-24');
+        $this->punchAt($token, ['09:06', '18:05', '18:07'], 'recheck');
+        $day = AttendanceDay::query()->sole();
+        $this->assertSame(['18:05', 539], [$day->check_out_at->timezone('Asia/Dubai')->format('H:i'), $day->work_minutes]);
+    }
+
+    public function test_the_five_minutes_run_from_the_check_out_that_counted(): void
+    {
+        $token = $this->machineOffice();
+        $out = fn () => AttendanceDay::query()->sole()->check_out_at?->timezone('Asia/Dubai')->format('H:i:s');
+        $this->at('18:30');
+        $this->punchAt($token, ['09:06', '18:05', '18:10'], live: true);
+        $this->assertSame('18:05:00', $out());
+        $this->punchAt($token, ['18:10:01'], live: true);
+        $this->assertSame('18:10:01', $out());
+
+        // 18:14 is the same check-out as 18:10:01. 18:16 is not, though it is close to 18:14.
+        $this->punchAt($token, ['18:14', '18:16'], live: true);
+        $this->assertSame('18:16:00', $out());
+    }
+
+    public function test_working_hours_end_on_the_minute(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('17:01');
+        // A minute before the end, someone who was out is back in.
+        $this->punchAt($token, ['09:00', '13:00', '16:58:59'], live: true);
+        $this->today()->assertJsonPath('day.status', 'open');
+        $this->punchAt($token, ['17:00'], live: true);
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.work_minutes', 480);
+    }
+
+    public function test_someone_who_never_touched_back_in_still_checks_out_in_the_evening(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('17:31');
+        $this->punchAt($token, ['09:00', '13:00', '17:30'], live: true);
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.work_minutes', 510);
+
+        $this->assertSame('17:30', AttendanceDay::query()->sole()->check_out_at->timezone('Asia/Dubai')->format('H:i'));
+    }
+
+    public function test_on_a_day_off_touches_go_on_alternating(): void
+    {
+        $token = $this->machineOffice();
+        $saturday = '2026-12-26';
+        $this->at('18:31', $saturday);
+        $this->punchAt($token, [$saturday.'T10:00:00', $saturday.'T18:00:00'], live: true);
+        $this->today()->assertJsonPath('day.status', 'completed');
+        $this->punchAt($token, [$saturday.'T18:30:00'], live: true);
+        $this->today()->assertJsonPath('day.status', 'open')->assertJsonPath('day.check_out_at', null);
+    }
+
+    public function test_the_day_lists_every_touch_and_what_it_counted_as(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('18:08');
+        $this->punchAt($token, ['09:06', '13:00', '14:00', '18:05', '18:07'], live: true);
+        $day = AttendanceDay::query()->sole();
+        $touches = fn (User $as) => $this->actingAs($as)->getJson($this->url("attendance/days/{$day->id}/touches"));
+
+        $mine = $touches($this->worker)->assertOk()->assertJsonCount(5, 'touches');
+        $this->assertSame(['check_in', null, null, 'check_out', null], $mine->json('touches.*.counted'));
+        $this->assertSame(
+            ['09:06', '13:00', '14:00', '18:05', '18:07'],
+            array_map(fn (string $at) => Carbon::parse($at)->timezone('Asia/Dubai')->format('H:i'), $mine->json('touches.*.at')),
+        );
+        $touches($this->owner)->assertOk()->assertJsonCount(5, 'touches');
+
+        // A coworker does not see them; someone given attendance.view does.
+        $coworker = User::factory()->create();
+        app(WorkspaceProvisioner::class)->admit($this->workspace, $coworker, 'member');
+        $touches($coworker)->assertForbidden();
+        $this->actingAs($this->owner)->putJson($this->url("members/{$coworker->id}/permissions"), ['permissions' => ['attendance.view']])->assertOk();
+        $touches($coworker)->assertOk();
+
+        // Another workspace's day is not found.
+        $stranger = User::factory()->create();
+        $elsewhere = app(WorkspaceProvisioner::class)->create($stranger, 'Elsewhere', 'Asia/Dubai');
+        $this->actingAs($stranger)->getJson("/api/workspaces/{$elsewhere->slug}/attendance/days/{$day->id}/touches")->assertNotFound();
+
+        // After a manager's correction the touches are still listed, and none of them counts.
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        $this->actingAs($this->owner)->putJson($this->url("attendance/days/{$day->id}"), ['check_in_at' => self::DAY.'T09:00:00+04:00', 'check_out_at' => self::DAY.'T17:00:00+04:00'])->assertOk();
+        $this->assertSame([null, null, null, null, null], $touches($this->worker)->assertOk()->json('touches.*.counted'));
+    }
+
     public function test_a_day_across_two_offices_is_one_day(): void
     {
         $floor2 = $this->workspace->offices()->create(['name' => 'Floor 2', 'attendance_type' => 'machine', 'machine_since' => self::DAY]);

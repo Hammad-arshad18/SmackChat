@@ -16,7 +16,7 @@ use RuntimeException;
 use Tests\Support\E2eParty;
 use Tests\TestCase;
 
-/** Chat files in R2. The bucket is a fake disk: nothing here reaches the network. */
+/** Chat files and profile photos in R2. The bucket is a fake disk: nothing here reaches the network. */
 class AttachmentStorageTest extends TestCase
 {
     use RefreshDatabase;
@@ -272,6 +272,94 @@ class AttachmentStorageTest extends TestCase
         // Again: nothing is moved twice.
         $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
         $this->assertCount(2, Storage::disk('r2')->allFiles());
+    }
+
+    public function test_a_profile_photo_is_kept_in_r2_and_read_through_this_server(): void
+    {
+        Storage::fake('local');
+        $stranger = User::factory()->create();
+        $post = fn (UploadedFile $file) => $this->actingAs($this->owner, 'sanctum')->post('/api/me/avatar', ['avatar' => $file], ['Accept' => 'application/json']);
+
+        $address = $post(UploadedFile::fake()->createWithContent('holiday photo.png', $this->png()))->assertOk()->json('user.avatar_url');
+        $owner = $this->owner->fresh();
+        $this->assertSame('r2', $owner->avatar_disk);
+        $this->assertMatchesRegularExpression('#^avatars/'.$owner->id.'/[0-9a-f-]{36}\.png$#', $owner->avatar_path);
+        Storage::disk('r2')->assertExists($owner->avatar_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->assertStringNotContainsString('holiday', $owner->avatar_path);
+        $this->assertStringNotContainsString($owner->avatar_path, $address);
+
+        $shown = $this->actingAs($this->member, 'sanctum')->get($address)->assertOk()
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertSame($this->png(), $shown->streamedContent());
+        $this->actingAs($this->member, 'sanctum')->get($address, ['If-None-Match' => $shown->headers->get('ETag')])->assertStatus(304);
+        $this->actingAs($stranger, 'sanctum')->get($address)->assertForbidden();
+
+        // The address changes with the photo and with nothing else, so browsers keep their copy.
+        $this->travel(5)->minutes();
+        $this->actingAs($this->owner, 'sanctum')->postJson('/api/heartbeat')->assertOk();
+        $this->assertSame($address, $this->owner->fresh()->avatarUrl());
+
+        $first = $owner->avatar_path;
+        $next = $post(UploadedFile::fake()->image('new.jpg', 40, 40))->assertOk()->json('user.avatar_url');
+        $this->assertNotSame($address, $next);
+        Storage::disk('r2')->assertMissing($first);
+        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk('r2')->allFiles());
+
+        $this->actingAs($this->owner, 'sanctum')->deleteJson('/api/me/avatar')->assertOk()->assertJsonPath('user.avatar_url', null);
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->actingAs($this->member, 'sanctum')->get($next)->assertNotFound();
+    }
+
+    public function test_a_photo_from_before_r2_still_shows_and_can_be_moved(): void
+    {
+        Storage::fake('local');
+        $lost = $this->join();
+        $this->member->forceFill(['avatar_path' => 'avatars/'.$this->member->id.'/old.jpeg'])->save();
+        $lost->forceFill(['avatar_path' => 'avatars/'.$lost->id.'/lost.png'])->save();
+        Storage::disk('local')->put($this->member->avatar_path, $this->png());
+        $old = $this->member->avatar_path;
+        $show = fn () => $this->actingAs($this->owner, 'sanctum')->get($this->member->fresh()->avatarUrl())->assertOk()->assertHeader('Content-Type', 'image/png');
+        $show();
+
+        $this->artisan('smackchat:move-files-to-r2 --dry-run')->assertSuccessful();
+        $this->assertSame('local', $this->member->fresh()->avatar_disk);
+
+        $this->artisan('smackchat:move-files-to-r2 --delete-local')->assertSuccessful();
+        $moved = $this->member->fresh();
+        // The old name said .jpeg. The key says what the file is.
+        $this->assertSame('r2', $moved->avatar_disk);
+        $this->assertMatchesRegularExpression('#^avatars/'.$moved->id.'/[0-9a-f-]{36}\.png$#', $moved->avatar_path);
+        $this->assertSame($this->png(), Storage::disk('r2')->get($moved->avatar_path));
+        Storage::disk('local')->assertMissing($old);
+        $this->assertSame($this->png(), $show()->streamedContent());
+        $this->assertSame('local', $lost->fresh()->avatar_disk);
+
+        // Again: nothing is moved twice.
+        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
+        $this->assertCount(1, Storage::disk('r2')->allFiles());
+    }
+
+    public function test_a_deleted_account_takes_its_photo_along(): void
+    {
+        $this->actingAs($this->member, 'sanctum')->post('/api/me/avatar', ['avatar' => UploadedFile::fake()->image('me.png')])->assertOk();
+        $this->assertCount(1, Storage::disk('r2')->allFiles());
+
+        $this->actingAs($this->member, 'sanctum')->deleteJson('/api/me', ['password' => 'password'])->assertOk();
+        $this->assertSame([], Storage::disk('r2')->allFiles());
+    }
+
+    public function test_the_photo_stays_as_it_was_when_storage_is_not_answering(): void
+    {
+        $secret = 'AKIA-should-not-be-logged';
+        Log::spy();
+        Storage::shouldReceive('disk')->andThrow(new RuntimeException('Request failed for '.$secret));
+
+        $this->actingAs($this->owner, 'sanctum')->post('/api/me/avatar', ['avatar' => UploadedFile::fake()->image('me.png')], ['Accept' => 'application/json'])->assertStatus(503);
+
+        $this->assertNull($this->owner->fresh()->avatar_path);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => ! str_contains(json_encode([$message, $context]), $secret));
     }
 
     public function test_without_keys_files_stay_on_the_server(): void
