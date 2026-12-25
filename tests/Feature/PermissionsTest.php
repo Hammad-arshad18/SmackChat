@@ -97,6 +97,8 @@ class PermissionsTest extends TestCase
 
     public function test_seeing_attendance_does_not_allow_exporting_or_correcting_it(): void
     {
+        // Noon in Dubai: just after midnight there, eight hours ago is another day and the correction is refused.
+        $this->travelTo(now()->setTime(8, 0));
         $day = $this->actingAs($this->worker)->postJson($this->url('attendance/punch'), ['action' => 'check_in'])->assertOk()->json('day');
         $times = ['check_in_at' => now()->subHours(8)->toIso8601String(), 'check_out_at' => now()->toIso8601String()];
 
