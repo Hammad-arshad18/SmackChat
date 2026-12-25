@@ -1,0 +1,586 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AttendanceConnector;
+use App\Models\AttendanceDay;
+use App\Models\AttendanceEvent;
+use App\Models\AttendanceIdentity;
+use App\Models\AttendancePunch;
+use App\Models\BiotimeServer;
+use App\Models\Message;
+use App\Models\Office;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\WorkspaceProvisioner;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/** The office's connector sending punches, and the days they become. Dubai is UTC+4. */
+class MachineAttendanceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const DAY = '2026-12-23'; // A Wednesday.
+
+    private User $owner;
+
+    private User $worker;
+
+    private Workspace $workspace;
+
+    private Office $office;
+
+    private int $nextPunch = 1;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->at('07:00');
+        $this->owner = User::factory()->create(['name' => 'Ada Lovelace']);
+        $this->worker = User::factory()->create(['name' => 'Grace Hopper']);
+        $this->workspace = app(WorkspaceProvisioner::class)->create($this->owner, 'Northwind Studio', 'Asia/Dubai');
+        app(WorkspaceProvisioner::class)->admit($this->workspace, $this->worker, 'member');
+        $this->office = $this->workspace->offices()->firstOrFail();
+    }
+
+    // ---- token -------------------------------------------------------------------------------
+
+    public function test_only_the_owner_makes_a_token_and_it_never_expires(): void
+    {
+        $admin = User::factory()->create();
+        app(WorkspaceProvisioner::class)->admit($this->workspace, $admin, 'admin');
+        $this->actingAs($admin)->postJson($this->url("offices/{$this->office->id}/token"))->assertForbidden();
+        $this->actingAs($this->worker)->getJson($this->url('offices'))->assertForbidden();
+
+        $token = $this->token();
+        $claims = json_decode(base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true);
+        $this->assertArrayNotHasKey('exp', $claims);
+        $this->assertSame('smackchat-connector', $claims['aud']);
+        $this->assertSame($this->office->id, $claims['office']);
+
+        $this->hello($token)->assertOk();
+        $this->travel(15)->years();
+        $this->hello($token)->assertOk()->assertJsonPath('office.name', 'Main office');
+
+        // Shown once: nothing we keep or return later contains it.
+        $this->assertStringNotContainsString($token, $this->actingAs($this->owner)->getJson($this->url('offices'))->getContent());
+        $this->assertStringNotContainsString($token, AttendanceConnector::query()->get()->toJson());
+    }
+
+    public function test_a_cancelled_replaced_or_altered_token_stops_at_once(): void
+    {
+        $first = $this->token();
+        $this->hello($first)->assertOk();
+        $second = $this->token();
+        $this->hello($first)->assertUnauthorized();
+        $this->hello($second)->assertOk();
+
+        [$head, $body, $sign] = explode('.', $second);
+        $encode = fn (array $part) => rtrim(strtr(base64_encode(json_encode($part)), '+/', '-_'), '=');
+        $claims = json_decode(base64_decode(strtr($body, '-_', '+/')), true);
+        $this->hello($head.'.'.$encode(['office' => 999] + $claims).'.'.$sign)->assertUnauthorized();
+        $this->hello($encode(['alg' => 'none', 'typ' => 'JWT']).'.'.$body.'.')->assertUnauthorized();
+        $this->hello('nonsense')->assertUnauthorized();
+        $this->hello('')->assertUnauthorized();
+
+        $this->actingAs($this->owner)->deleteJson($this->url("offices/{$this->office->id}/token"))->assertOk();
+        $this->hello($second)->assertUnauthorized();
+    }
+
+    public function test_the_token_opens_nothing_else(): void
+    {
+        $token = $this->token();
+        $this->app['auth']->forgetGuards();
+
+        foreach (['/api/me', $this->url('members'), $this->url('attendance'), $this->url('channels')] as $url) {
+            $this->withToken($token)->getJson($url)->assertUnauthorized();
+        }
+    }
+
+    public function test_a_token_locks_to_one_computer_until_the_owner_releases_it(): void
+    {
+        $token = $this->token();
+        $this->hello($token, install: 'pc-one')->assertOk();
+        $this->hello($token, install: 'pc-two')->assertConflict();
+        $this->actingAs($this->owner)->postJson($this->url("offices/{$this->office->id}/new-computer"))->assertOk();
+        $this->hello($token, install: 'pc-two')->assertOk();
+        $this->hello($token, install: 'pc-one')->assertConflict();
+    }
+
+    public function test_a_new_token_keeps_the_same_biotime_so_old_punches_are_not_doubled(): void
+    {
+        $token = $this->connect();
+        $this->punchAt($token, ['06:00' => 'x1']);
+        $again = $this->token();
+        $this->hello($again)->assertOk();
+        $this->machines($again);
+        $this->punchAt($again, ['06:00' => 'x1'])->assertJsonPath('results.0.status', 'duplicate');
+        $this->assertSame(1, BiotimeServer::query()->count());
+        $this->assertSame(1, AttendancePunch::query()->count());
+
+        // A replaced BioTime counts from one again, so its ids must not look like the old ones.
+        $new = $this->token(['new_server' => true]);
+        $this->hello($new)->assertOk();
+        $this->machines($new);
+        $this->punchAt($new, ['06:30' => 'x1'])->assertJsonPath('results.0.status', 'saved');
+    }
+
+    // ---- receiving ---------------------------------------------------------------------------
+
+    public function test_punches_are_saved_once_and_kept_in_their_own_office(): void
+    {
+        $floor2 = $this->workspace->offices()->create(['name' => 'Floor 2']);
+        $one = $this->connect();
+        $two = $this->token(office: $floor2);
+        $key = BiotimeServer::query()->value('key');
+        $this->hello($two, key: $key)->assertOk()->assertJsonPath('server_key', $key);
+        $this->machines($two, ['B1'])->assertOk();
+        $this->machines($two, ['A1'])->assertStatus(423);
+
+        $send = fn (string $token, string $id, ?string $terminal) => $this->connector($token, 'POST', 'punches', ['mode' => 'live', 'punches' => [
+            ['id' => $id, 'employee_code' => '7', 'time' => self::DAY.'T06:30:00', 'state' => '0', 'terminal' => $terminal],
+        ]])->assertOk()->json('results.0');
+
+        $this->assertSame('saved', $send($one, '1', 'A1')['status']);
+        $this->assertSame('duplicate', $send($one, '1', 'A1')['status']);
+        $this->assertSame('other_office', $send($one, '2', 'B1')['reason']);
+        $this->assertSame('unknown_terminal', $send($one, '3', 'ZZ')['reason']);
+        $this->assertSame('unknown_terminal', $send($one, '4', null)['reason']);
+        $this->assertSame('saved', $send($two, '2', 'B1')['status']);
+        $this->assertSame([$this->office->id, $floor2->id], AttendancePunch::query()->orderBy('id')->pluck('office_id')->all());
+    }
+
+    public function test_a_punch_from_a_clock_set_ahead_waits_until_its_time(): void
+    {
+        $token = $this->connect();
+        $this->punchAt($token, ['11:00' => 'f1'])->assertJsonPath('results.0.reason', 'future_time');
+        $this->at('11:00');
+        $this->punchAt($token, ['11:00' => 'f1'])->assertJsonPath('results.0.status', 'saved');
+    }
+
+    public function test_a_full_batch_of_history_is_saved_whole(): void
+    {
+        $token = $this->connect();
+        $this->match('7', $this->worker);
+        $punches = collect(range(1, 500))->map(fn (int $n) => [
+            'id' => "h$n", 'employee_code' => '7', 'time' => Carbon::parse('2024-01-01 08:00')->addHours($n * 9)->format('Y-m-d\TH:i:s'), 'state' => null, 'terminal' => 'A1',
+        ])->all();
+        $this->connector($token, 'POST', 'punches', ['mode' => 'history', 'punches' => $punches])->assertOk()->assertJsonCount(500, 'results');
+        $this->assertSame(500, AttendancePunch::query()->count());
+        $this->connector($token, 'POST', 'punches', ['mode' => 'history', 'punches' => [...$punches, $punches[0]]])->assertUnprocessable();
+    }
+
+    // ---- days --------------------------------------------------------------------------------
+
+    public function test_an_office_on_app_saves_punches_but_leaves_days_alone(): void
+    {
+        $token = $this->connect();
+        $this->match('7', $this->worker);
+        $this->at('09:00');
+        $this->punchAt($token, ['08:55'], live: true);
+        $this->assertSame(1, AttendancePunch::query()->count());
+        $this->assertSame(0, AttendanceDay::query()->count());
+        $this->press('check_in')->assertOk();
+    }
+
+    public function test_a_machine_day_follows_the_person_in_and_out(): void
+    {
+        $token = $this->machineOffice();
+        $this->press('check_in')->assertUnprocessable()->assertJsonPath('errors.action.0', 'Your office uses the attendance machine. Punch there instead.');
+
+        $this->at('09:01');
+        $this->punchAt($token, ['09:00'], live: true);
+        $this->today()->assertJsonPath('day.status', 'open')->assertJsonPath('day.source', 'machine');
+
+        $this->at('13:01');
+        $this->punchAt($token, ['13:00'], live: true);
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.provisional', true);
+
+        $this->at('14:01');
+        $this->punchAt($token, ['14:00', '14:00:20'], live: true); // Read twice.
+        $this->today()->assertJsonPath('day.status', 'open')->assertJsonPath('day.check_out_at', null);
+
+        $this->at('18:01');
+        $this->punchAt($token, ['18:00'], live: true);
+        $this->today()->assertJsonPath('day.work_minutes', 540)->assertJsonPath('day.break_minutes', 0);
+
+        $this->assertSame(0, $this->timesheets());
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(0, $this->timesheets());
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(1, $this->timesheets());
+        $this->assertNotNull(AttendanceDay::query()->sole()->filed_at);
+
+        // A late upload changes the hours, but does not post them again.
+        $this->punchAt($token, ['18:30'], 'recheck');
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(570, AttendanceDay::query()->sole()->work_minutes);
+        $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_breaks_count_only_when_the_machine_says_break(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('12:31');
+        $this->punchAt($token, ['09:00', '12:30' => ['state' => '2']], live: true);
+        $this->today()->assertJsonPath('day.status', 'on_break');
+        $this->at('17:31');
+        $this->punchAt($token, ['13:00' => ['state' => '3'], '17:30'], live: true);
+        $this->today()
+            ->assertJsonPath('day.status', 'completed')
+            ->assertJsonPath('day.break_minutes', 30)
+            ->assertJsonPath('day.work_minutes', 480);
+    }
+
+    public function test_arrival_order_does_not_matter(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('18:01');
+        foreach (['18:00', '09:00', '13:00', '14:00'] as $time) {
+            $this->punchAt($token, [$time], 'recheck');
+        }
+        $day = AttendanceDay::query()->sole();
+        $this->assertSame([540, 'completed'], [$day->work_minutes, $day->status]);
+    }
+
+    public function test_one_punch_all_day_is_flagged_with_no_hours_and_a_manager_can_correct_it(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('09:01');
+        $this->punchAt($token, ['09:00'], live: true);
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+
+        $day = AttendanceDay::query()->sole();
+        $this->travel(3)->days();
+        $this->actingAs($this->owner)->getJson($this->url('attendance?month=2026-12'))
+            ->assertJsonPath('rows.0.missing_checkout', true)->assertJsonPath('rows.0.work_minutes', 0)->assertJsonPath('rows.0.status', 'completed');
+        $this->assertSame(0, $this->timesheets());
+
+        $fix = fn (User $by, string $in, string $out) => $this->actingAs($by)->putJson($this->url("attendance/days/{$day->id}"), ['check_in_at' => $in, 'check_out_at' => $out]);
+        $fix($this->worker, self::DAY.'T09:00:00+04:00', self::DAY.'T17:00:00+04:00')->assertForbidden();
+        $fix($this->owner, '2026-12-20T09:00:00+04:00', self::DAY.'T17:00:00+04:00')->assertUnprocessable();
+        $fix($this->owner, self::DAY.'T17:00:00+04:00', self::DAY.'T09:00:00+04:00')->assertUnprocessable();
+        $fix($this->owner, self::DAY.'T09:00:00+04:00', self::DAY.'T17:00:00+04:00')->assertOk()
+            ->assertJsonPath('day.work_minutes', 480)->assertJsonPath('day.corrected', true)->assertJsonPath('day.missing_checkout', false);
+        $this->assertSame(1, $this->timesheets());
+        $this->assertDatabaseHas('audit_events', ['action' => 'attendance.corrected']);
+
+        // The correction is the last word.
+        $this->punchAt($token, ['20:00'], 'recheck');
+        $this->assertSame(480, $day->fresh()->work_minutes);
+    }
+
+    public function test_a_punch_after_midnight_belongs_to_the_evening_before(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('18:01');
+        $this->punchAt($token, ['18:00'], live: true);
+        $this->at('02:31', '2026-12-24');
+        $this->punchAt($token, ['2026-12-24T02:30:00'], live: true);
+        $day = AttendanceDay::query()->sole();
+        $this->assertSame([self::DAY, 510], [$day->work_date->toDateString(), $day->work_minutes]);
+    }
+
+    public function test_a_day_across_two_offices_is_one_day(): void
+    {
+        $floor2 = $this->workspace->offices()->create(['name' => 'Floor 2', 'attendance_type' => 'machine', 'machine_since' => self::DAY]);
+        $one = $this->machineOffice();
+        $two = $this->token(office: $floor2);
+        $this->hello($two, key: BiotimeServer::query()->value('key'))->assertOk();
+        $this->machines($two, ['B1']);
+        $this->at('17:01');
+        $this->punchAt($one, ['09:00'], live: true);
+        $this->punchAt($two, ['17:00'], live: true, terminal: 'B1');
+        $this->assertSame(480, AttendanceDay::query()->sole()->work_minutes);
+    }
+
+    public function test_both_combines_the_button_and_the_machine(): void
+    {
+        $token = $this->machineOffice('both');
+        $this->at('09:00');
+        $this->punchAt($token, ['09:00'], live: true);
+        $this->at('09:04');
+        $this->press('check_in')->assertOk()->assertJsonPath('day.status', 'open');
+        $this->today()->assertJsonPath('day.source', 'machine');
+
+        $this->at('12:00');
+        $this->press('break_in')->assertOk()->assertJsonPath('day.status', 'on_break');
+        $this->at('12:30');
+        $this->press('break_out')->assertOk()->assertJsonPath('day.status', 'open');
+        $this->at('15:00');
+        $this->press('check_out')->assertOk()->assertJsonPath('day.status', 'completed')->assertJsonPath('message', null);
+        $this->at('16:00');
+        $this->press('check_in')->assertOk()->assertJsonPath('day.status', 'open');
+        $this->at('17:31');
+        $this->punchAt($token, ['17:30'], live: true);
+
+        $day = AttendanceDay::query()->sole();
+        $this->assertSame([480, 30, 'completed'], [$day->work_minutes, $day->break_minutes, $day->status]);
+        $this->assertSame(0, $this->timesheets());
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_both_without_a_machine_punch_is_an_ordinary_app_day_posted_after_the_cutoff(): void
+    {
+        $this->machineOffice('both');
+        $this->at('09:00');
+        $this->press('check_in')->assertOk();
+        $this->at('17:00');
+        $this->press('check_out')->assertOk()->assertJsonPath('day.work_minutes', 480);
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        $this->assertSame(480, AttendanceDay::query()->sole()->work_minutes);
+        $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_switching_during_the_day_picks_up_the_morning(): void
+    {
+        $token = $this->connect();
+        $this->match('7', $this->worker);
+        $this->at('10:00');
+        $this->punchAt($token, ['09:00'], live: true);
+        $this->actingAs($this->owner)->patchJson($this->url("offices/{$this->office->id}"), ['attendance_type' => 'machine'])->assertOk();
+        Artisan::call('smackchat:build-attendance');
+        $this->today()->assertJsonPath('day.status', 'open');
+    }
+
+    public function test_a_shift_left_open_when_the_office_switches_does_not_run_for_ever(): void
+    {
+        $this->connect();
+        $this->at('09:00');
+        $this->press('check_in')->assertOk();
+        $this->actingAs($this->owner)->patchJson($this->url("offices/{$this->office->id}"), ['attendance_type' => 'machine'])->assertOk();
+        Artisan::call('smackchat:close-days');
+        $this->today()->assertJsonPath('day.status', 'open');
+        $this->at('04:10', '2026-12-24');
+        Artisan::call('smackchat:close-days');
+        $day = AttendanceDay::query()->sole();
+        $this->assertSame(['completed', true, 0], [$day->status, $day->missing_checkout, $day->work_minutes]);
+        $this->today()->assertJsonPath('day', null);
+    }
+
+    // ---- matching ----------------------------------------------------------------------------
+
+    public function test_matching_suggests_by_name_and_a_wrong_match_can_be_moved(): void
+    {
+        $token = $this->machineOffice(match: false);
+        $this->connector($token, 'PUT', 'employees', ['employees' => [['code' => '7', 'name' => 'grace  hopper', 'department' => 'Sales']]])->assertOk();
+        $this->at('17:01');
+        $this->punchAt($token, ['09:00', '17:00'], live: true);
+        $this->assertSame(0, AttendanceDay::query()->count());
+
+        $identity = AttendanceIdentity::query()->sole();
+        $this->actingAs($this->owner)->getJson($this->url('attendance/employees'))
+            ->assertJsonPath('employees.0.suggested_user_id', $this->worker->id)->assertJsonPath('employees.0.punches', 2);
+
+        $match = fn (?int $id) => $this->actingAs($this->owner)->putJson($this->url("attendance/employees/{$identity->id}"), ['user_id' => $id]);
+        $match($this->owner->id)->assertOk();
+        $this->assertSame([$this->owner->id], AttendanceDay::query()->pluck('user_id')->all());
+        $match($this->worker->id)->assertOk();
+        $this->assertSame([$this->worker->id], AttendanceDay::query()->pluck('user_id')->all());
+        $match(User::factory()->create()->id)->assertUnprocessable();
+        $match(null)->assertOk();
+        $this->assertSame(0, AttendanceDay::query()->count());
+        $this->actingAs($this->worker)->getJson($this->url('attendance/employees'))->assertForbidden();
+    }
+
+    // ---- history -----------------------------------------------------------------------------
+
+    public function test_history_builds_old_days_quietly_and_asks_about_clashes(): void
+    {
+        $token = $this->connect();
+        $this->match('7', $this->worker);
+        $clash = AttendanceDay::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->worker->id, 'work_date' => '2025-03-04', 'status' => 'completed', 'work_minutes' => 60]);
+        $import = fn (bool $done) => $this->connector($token, 'PUT', 'import', ['id' => 'imp-1', 'until' => '2026-12-22', 'done' => $done, 'months' => [['year' => 2025, 'month' => 3, 'done' => $done, 'biotime' => 5, 'smackchat' => 5, 'rejected' => 0]]])->assertOk();
+        $import(false);
+        $this->punchAt($token, ['2025-03-03T09:00:00', '2025-03-03T17:00:00', '2025-03-04T09:00:00', '2025-03-04T18:00:00', '2025-03-05T09:00:00'], 'history');
+        $this->assertSame(1, AttendanceDay::query()->count());
+        $import(true);
+        Artisan::call('smackchat:build-attendance');
+        Artisan::call('smackchat:close-days');
+
+        $days = AttendanceDay::query()->get()->keyBy(fn ($day) => $day->work_date->toDateString());
+        $this->assertSame([480, 60, 0], [$days['2025-03-03']->work_minutes, $days['2025-03-04']->work_minutes, $days['2025-03-05']->work_minutes]);
+        $this->assertTrue($days['2025-03-04']->needs_review);
+        $this->assertTrue($days['2025-03-05']->missing_checkout);
+        $this->assertSame(0, $this->timesheets());
+
+        $review = fn (User $by, string $use) => $this->actingAs($by)->postJson($this->url("attendance/days/{$clash->id}/review"), ['use' => $use]);
+        $review($this->worker, 'machine')->assertForbidden();
+        $review($this->owner, 'machine')->assertOk()->assertJsonPath('day.work_minutes', 540)->assertJsonPath('day.needs_review', false);
+        $review($this->owner, 'app')->assertUnprocessable();
+        $this->actingAs($this->owner)->getJson($this->url('offices'))->assertJsonPath('offices.0.connector.import.smackchat', 5);
+    }
+
+    public function test_keeping_our_day_is_remembered(): void
+    {
+        $token = $this->connect();
+        $this->match('7', $this->worker);
+        $day = AttendanceDay::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->worker->id, 'work_date' => '2025-03-04', 'status' => 'completed', 'work_minutes' => 60]);
+        foreach (['a', 'b'] as $run) {
+            $this->punchAt($token, ['2025-03-04T09:00:00' => 'p1', '2025-03-04T18:00:00' => 'p2'], 'history');
+            $this->connector($token, 'PUT', 'import', ['id' => $run, 'until' => '2026-12-22', 'done' => true, 'months' => []])->assertOk();
+            Artisan::call('smackchat:build-attendance');
+            $this->assertSame($run === 'a', $day->fresh()->needs_review);
+            if ($run === 'a') {
+                $this->actingAs($this->owner)->postJson($this->url("attendance/days/{$day->id}/review"), ['use' => 'app'])->assertOk();
+            }
+        }
+        $this->assertSame(60, $day->fresh()->work_minutes);
+    }
+
+    // ---- around it ---------------------------------------------------------------------------
+
+    public function test_the_owner_is_told_once_when_a_machine_office_goes_quiet(): void
+    {
+        $token = $this->machineOffice();
+        $beat = fn () => $this->connector($token, 'POST', 'heartbeat', ['version' => '0.1.0', 'biotime_ok' => true, 'paused' => false, 'error' => null])->assertOk();
+        $status = fn () => $this->actingAs($this->owner)->getJson($this->url('offices'))->json('offices.0.connector.status');
+        $sent = fn () => count(app('mailer')->getSymfonyTransport()->messages());
+        $beat();
+        $this->assertSame('working', $status());
+        $before = $sent();
+        $this->travel(11)->minutes();
+        Artisan::call('smackchat:check-connectors');
+        Artisan::call('smackchat:check-connectors');
+        $this->assertSame('silent', $status());
+        $this->assertSame($before + 1, $sent());
+        $beat();
+        $this->travel(11)->minutes();
+        Artisan::call('smackchat:check-connectors');
+        $this->assertSame($before + 2, $sent());
+    }
+
+    public function test_offices_are_the_owners_to_change_and_stay_in_their_workspace(): void
+    {
+        $other = app(WorkspaceProvisioner::class)->create(User::factory()->create(), 'Elsewhere', 'UTC')->offices()->firstOrFail();
+        $this->actingAs($this->worker)->postJson($this->url('offices'), ['name' => 'Mine'])->assertForbidden();
+        $this->actingAs($this->owner);
+        $this->postJson($this->url('offices'), ['name' => 'Floor 2'])->assertCreated()->assertJsonCount(2, 'offices');
+        $this->postJson($this->url('offices'), ['name' => 'Floor 2'])->assertUnprocessable();
+        $this->patchJson($this->url("offices/{$other->id}"), ['attendance_type' => 'machine'])->assertNotFound();
+        $this->postJson($this->url("offices/{$other->id}/token"))->assertNotFound();
+        $this->putJson($this->url("members/{$this->worker->id}/office"), ['office_id' => $other->id])->assertUnprocessable();
+
+        $floor2 = $this->workspace->offices()->where('name', 'Floor 2')->sole();
+        $this->putJson($this->url("members/{$this->worker->id}/office"), ['office_id' => $floor2->id])->assertOk();
+        $this->patchJson($this->url("offices/{$floor2->id}"), ['attendance_type' => 'machine'])->assertOk();
+        $this->getJson($this->url(''))->assertJsonPath('workspace.attendance.type', 'app');
+        $this->actingAs($this->worker)->getJson($this->url(''))->assertJsonPath('workspace.attendance.type', 'machine')->assertJsonPath('workspace.attendance.office.name', 'Floor 2');
+        $this->actingAs($this->owner)->deleteJson($this->url("offices/{$floor2->id}"))->assertUnprocessable();
+    }
+
+    public function test_a_person_who_leaves_takes_no_new_days_and_can_export_their_punches(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('10:00');
+        $this->punchAt($token, ['09:00'], live: true);
+        $this->actingAs($this->worker)->getJson('/api/me/export')->assertOk()->assertJsonCount(1, 'machine_punches');
+        $this->actingAs($this->owner)->deleteJson($this->url("members/{$this->worker->id}"))->assertOk();
+        $this->punchAt($token, ['09:59'], live: true);
+        $this->assertNull(AttendanceIdentity::query()->sole()->user_id);
+        $this->assertSame(1, AttendanceEvent::query()->count());
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    private function at(string $time, string $date = self::DAY): void
+    {
+        $this->travelTo(Carbon::parse("$date $time", 'Asia/Dubai')->utc());
+    }
+
+    private function url(string $path): string
+    {
+        return rtrim("/api/workspaces/{$this->workspace->slug}/$path", '/');
+    }
+
+    private function token(array $data = [], ?Office $office = null): string
+    {
+        $office ??= $this->office;
+
+        return $this->actingAs($this->owner)->postJson($this->url("offices/{$office->id}/token"), $data)->assertCreated()->json('token');
+    }
+
+    private function connector(string $token, string $method, string $path, array $data, string $install = 'pc-one'): TestResponse
+    {
+        return $this->json($method, "/api/connector/$path", $data, ['Authorization' => 'Bearer '.$token, 'X-Connector-Install' => $install]);
+    }
+
+    private function hello(string $token, string $install = 'pc-one', ?string $key = null): TestResponse
+    {
+        return $this->connector($token, 'POST', 'hello', ['computer_name' => 'OFFICE-PC', 'version' => '0.1.0', 'timezone' => 'Asia/Dubai', 'server_key' => $key], $install);
+    }
+
+    private function machines(string $token, array $serials = ['A1']): TestResponse
+    {
+        return $this->connector($token, 'PUT', 'terminals', ['terminals' => array_map(fn ($serial) => ['serial' => $serial, 'name' => $serial, 'area' => null], $serials)]);
+    }
+
+    private function connect(): string
+    {
+        $token = $this->token();
+        $this->hello($token)->assertOk();
+        $this->machines($token)->assertOk();
+
+        return $token;
+    }
+
+    private function match(string $code, User $user): void
+    {
+        AttendanceIdentity::query()->create(['workspace_id' => $this->workspace->id, 'biotime_server_id' => BiotimeServer::query()->value('id'), 'code' => $code, 'name' => $user->name, 'user_id' => $user->id]);
+    }
+
+    private function machineOffice(string $type = 'machine', bool $match = true): string
+    {
+        $token = $this->connect();
+        if ($match) {
+            $this->match('7', $this->worker);
+        }
+        $this->actingAs($this->owner)->patchJson($this->url("offices/{$this->office->id}"), ['attendance_type' => $type])->assertOk();
+
+        return $token;
+    }
+
+    /** @param  array  $times  '09:00', or '09:00' => 'id', or '09:00' => ['state' => '2'] */
+    private function punchAt(string $token, array $times, string $mode = 'live', bool $live = false, string $terminal = 'A1'): TestResponse
+    {
+        $punches = [];
+        foreach ($times as $key => $value) {
+            $time = is_int($key) ? $value : $key;
+            $punches[] = [
+                'id' => is_string($key) && is_string($value) ? $value : 'n'.$this->nextPunch++,
+                'employee_code' => '7',
+                'time' => str_contains($time, 'T') ? $time : self::DAY.'T'.$time.(strlen($time) === 5 ? ':00' : ''),
+                'state' => is_array($value) ? $value['state'] : '0',
+                'terminal' => $terminal,
+            ];
+        }
+
+        return $this->connector($token, 'POST', 'punches', ['mode' => $live ? 'live' : $mode, 'punches' => $punches])->assertOk();
+    }
+
+    private function press(string $action): TestResponse
+    {
+        return $this->actingAs($this->worker)->postJson($this->url('attendance/punch'), ['action' => $action]);
+    }
+
+    private function today(): TestResponse
+    {
+        return $this->actingAs($this->worker)->getJson($this->url('attendance/today'))->assertOk();
+    }
+
+    private function timesheets(): int
+    {
+        return Message::query()->where('system_type', 'attendance')->count();
+    }
+}

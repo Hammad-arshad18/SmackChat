@@ -26,6 +26,13 @@ class AttendanceDay extends Model
         'outside_hours',
         'non_working_day',
         'holiday_name',
+        'source',
+        'office_id',
+        'filed_at',
+        'missing_checkout',
+        'needs_review',
+        'corrected_at',
+        'corrected_by',
     ];
 
     protected function casts(): array
@@ -40,6 +47,10 @@ class AttendanceDay extends Model
             'check_out_longitude' => 'float',
             'outside_hours' => 'boolean',
             'non_working_day' => 'boolean',
+            'filed_at' => 'datetime',
+            'missing_checkout' => 'boolean',
+            'needs_review' => 'boolean',
+            'corrected_at' => 'datetime',
         ];
     }
 
@@ -53,8 +64,26 @@ class AttendanceDay extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function office(): BelongsTo
+    {
+        return $this->belongsTo(Office::class);
+    }
+
+    /** The events the day is worked out from. */
     public function events(): HasMany
     {
+        return $this->allEvents()->where('superseded', false);
+    }
+
+    /** Also the ones a machine punch or a correction has replaced. */
+    public function allEvents(): HasMany
+    {
         return $this->hasMany(AttendanceEvent::class);
+    }
+
+    /** Still changing: a machine day before its cutoff. */
+    public function isProvisional(): bool
+    {
+        return $this->source !== 'app' && $this->filed_at === null;
     }
 }

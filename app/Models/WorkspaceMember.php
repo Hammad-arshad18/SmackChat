@@ -17,6 +17,7 @@ class WorkspaceMember extends Model
         'workspace_id',
         'user_id',
         'role',
+        'office_id',
     ];
 
     public function workspace(): BelongsTo
@@ -27,6 +28,11 @@ class WorkspaceMember extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function office(): BelongsTo
+    {
+        return $this->belongsTo(Office::class);
     }
 
     public function managesOffice(): bool

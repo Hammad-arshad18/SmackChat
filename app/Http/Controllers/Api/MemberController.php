@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AttendanceIdentity;
 use App\Models\Invitation;
 use App\Models\User;
 use App\Models\WorkspaceMember;
@@ -23,6 +24,7 @@ class MemberController extends ApiController
             'email' => $user->email,
             'title' => $user->title,
             'role' => $user->pivot->role,
+            'office_id' => $user->pivot->office_id,
             'avatar_color' => $user->avatar_color,
             'avatar_url' => $user->avatarUrl(),
             'status_text' => $user->status_text,
@@ -186,6 +188,8 @@ class MemberController extends ApiController
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
+            // Their machine punches stay with the company, but no longer make days here.
+            AttendanceIdentity::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->update(['user_id' => null]);
 
             if ($user->current_workspace_id === $workspaceModel->id) {
                 $user->forceFill(['current_workspace_id' => null])->save();

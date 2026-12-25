@@ -8,8 +8,27 @@ import { useAuthStore } from '@/stores/auth';
 let channelRefreshTimer = null;
 let shiftPoll = null;
 let officePoll = null;
+let floorTimer = null;
+
+/** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
+function queueFloorRefresh(store) {
+    if (!store.manages || floorTimer) {
+        return;
+    }
+
+    floorTimer = setTimeout(() => {
+        floorTimer = null;
+        store.refreshFloor();
+        window.dispatchEvent(new CustomEvent('smack-attendance'));
+    }, 800 + Math.random() * 1200);
+}
 
 function shiftVersion(day) {
+    // A machine day can lose its check-out when someone returns, so events alone do not order it.
+    if (day?.version) {
+        return day.version;
+    }
+
     const events = day?.events || [];
     const last = events.reduce((max, event) => Math.max(max, Date.parse(event.happened_at) || 0), 0);
 
@@ -25,7 +44,7 @@ function watchOffice(store) {
         }
 
         try {
-            await Promise.all([store.refreshMembers(), store.refreshChannels()]);
+            await Promise.all([store.refreshMembers(), store.refreshChannels(), store.manages && store.floorRows.some((row) => row.source !== 'app') ? store.refreshFloor() : null]);
         } catch {
             /* retry next tick */
         }
@@ -98,6 +117,8 @@ export const useOfficeStore = defineStore('office', {
     getters: {
         slug: (state) => state.workspace?.slug,
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
+        /** False when this person's office uses only the attendance machine. */
+        punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
         isOwner: (state) => state.workspace?.role === 'owner',
         rooms: (state) => state.channels.filter((channel) => channel.type === 'public' || channel.type === 'private'),
         directs: (state) => state.channels.filter((channel) => channel.type === 'dm'),
@@ -144,6 +165,9 @@ export const useOfficeStore = defineStore('office', {
                 (payload) => this.ingest(payload),
                 (payload) => this.applyShift(payload?.day),
                 async (event) => {
+                    if (event === 'attendance.changed') {
+                        queueFloorRefresh(this);
+                    }
                     if (event === 'member.joined' || event === 'channel.created') {
                         await Promise.all([this.refreshMembers(), this.refreshChannels()]);
                     }
@@ -256,6 +280,9 @@ export const useOfficeStore = defineStore('office', {
                 (payload) => this.ingest(payload),
                 (payload) => this.applyShift(payload?.day),
                 async (event) => {
+                    if (event === 'attendance.changed') {
+                        queueFloorRefresh(this);
+                    }
                     if (event === 'member.joined' || event === 'channel.created') {
                         await Promise.all([this.refreshMembers(), this.refreshChannels()]);
                     }
@@ -323,6 +350,8 @@ export const useOfficeStore = defineStore('office', {
             shiftPoll = null;
             clearTimeout(officePoll);
             officePoll = null;
+            clearTimeout(floorTimer);
+            floorTimer = null;
             stopRealtime();
             this.workspace = null;
             this.channels = [];

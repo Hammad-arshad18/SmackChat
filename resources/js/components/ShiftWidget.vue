@@ -50,12 +50,14 @@ const dayPlan = computed(() => {
 
     return hours ? `${hours} · ${work} · ${breakPart}` : `${work} · ${breakPart}`;
 });
-const stateLabel = computed(() => ({
+// Out for now: a machine day settles after the cutoff, and coming back reopens it.
+const outForNow = computed(() => status.value === 'completed' && office.today?.provisional && office.today?.check_out_at);
+const stateLabel = computed(() => (outForNow.value ? `Out since ${formatClock(office.today.check_out_at)}` : {
     idle: 'Not checked in',
     open: 'On the clock',
     on_break: 'On a break',
     completed: 'Day complete',
-}[status.value] || 'Not checked in'));
+}[status.value]) || 'Not checked in');
 const stateDetail = computed(() => {
     if (status.value === 'idle') {
         return dayPlan.value;
@@ -81,9 +83,11 @@ const stateDetail = computed(() => {
     return `${durationClock(totals.value.workSeconds)} today`;
 });
 const note = computed(() => {
+    if (office.today?.missing_checkout) return 'No check-out was recorded. Ask a manager to correct it.';
     if (office.today?.holiday_name) return `Holiday · ${office.today.holiday_name}`;
     if (office.today?.non_working_day) return 'Outside the working week';
     if (office.today?.outside_hours) return 'Outside scheduled hours';
+    if (!office.punchesHere) return 'Punch at the office machine';
     if (office.workspace?.location_restricted) return `Check-in, breaks, and checkout need ${placeNeeds(office.workspace.location_mode)}`;
     return '';
 });
@@ -109,7 +113,9 @@ async function punch(action) {
             toast.add({
                 severity: 'success',
                 summary: 'Shift filed',
-                detail: `${result.day.work_label} of work landed in Timesheets.`,
+                detail: result.day.provisional
+                    ? `${result.day.work_label} so far. The day is filed overnight.`
+                    : `${result.day.work_label} of work landed in Timesheets.`,
                 life: 4000,
             });
         } else if (action === 'check_in') {
@@ -172,9 +178,9 @@ async function punch(action) {
 
         <p v-if="note" class="shift-note"><i class="pi pi-info-circle" /> {{ note }}</p>
 
-        <div class="shift-actions">
+        <div v-if="office.punchesHere || status === 'completed'" class="shift-actions">
             <Button
-                v-if="!office.today || status === 'idle'"
+                v-if="!office.today || status === 'idle' || outForNow"
                 label="Check in"
                 icon="pi pi-sign-in"
                 :loading="busy"
@@ -209,7 +215,7 @@ async function punch(action) {
                 :loading="busy"
                 @click="punch('check_out')"
             />
-            <Tag v-if="status === 'completed'" severity="success" value="Filed" icon="pi pi-check" />
+            <Tag v-if="status === 'completed' && !outForNow" severity="success" value="Filed" icon="pi pi-check" />
         </div>
 
         <ol v-if="variant === 'hero' && events.length" class="shift-timeline">

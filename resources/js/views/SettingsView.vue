@@ -12,6 +12,7 @@ import {
     removeDownloadedLocalModel,
 } from '@/ai';
 import api, { errorText } from '@/api';
+import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import { RINGTONES, previewRingtone } from '@/lib/ringtone';
 import { disablePush, ensurePush } from '@/push';
 import { useAuthStore } from '@/stores/auth';
@@ -47,15 +48,17 @@ const form = reactive({
 });
 
 /* One section shows at a time. The hash names it, so a refresh or a shared link opens the same one. */
-const sections = [
+const allSections = [
     { id: 'profile', label: 'Profile', icon: 'pi pi-user' },
     { id: 'appearance', label: 'Appearance', icon: 'pi pi-palette' },
     { id: 'notifications', label: 'Notifications', icon: 'pi pi-bell' },
     { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
+    { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', manager: true },
     { id: 'account', label: 'Account', icon: 'pi pi-shield' },
 ];
-const current = computed(() => sections.find((item) => `#${item.id}` === route.hash) || sections[0]);
+const sections = computed(() => allSections.filter((item) => !item.manager || office.manages));
+const current = computed(() => sections.value.find((item) => `#${item.id}` === route.hash) || sections.value[0]);
 
 watch(() => current.value.id, () => pageEl.value?.scrollTo({ top: 0 }));
 
@@ -732,6 +735,8 @@ async function deleteAccount() {
                             </div>
                         </div>
                     </section>
+
+                    <AttendanceSettings v-else-if="current.id === 'attendance'" />
 
                     <section v-else-if="current.id === 'ai'" class="panel settings-card">
                         <header class="settings-card-head">

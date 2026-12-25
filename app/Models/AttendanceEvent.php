@@ -12,12 +12,15 @@ class AttendanceEvent extends Model
         'type',
         'happened_at',
         'client_id',
+        'source',
+        'superseded',
     ];
 
     protected function casts(): array
     {
         return [
             'happened_at' => 'datetime',
+            'superseded' => 'boolean',
         ];
     }
 

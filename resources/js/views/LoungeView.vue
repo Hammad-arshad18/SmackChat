@@ -161,6 +161,10 @@ const summary = computed(() => {
         return 'You are on a break. The floor clock is paused — enjoy it.';
     }
 
+    if (office.today?.status === 'completed' && office.today.provisional) {
+        return `${office.today.work_label} of work so far. Your day is filed overnight.`;
+    }
+
     if (office.today?.status === 'completed') {
         const overtime = office.today.overtime_minutes || 0;
 
@@ -171,6 +175,10 @@ const summary = computed(() => {
 
     if (office.today?.holiday_name) {
         return `${office.today.holiday_name} today. No need to punch the clock.`;
+    }
+
+    if (!office.punchesHere) {
+        return `A fresh ${formatFullDay()}. Punch at the office machine, or catch up on what the team is doing.`;
     }
 
     return `A fresh ${formatFullDay()}. Check in when you are ready, or catch up on what the team is doing.`;

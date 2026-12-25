@@ -74,6 +74,8 @@ class AttendanceWorkbook
             'Breaks',
             'Status',
             'Notes',
+            'Office',
+            'Source',
         ]);
 
         $row = 2;
@@ -95,18 +97,20 @@ class AttendanceWorkbook
                 $this->hours((int) $presented['break_minutes']),
                 $day->status,
                 $this->notes($day),
+                $day->office?->name,
+                ['machine' => 'Machine', 'both' => 'Machine and SmackChat'][$day->source] ?? 'SmackChat',
             ]);
             $row++;
         }
 
         $last = max(1, $row - 1);
-        $sheet->getStyle('A1:L1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:N1')->getFont()->setBold(true);
         $sheet->getStyle('G2:J'.$last)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_NUMBER_00);
         $sheet->freezePane('A2');
         if ($last > 1) {
-            $sheet->setAutoFilter('A1:L'.$last);
+            $sheet->setAutoFilter('A1:N'.$last);
         }
-        foreach (['A' => 24, 'B' => 28, 'C' => 14, 'D' => 12, 'E' => 18, 'F' => 18, 'L' => 32] as $column => $width) {
+        foreach (['A' => 24, 'B' => 28, 'C' => 14, 'D' => 12, 'E' => 18, 'F' => 18, 'L' => 32, 'M' => 18, 'N' => 22] as $column => $width) {
             $sheet->getColumnDimension($column)->setWidth($width);
         }
     }

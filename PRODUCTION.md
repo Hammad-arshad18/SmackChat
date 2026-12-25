@@ -18,10 +18,12 @@ business decisions that cannot live in the repository. Work top to bottom.
 4. **Backups** — `php artisan smackchat:backup` writes `storage/app/backups`.
    Run it daily via the scheduler and copy that directory off the server with
    your hosting provider's off-site backup or an rsync job. Back up `.env`
-   separately: `APP_KEY` decrypts server-side posts and old URLs.
+   separately: `APP_KEY` decrypts server-side posts and old URLs, and signs the
+   office tokens. If it changes, every office needs a new connector token.
 5. **Scheduler** — add one cron entry:
    `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`.
-   Without it, history pruning, audit retention, and backups never run.
+   Without it, history pruning, audit retention, and backups never run, and
+   attendance machine days are never settled or posted to Timesheets.
 6. **Queue** — nothing is queued today; push and email run after the response
    using `defer()`. If you later move work to jobs, run `queue:work` under
    supervisor and add `php artisan queue:restart` to `deploy.sh`.
@@ -98,7 +100,7 @@ business decisions that cannot live in the repository. Work top to bottom.
   tokens are personal
   data stored on the server.
 - Decide attendance retention (`SMACKCHAT_ATTENDANCE_RETENTION_DAYS`, `0` keeps
-  forever) and audit retention (`SMACKCHAT_AUDIT_RETENTION_DAYS`).
+  forever; any other number also deletes imported machine history) and audit retention (`SMACKCHAT_AUDIT_RETENTION_DAYS`).
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

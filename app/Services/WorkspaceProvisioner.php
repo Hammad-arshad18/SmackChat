@@ -33,6 +33,7 @@ class WorkspaceProvisioner
             'plan' => 'standard',
         ]);
 
+        $workspace->offices()->create(['name' => 'Main office']);
         $workspace->members()->attach($owner->id, ['role' => WorkspaceMember::OWNER]);
         $owner->forceFill([
             'current_workspace_id' => $workspace->id,

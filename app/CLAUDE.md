@@ -36,7 +36,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 ## Attendance
 
-`AttendanceService::punch` owns the state machine. `OfficePresence` decides whether a person is at the approved place (GPS radius, office IPs, either, or both) for punches and guarded sign-in. Totals come from `AttendanceCalculator`; working-day and holiday rules from `ScheduleInspector`. Timestamps are stored in app time; the work date and schedule are worked out in the workspace timezone. `Carbon::timezone()` mutates, so copy before converting a value that will be saved.
+`AttendanceService::punch` owns the state machine. `OfficePresence` decides whether a person is at the approved place (GPS radius, office IPs, either, or both) for punches and guarded sign-in. Machine punches go through `MachineAttendance`, not `punch`. Totals come from `AttendanceCalculator`; working-day and holiday rules from `ScheduleInspector`. Timestamps are stored in app time; the work date and schedule are worked out in the workspace timezone. `Carbon::timezone()` mutates, so copy before converting a value that will be saved.
 
 ## Migrations
 

@@ -93,6 +93,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('calls', fn (Request $request) => Limit::perMinute(60)->by($byUser($request)));
         // Signal polling alone is ~90 a minute, plus ICE candidates for every
         // peer in a group call. A dropped answer leaves audio one-way.
+        // One office's connector. A history import sends a batch as soon as the last is saved.
+        RateLimiter::for('connector', fn (Request $request) => Limit::perMinute(600)->by('connector:'.($request->attributes->get('connector')?->id ?? $request->ip())));
         RateLimiter::for('call-signals', fn (Request $request) => Limit::perMinute(900)->by($byUser($request)));
     }
 }

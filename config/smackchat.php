@@ -2,6 +2,9 @@
 
 return [
     'standard_day_minutes' => 8 * 60,
+    // Until this long after midnight a machine punch belongs to the evening before, and a
+    // machine day is still open. 240 is 04:00.
+    'attendance_cutoff_minutes' => 240,
     'retention_days' => (int) env('SMACKCHAT_RETENTION_DAYS', 90),
     'archive_price_cents' => (int) env('SMACKCHAT_ARCHIVE_PRICE_CENTS', 700),
     'currency' => 'usd',

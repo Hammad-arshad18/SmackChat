@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Attachment;
 use App\Models\AttendanceDay;
+use App\Models\AttendancePunch;
 use App\Models\AuditEvent;
 use App\Models\Message;
 use App\Models\RegistrationChallenge;
@@ -82,6 +83,10 @@ class PruneHistory extends Command
         $attendance = $attendanceDays > 0
             ? AttendanceDay::query()->where('work_date', '<', now()->subDays($attendanceDays)->toDateString())->delete()
             : 0;
+
+        if ($attendanceDays > 0) {
+            AttendancePunch::query()->where('work_date', '<', now()->subDays($attendanceDays)->toDateString())->delete();
+        }
 
         $this->info('Housekeeping: '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
     }
