@@ -37,6 +37,9 @@ const leave = ref([]);
 const team = ref(null);
 /** People who left and still have days here. */
 const former = ref([]);
+const formerReady = ref(false);
+/** Someone the address names who was not found yet. */
+let awaited = '';
 const loading = ref(true);
 const ledger = ref(null);
 const selectedRow = ref(null);
@@ -154,8 +157,9 @@ onMounted(() => {
     const wanted = manager.value && String(route.query.person || '');
     if (wanted === 'everyone') scope.value = EVERYONE;
     else if (wanted) scope.value = people.value.find((person) => person.ref === wanted)?.id ?? scope.value;
+    if (wanted && scope.value === auth.user.id) awaited = wanted;
     load();
-    loadFormer(wanted);
+    loadFormer();
     window.addEventListener('smack-attendance', refresh);
     window.addEventListener('smack-leave', refresh);
 });
@@ -165,14 +169,16 @@ onBeforeUnmount(() => {
 });
 
 watch([month, scope], () => { pickedDay.value = null; });
-watch([month, scope, tab], ([, , nextTab], [, , previousTab]) => {
-    const person = scope.value === auth.user.id ? undefined : everyone.value ? 'everyone' : people.value.find((entry) => entry.id === scope.value)?.ref;
+watch([month, scope, tab], ([, nextScope, nextTab], [, previousScope, previousTab]) => {
+    if (nextScope !== previousScope) awaited = '';
+    const person = awaited || (scope.value === auth.user.id ? undefined : everyone.value ? 'everyone' : people.value.find((entry) => entry.id === scope.value)?.ref);
     router.replace({ query: { ...route.query, month: month.value, person, tab: nextTab === 'overview' ? undefined : nextTab } });
     if (nextTab === 'ledger' && previousTab !== 'ledger') return;
     load();
 });
 // Someone who may no longer see the others is back on their own month.
 watch(manager, (allowed) => {
+    if (allowed) loadFormer();
     if (!allowed) {
         scope.value = auth.user.id;
         if (tab.value === 'team') tab.value = 'overview';
@@ -190,9 +196,11 @@ async function load({ quiet = false } = {}) {
 
     const mine = ++asked;
     const totals = everyone.value || tab.value === 'team';
-    loading.value = !quiet;
+    // News from the office does not turn a load someone waits for into a silent one.
+    const silent = quiet && !loading.value;
+    loading.value = !silent;
     // One person's hours never stand under the next one's name.
-    if (!quiet) {
+    if (!silent) {
         rows.value = [];
         leave.value = [];
         team.value = null;
@@ -210,7 +218,7 @@ async function load({ quiet = false } = {}) {
             leave.value = data.leave;
         }
     } catch (error) {
-        if (mine === asked && !quiet) toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 3500 });
+        if (mine === asked && !silent) toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 3500 });
     } finally {
         if (mine === asked) loading.value = false;
     }
@@ -221,15 +229,17 @@ function refresh() {
     ledger.value?.reload();
 }
 
-async function loadFormer(wanted) {
+async function loadFormer() {
     if (!manager.value) return;
     try {
         const { data } = await api.get(`/workspaces/${office.slug}/attendance/former`);
         former.value = data.people;
-        const person = former.value.find((entry) => entry.ref === wanted);
+        const person = former.value.find((entry) => entry.ref === awaited);
         if (person) scope.value = person.id;
     } catch {
         // Everyone who is still here can be chosen without it.
+    } finally {
+        formerReady.value = true;
     }
 }
 
@@ -591,7 +601,7 @@ function pickDay(cell) {
                 </TabPanel>
 
                 <TabPanel value="ledger">
-                    <AttendanceLedger ref="ledger" :people="people" :day-state="dayState" @inspect="inspectRow" />
+                    <AttendanceLedger ref="ledger" :people="people" :people-ready="formerReady" :sees-everyone="manager" :day-state="dayState" @inspect="inspectRow" />
                 </TabPanel>
 
                 <TabPanel value="team" v-if="manager">

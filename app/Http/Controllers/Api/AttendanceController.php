@@ -209,18 +209,14 @@ class AttendanceController extends ApiController
     }
 
     /** What those days add up to, for each person and each date. */
-    public function summary(Request $request, AttendanceLedger $ledger, LeaveCalendar $calendar)
+    public function summary(Request $request, AttendanceLedger $ledger)
     {
-        $workspace = $this->workspace($request);
-        $filter = $this->filter($request);
+        $summary = $ledger->summary($this->workspace($request), $this->filter($request));
 
-        return response()->json([
-            ...$ledger->summary($workspace, $filter),
-            'leave' => $this->presentLeave($calendar->between($workspace, $filter->from->toDateString(), $filter->to->toDateString(), $filter->people)),
-        ]);
+        return response()->json([...$summary, 'leave' => $this->presentLeave($summary['leave'])]);
     }
 
-    /** People with attendance here who have left: their days are still in the ledger, so they can be chosen. */
+    /** People who left and still have days or leave here, so they can be chosen. */
     public function former(Request $request)
     {
         $workspace = $this->workspace($request);
@@ -230,7 +226,9 @@ class AttendanceController extends ApiController
         }
 
         $people = User::query()
-            ->whereIn('id', AttendanceDay::query()->where('workspace_id', $workspace->id)->select('user_id'))
+            ->where(fn ($known) => $known
+                ->whereIn('id', AttendanceDay::query()->where('workspace_id', $workspace->id)->select('user_id'))
+                ->orWhereIn('id', LeaveDay::query()->where('workspace_id', $workspace->id)->select('user_id')))
             ->whereNotIn('id', WorkspaceMember::query()->where('workspace_id', $workspace->id)->select('user_id'))
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'avatar_color']);
@@ -260,8 +258,8 @@ class AttendanceController extends ApiController
         $days = $ledger->days($workspace, $filter);
         $count = (clone $days)->count();
 
-        // The workbook is made in memory.
-        if ($count > self::MOST_EXPORTED) {
+        // The workbook is made in memory. One month of a large office always fits.
+        if ($count > self::MOST_EXPORTED && ! $filter->wholeMonth()) {
             throw ValidationException::withMessages([
                 'from' => 'That is '.number_format($count).' days, and one file holds '.number_format(self::MOST_EXPORTED).'. Choose fewer people or a shorter period.',
             ]);

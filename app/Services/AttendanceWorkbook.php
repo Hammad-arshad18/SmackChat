@@ -128,7 +128,7 @@ class AttendanceWorkbook
         $leave = $this->leave->between($workspace, $start->toDateString(), $end->toDateString(), $filter->people)->groupBy('user_id');
         $standardHours = $this->hours($workspace->standardDayMinutes());
         $expectedHours = $this->hours($workingDays * $workspace->standardDayMinutes());
-        $people = $this->people($workspace, $filter, $lines);
+        $people = $this->people($workspace, $filter, $lines, $leave->keys());
 
         $this->write($sheet, 1, [$filter->wholeMonth() ? 'Month' : 'Dates', $this->period($filter)]);
         $this->write($sheet, 2, ['Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end)]);
@@ -194,9 +194,10 @@ class AttendanceWorkbook
 
     /**
      * @param  Collection<int, array{day: AttendanceDay, presented: array<string, mixed>}>  $lines
+     * @param  Collection<int, int>  $onLeave  user ids
      * @return list<array{id: int, name: string, email: string, worked: int}>
      */
-    private function people(Workspace $workspace, LedgerFilter $filter, Collection $lines): array
+    private function people(Workspace $workspace, LedgerFilter $filter, Collection $lines, Collection $onLeave): array
     {
         $people = [];
 
@@ -216,6 +217,11 @@ class AttendanceWorkbook
                 ];
             }
             $people[$id]['worked'] += (int) $line['presented']['counted_minutes'];
+        }
+
+        // Someone who left and was only on leave in these dates.
+        foreach (User::query()->whereKey($onLeave->diff(array_keys($people)))->get() as $user) {
+            $people[$user->id] = $this->person($user, 0);
         }
 
         $rows = array_values($people);

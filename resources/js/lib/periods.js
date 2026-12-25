@@ -32,3 +32,10 @@ export function periodOf({ from, to }, today) {
         return dates?.from === from && dates.to === to;
     })?.value || 'custom';
 }
+
+/** The first day that no longer belongs to the year from a date. */
+export function yearAfter(date) {
+    const [year, month, day] = date.split('-').map(Number);
+
+    return at(year + 1, month - 1, day);
+}

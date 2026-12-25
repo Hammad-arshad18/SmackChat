@@ -5,14 +5,18 @@ import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import DateField from '@/components/DateField.vue';
 import PersonAvatar from '@/components/PersonAvatar.vue';
-import { periodDates, periodOf, PERIODS } from '@/lib/periods';
+import { periodDates, periodOf, PERIODS, yearAfter } from '@/lib/periods';
 import { useOfficeStore } from '@/stores/office';
 import { formatClock, formatDay, isoDateInZone, minutesLabel } from '@/time';
 
 /** Attendance days, a page at a time, or added up for each person. The filters live in the address. */
 const props = defineProps({
-    /** Everyone who can be chosen, former teammates too. Empty for someone who sees only their own days. */
+    /** Everyone who can be chosen, former teammates too. */
     people: { type: Array, default: () => [] },
+    /** False until the former teammates are in `people` as well. */
+    peopleReady: { type: Boolean, default: false },
+    /** Without it someone sees only their own days, and there is no one to choose. */
+    seesEveryone: { type: Boolean, default: false },
     dayState: { type: Function, required: true },
 });
 const emit = defineEmits(['inspect']);
@@ -38,9 +42,9 @@ const filter = reactive({
     from: isDay(route.query.from) ? route.query.from : start.from,
     to: isDay(route.query.to) ? route.query.to : start.to,
     /** Refs, as they stand in the address. */
-    people: String(route.query.people || '').split(',').filter(Boolean),
+    people: props.seesEveryone ? String(route.query.people || '').split(',').filter(Boolean) : [],
     status: statuses.some((option) => option.value === route.query.status) ? route.query.status : null,
-    view: route.query.view === 'people' ? 'people' : 'days',
+    view: props.seesEveryone && route.query.view === 'people' ? 'people' : 'days',
 });
 const period = ref(periodOf(filter, today()));
 const page = reactive({ number: 1, size: 25, sort: 'date', order: -1 });
@@ -49,13 +53,17 @@ const total = ref(0);
 const summary = ref([]);
 const loading = ref(false);
 const failed = ref(false);
-const seesEveryone = computed(() => props.people.length > 0);
 const filtered = computed(() => Boolean(filter.people.length || filter.status || period.value !== 'month'));
-const rangeProblem = computed(() => {
+/** Someone in the address who is not among the people: without them the answer would be about everyone. */
+const unknown = computed(() => filter.people.some((ref) => !props.people.some((person) => person.ref === ref)));
+const problem = computed(() => {
     if (!filter.from || !filter.to) return 'Choose both dates.';
+    if (filter.from > filter.to) return 'The first date is after the last.';
+    if (yearAfter(filter.from) <= filter.to) return 'Choose a period of one year or less.';
 
-    return filter.from > filter.to ? 'The first date is after the last.' : '';
+    return unknown.value && props.peopleReady ? 'Someone in this filter could not be found. Choose people again.' : '';
 });
+const ready = () => !problem.value && !unknown.value;
 
 /** What the server is asked for, by the table and by the export. */
 function params() {
@@ -71,10 +79,25 @@ function params() {
 
 let asked = 0;
 
+function empty() {
+    rows.value = [];
+    summary.value = [];
+    total.value = 0;
+}
+
 async function load({ quiet = false } = {}) {
-    if (rangeProblem.value) return;
+    if (!ready()) {
+        // Nothing stands under filters it does not belong to.
+        asked += 1;
+        empty();
+        loading.value = !problem.value;
+        return;
+    }
+
     const mine = ++asked;
-    loading.value = !quiet;
+    // News from the office does not turn a load someone waits for into a silent one.
+    const silent = quiet && !loading.value;
+    loading.value = !silent;
 
     try {
         const daily = filter.view === 'days';
@@ -95,8 +118,10 @@ async function load({ quiet = false } = {}) {
         }
     } catch (error) {
         if (mine !== asked) return;
+        if (silent) return;
         failed.value = true;
-        if (!quiet) toast.add({ severity: 'error', summary: 'Ledger', detail: errorText(error), life: 3500 });
+        empty();
+        toast.add({ severity: 'error', summary: 'Ledger', detail: errorText(error), life: 3500 });
     } finally {
         if (mine === asked) loading.value = false;
     }
@@ -128,7 +153,7 @@ function onSort(event) {
 /** From one line for a person to their days. */
 function openPerson(person) {
     const known = props.people.find((entry) => entry.id === person.user_id);
-    Object.assign(filter, { view: 'days', people: known ? [known.ref] : [] });
+    if (known) Object.assign(filter, { view: 'days', people: [known.ref] });
 }
 
 const memberOf = (id) => office.members.find((person) => person.id === id);
@@ -148,12 +173,15 @@ watch(filter, () => {
     load();
 });
 // Former teammates come a moment later, and the address may name one.
-watch(() => props.people.length, () => {
+watch([() => props.peopleReady, unknown], () => {
     if (filter.people.length) load();
+});
+watch(() => props.seesEveryone, (allowed) => {
+    if (!allowed) Object.assign(filter, { view: 'days', people: [] });
 });
 
 onMounted(load);
-defineExpose({ reload: () => load({ quiet: true }), params, ready: () => !rangeProblem.value });
+defineExpose({ reload: () => load({ quiet: true }), params, ready });
 </script>
 
 <template>
@@ -204,7 +232,7 @@ defineExpose({ reload: () => load({ quiet: true }), params, ready: () => !rangeP
             <Select v-model="filter.status" :options="statuses" option-label="label" option-value="value" aria-label="Status" placeholder="All statuses" />
             <Button v-if="filtered" label="Clear" icon="pi pi-filter-slash" text size="small" severity="secondary" @click="clearFilters" />
         </header>
-        <p v-if="rangeProblem" class="ledger-problem" role="alert">{{ rangeProblem }}</p>
+        <p v-if="problem" class="ledger-problem" role="alert">{{ problem }}</p>
         <p v-else class="ledger-range">{{ formatDay(filter.from) }} – {{ formatDay(filter.to) }}</p>
 
         <DataTable

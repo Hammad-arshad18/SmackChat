@@ -26,9 +26,12 @@ class AttendanceLedger
             ->where('work_date', '>=', $filter->from->toDateString())
             ->where('work_date', '<', $filter->to->copy()->addDay()->toDateString())
             ->when($filter->people !== null, fn (Builder $query) => $query->whereIn('user_id', $filter->people))
-            ->when($filter->status, fn (Builder $query, string $status) => in_array($status, ['missing_checkout', 'needs_review'], true)
-                ? $query->where($status, true)
-                : $query->where('status', $status));
+            ->when($filter->status, fn (Builder $query, string $status) => match ($status) {
+                'missing_checkout', 'needs_review' => $query->where($status, true),
+                // A day with one of those marks is stored as completed, and no list calls it that.
+                'completed' => $query->where('status', $status)->where('missing_checkout', false)->where('needs_review', false),
+                default => $query->where('status', $status),
+            });
     }
 
     /**
@@ -118,6 +121,7 @@ class AttendanceLedger
         return [
             'people' => $people,
             'dates' => array_values($dates),
+            'leave' => $leave,
             'totals' => [
                 'worked' => $people->sum('worked'),
                 'overtime' => $people->sum('overtime'),

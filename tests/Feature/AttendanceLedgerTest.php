@@ -98,6 +98,8 @@ class AttendanceLedgerTest extends TestCase
         $this->assertSame(2, $total("month=2026-11&people[]={$this->amal->id}"));
         $this->assertSame(1, $total("month=2026-11&people[]={$this->amal->id}&people[]={$this->bilal->id}&status=missing_checkout"));
         $this->assertSame(1, $total('from=2026-11-01&to=2026-12-31&status=needs_review'));
+        // Stored as completed, but no list calls it that.
+        $this->assertSame(2, $total('month=2026-11&status=completed'));
         // Only their own, whoever they ask for.
         $this->assertSame(1, $total("month=2026-11&people[]={$this->amal->id}", $this->bilal));
 
@@ -133,11 +135,18 @@ class AttendanceLedgerTest extends TestCase
     public function test_people_who_left_can_still_be_chosen(): void
     {
         $this->day($this->amal, '2026-11-02', 480);
-        WorkspaceMember::query()->where('user_id', $this->amal->id)->delete();
+        // Bilal was only ever on leave.
+        $this->leave($this->bilal, '2026-11-04');
+        WorkspaceMember::query()->whereIn('user_id', [$this->amal->id, $this->bilal->id])->delete();
 
-        $this->read('attendance/former')->assertJsonCount(1, 'people')->assertJsonPath('people.0.name', 'Amal');
-        $this->read('attendance/former', $this->bilal)->assertJsonCount(0, 'people');
+        $this->read('attendance/former')->assertJsonCount(2, 'people')->assertJsonPath('people.0.name', 'Amal');
+        $summary = $this->export('month=2026-11', 'attendance-'.$this->workspace->slug.'-2026-11.xlsx')->getSheetByName('Summary')->toArray(null, false, false);
+        $this->assertEquals(1, collect($summary)->keyBy(1)[$this->bilal->email][5] + collect($summary)->keyBy(1)[$this->bilal->email][6]);
         $this->read("attendance/ledger?month=2026-11&people[]={$this->amal->id}")->assertJsonPath('total', 1);
+
+        $member = User::factory()->create();
+        app(WorkspaceProvisioner::class)->admit($this->workspace, $member, 'member');
+        $this->read('attendance/former', $member)->assertJsonCount(0, 'people');
     }
 
     public function test_the_export_holds_what_was_filtered(): void
