@@ -27,6 +27,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | --- | --- |
 | `/login` | `AuthView.vue` |
 | `/invite/:token` | `InviteView.vue` |
+| `/app` | `RedirectHome.vue`: opens the person's workspace, or says so when they are in none |
 | `/w/:slug` | Today, `LoungeView.vue` |
 | `/w/:slug/c/:channel` | `ChannelView.vue` |
 | `/w/:slug/attendance` | `AttendanceView.vue` |
