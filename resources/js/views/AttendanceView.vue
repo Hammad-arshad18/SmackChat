@@ -368,7 +368,20 @@ function selectPerson(personId) {
 function inspectRow(row) {
     selectedRow.value = row;
     detailOpen.value = true;
+    loadTimeline(row);
     loadTouches(row);
+}
+
+// The month has the hours of every day, not each punch. Those come when a day is opened.
+async function loadTimeline(row) {
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/attendance/days/${row.id}`);
+        if (selectedRow.value?.id === row.id && !fix.busy) {
+            selectedRow.value = { ...selectedRow.value, ...data.day };
+        }
+    } catch {
+        // The card is complete without it.
+    }
 }
 
 // Everything the machine recorded that day, also the touches that did not change the hours.

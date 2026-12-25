@@ -13,6 +13,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Extra access: the owner can give one member single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. See "Permissions".
 - Channels: `public`, `private`, `dm` (slug `dm-{pair}`, `dm_key` is the two user ids), `attendance` (the Timesheets ledger).
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
+- A private channel can keep sending for chosen people (`channels.posting` = `everyone` or `chosen`, `channel_user.can_post`). See "Who can send".
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
 - Threads, reactions, edit, delete, copy. Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
@@ -76,6 +77,14 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Download: `GET /attachments/{ref}/link` → a 10-minute link, for attachments with `direct: true`. `GET /attachments/{ref}` streams any file through this server and `POST …/attachments` still takes a multipart upload; the mobile app uses both.
 - `DELETE /attachments/{ref}`: the uploader, or `chat.moderate`. Deletes the object, then the row. Types and size limits: `smackchat.uploads` in `config/smackchat.php`.
 
+### Who can send
+
+- `PUT /workspaces/{slug}/channels/{channel}/posting` (`posting`: `everyone`|`chosen`, `poster_ids`), for people with `chat.moderate` who are in the channel. Private channels only. `POST /channels` takes the same two fields. Written to the audit log.
+- `ChannelAccess::assertCanPost` is the rule. It covers a new message, a thread reply, an edit, a file, the topic and description, and starting a huddle. Reading, reacting, deleting your own message and joining a huddle stay open to everyone in the channel. The owner, admins and people given `chat.moderate` can always send.
+- `GET /channels` returns `posting`, `poster_ids` and the viewer's own `can_post`. Clients hide the composer on `can_post: false`; the mobile app must do the same, or its sends get a 403.
+- A resend with a known `client_id` is answered before the rule is checked, so the outbox does not report a message that already arrived as failed.
+- Removing someone from the channel forgets that they could send. Choosing `everyone` clears the list.
+
 ## Mobile app (bearer tokens and native push)
 
 The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer token (`Authorization: Bearer <token>`), which every `auth:sanctum` route accepts.
@@ -132,6 +141,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - An office token (`ConnectorTokens`) is a JWT with no `exp`. `jti` is looked up on every call, so cancelling works at once. It locks to the first computer that uses it and opens only `/api/connector/*`. The signing key is drawn from `APP_KEY`: changing `APP_KEY` cancels every office token.
 - `attendance_punches` keeps every original punch and is never edited. `MachineAttendance::rebuild` works a day out from all its punches each time, so arrival order does not matter. While a day runs, punches alternate in and out and `completed` with `provisional: true` only means "out right now". After the cutoff (04:00, `attendance_cutoff_minutes`) the first is the check-in and the last that counted the check-out, and `smackchat:close-days` posts it to Timesheets once. Breaks count only when the machine recorded a break.
 - Once the office's working hours have ended (`work_end`, on a day the office is open) a punch is always a check-out, never a way back in. Another within 5 minutes of being out changes nothing; a later one moves the check-out to its own time, so the time between is worked. The cutoff then settles the same hours the day showed. On a day off there is no end of day and punches go on alternating.
+- `GET attendance?month=` lists days without coordinates, IPs, `events`, `version`, `office_id` or `standard_day_minutes`; `GET attendance/days/{day}` has one day in full. `mine=1` gives only the viewer's own days: use it wherever the team is not shown, as Today does.
 - `GET attendance/days/{day}/touches` lists every punch of a day with `counted`: the event it became (`check_in`, `check_out`, `break_in`, `break_out`) or null when it changed nothing. It is for the person's own day and for `attendance.view`; the day card shows it.
 - While someone is in on machine punches alone (`source: machine`, `open` or `on_break`), `hours_pending` is true and the hours are as of the connector's last healthy heartbeat (`attendance_connectors.synced_at`), because the check-out can arrive late. Clients show the same card with that figure standing still: no running clock.
 - One punch all day is `missing_checkout` with zero hours. Hours are never guessed. A manager corrects it (`PUT attendance/days/{day}`), and a corrected day is never rebuilt.
@@ -165,7 +175,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | E2E | `app/Support/E2eSealer.php`, `resources/js/e2e.js`, `E2eController` |
 | URL tokens | `app/Support/OpaqueId.php` |
 | Chat files | `AttachmentController`, `ChatFiles`, `UploadRules`, `resources/js/lib/uploads.js`, `attachments.js` |
-| Channels | `ChannelController`, `ChannelAccess` |
+| Channels | `ChannelController`, `ChannelAccess`, `ChannelPosting.vue` |
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
@@ -182,7 +192,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

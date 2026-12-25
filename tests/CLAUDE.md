@@ -9,6 +9,7 @@ php artisan test --filter=test_name_or_class
 ## Where a test goes
 
 - `Feature/OfficeChatTest.php`: chat, attachments, attendance, schedule, people, plans.
+- `Feature/ChannelPostingTest.php`: who can send in a private channel, and what the others can still do.
 - `Feature/CallsTest.php`: huddles and signaling.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.
 - `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, and the days they become.

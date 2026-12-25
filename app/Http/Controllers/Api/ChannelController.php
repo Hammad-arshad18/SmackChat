@@ -6,6 +6,7 @@ use App\Models\Channel;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\AblyPublisher;
+use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
 use App\Services\MessageCipher;
 use App\Support\Permissions;
@@ -20,6 +21,7 @@ class ChannelController extends ApiController
     {
         $workspace = $this->workspace($request);
         $user = $request->user();
+        $moderates = $this->membership($request)->allows(Permissions::CHAT_MODERATE);
 
         $channels = Channel::query()
             ->with('members:id,name,avatar_color,avatar_path,updated_at')
@@ -60,7 +62,7 @@ class ChannelController extends ApiController
             ->get()
             ->mapWithKeys(fn ($row) => [(int) $row->channel_id => (int) $row->unread_count]);
 
-        $payload = $channels->map(function (Channel $channel) use ($user, $latest, $unreadCounts, $cipher) {
+        $payload = $channels->map(function (Channel $channel) use ($user, $moderates, $latest, $unreadCounts, $cipher) {
             $message = $latest->get($channel->id);
             $excerpt = null;
 
@@ -75,6 +77,9 @@ class ChannelController extends ApiController
 
             $others = $channel->members->where('id', '!=', $user->id)->values();
             $label = $channel->name;
+            $posterIds = $channel->limitsPosting()
+                ? $channel->members->filter(fn (User $person) => (bool) $person->pivot->can_post)->pluck('id')->values()
+                : collect();
 
             if ($channel->type === Channel::DM) {
                 $label = $others->first()->name ?? 'Direct message';
@@ -100,6 +105,9 @@ class ChannelController extends ApiController
                     'avatar_url' => $person->avatarUrl(),
                 ])->values()->all(),
                 'member_ids' => $channel->members->pluck('id')->values()->all(),
+                'posting' => $channel->posting,
+                'poster_ids' => $posterIds->all(),
+                'can_post' => ! $channel->limitsPosting() || $moderates || $posterIds->contains($user->id),
             ];
         })->values();
 
@@ -115,9 +123,18 @@ class ChannelController extends ApiController
             'private' => ['sometimes', 'boolean'],
             'member_ids' => ['array'],
             'member_ids.*' => ['integer'],
+            'posting' => ['sometimes', Rule::in([Channel::POSTING_EVERYONE, Channel::POSTING_CHOSEN])],
+            'poster_ids' => ['array'],
+            'poster_ids.*' => ['integer'],
         ]);
 
         $type = ($data['private'] ?? false) ? Channel::PRIVATE : Channel::PUBLIC;
+        $limited = $type === Channel::PRIVATE && ($data['posting'] ?? null) === Channel::POSTING_CHOSEN;
+
+        if ($limited) {
+            $this->requirePermission($request, Permissions::CHAT_MODERATE);
+        }
+
         $slug = $access->uniqueSlug($workspace, $data['name']);
 
         $channel = Channel::query()->create([
@@ -146,6 +163,10 @@ class ChannelController extends ApiController
             $id => ['last_read_at' => now()],
         ])->all());
 
+        if ($limited) {
+            $access->setPosting($channel, Channel::POSTING_CHOSEN, $data['poster_ids'] ?? []);
+        }
+
         $ably->publishWorkspace($workspace->id, 'channel.created', ['channel_id' => $channel->id]);
 
         return response()->json(['slug' => $channel->slug], 201);
@@ -155,6 +176,7 @@ class ChannelController extends ApiController
     {
         $model = $access->find($this->workspace($request), $channel);
         $access->assertCanView($model, $request->user());
+        $access->assertCanPost($model, $request->user());
 
         $data = $request->validate([
             'topic' => ['nullable', 'string', 'max:160'],
@@ -209,6 +231,33 @@ class ChannelController extends ApiController
         $ably->announce($workspaceModel->id, 'channel.changed');
 
         return response()->json(['member_ids' => $model->members()->pluck('users.id')->values()]);
+    }
+
+    /** Who can send in a private channel: everyone in it, or the people chosen here. */
+    public function updatePosting(Request $request, string $workspace, string $channel, ChannelAccess $access, AuditLogger $audit, AblyPublisher $ably)
+    {
+        $this->requirePermission($request, Permissions::CHAT_MODERATE);
+        $workspaceModel = $this->workspace($request);
+        $model = $access->find($workspaceModel, $channel);
+        $access->assertCanView($model, $request->user());
+        abort_unless($model->type === Channel::PRIVATE, 422, 'Only a private channel can limit who sends messages.');
+
+        $data = $request->validate([
+            'posting' => ['required', Rule::in([Channel::POSTING_EVERYONE, Channel::POSTING_CHOSEN])],
+            'poster_ids' => ['array'],
+            'poster_ids.*' => ['integer', Rule::exists('channel_user', 'user_id')->where('channel_id', $model->id)],
+        ]);
+
+        $access->setPosting($model, $data['posting'], $data['poster_ids'] ?? []);
+        $posterIds = $model->members()->wherePivot('can_post', true)->pluck('users.id')->values();
+
+        $audit->record('channel.posting_changed', $workspaceModel, $request->user(), [
+            'posting' => $model->posting,
+            'poster_ids' => $posterIds->all(),
+        ], $model, $request);
+        $ably->announce($workspaceModel->id, 'channel.changed');
+
+        return response()->json(['posting' => $model->posting, 'poster_ids' => $posterIds]);
     }
 
     public function markAllRead(Request $request, ChannelAccess $access)

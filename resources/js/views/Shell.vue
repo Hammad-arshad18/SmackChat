@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
+import ChannelPosting from '@/components/ChannelPosting.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
@@ -40,7 +41,8 @@ const permissionsBusy = ref(false);
 const busy = ref(false);
 const notifications = ref(null);
 const quickMenu = ref(null);
-const channelForm = ref({ name: '', description: '', private: false, member_ids: [] });
+const blankChannel = () => ({ name: '', description: '', private: false, member_ids: [], posting: 'everyone', poster_ids: [] });
+const channelForm = ref(blankChannel());
 const dmUser = ref(null);
 const workspaceForm = ref({ name: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
 // Any request keeps someone shown as online, so this is for a tab that is not asking for anything.
@@ -311,7 +313,7 @@ async function createChannel() {
         const name = channelForm.value.name.trim();
         const { data } = await api.post(`/workspaces/${office.slug}/channels`, channelForm.value);
         channelOpen.value = false;
-        channelForm.value = { name: '', description: '', private: false, member_ids: [] };
+        channelForm.value = blankChannel();
         await office.refreshChannels();
         router.push(`/w/${office.slug}/c/${data.slug}`);
         toast.add({
@@ -639,6 +641,12 @@ function openNotifications(event) {
                         </div>
                     </template>
                 </MultiSelect>
+                <ChannelPosting
+                    v-if="channelForm.private && office.can('chat.moderate')"
+                    v-model:posting="channelForm.posting"
+                    v-model:poster-ids="channelForm.poster_ids"
+                    :people="office.members.filter((person) => channelForm.member_ids.includes(person.id))"
+                />
                 <div class="dialog-actions">
                     <Button label="Cancel" text severity="secondary" type="button" @click="channelOpen = false" />
                     <Button type="submit" label="Create channel" icon="pi pi-arrow-right" :loading="busy" />

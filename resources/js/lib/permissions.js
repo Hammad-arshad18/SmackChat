@@ -33,7 +33,7 @@ export const PERMISSION_GROUPS = [
     {
         label: 'Chat and workspace',
         items: [
-            { key: 'chat.moderate', label: 'Moderate chat', help: 'Delete anyone\'s messages and remove people from private channels they are in.' },
+            { key: 'chat.moderate', label: 'Moderate chat', help: 'Delete anyone\'s messages. In private channels they are in, remove people and choose who can send.' },
             { key: 'workspace.manage', label: 'Edit the workspace', help: 'The name, timezone, and company logo.' },
         ],
     },

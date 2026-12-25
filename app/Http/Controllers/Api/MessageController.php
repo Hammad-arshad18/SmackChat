@@ -236,7 +236,8 @@ class MessageController extends ApiController
         abort_if($message->deleted_at !== null, 422, 'Deleted messages cannot take reactions.');
 
         $data = $request->validate([
-            'emoji' => ['required', 'string', 'max:16'],
+            // No words: someone who may only react must not be able to write with it. ℹ counts as a letter.
+            'emoji' => ['required', 'string', 'max:16', 'not_regex:/(?!ℹ)\p{L}|\s/u'],
             // Without `on` this toggles. With it, the reaction ends up on or off,
             // so the offline outbox can send it again without flipping it back.
             'on' => ['sometimes', 'boolean'],

@@ -112,10 +112,12 @@ class AttachmentController extends ApiController
         );
     }
 
+    /** The channel a file is being added to. */
     private function channel(Request $request, string $slug): Channel
     {
         $channel = $this->access->find($this->workspace($request), $slug);
         $this->access->assertCanView($channel, $request->user());
+        $this->access->assertCanPost($channel, $request->user());
 
         return $channel;
     }

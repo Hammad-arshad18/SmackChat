@@ -311,11 +311,16 @@ export const useOfficeStore = defineStore('office', {
             }
 
             const sawEveryone = this.can('attendance.view');
+            const moderated = this.can('chat.moderate');
             this.workspace = { ...before, role: viewer.role, permissions: viewer.permissions };
 
             if (this.can('attendance.view') !== sawEveryone) {
                 await this.refreshFloor();
                 window.dispatchEvent(new CustomEvent('smack-attendance'));
+            }
+            // Whether they can send in a limited channel comes with the channel list.
+            if (this.can('chat.moderate') !== moderated) {
+                await this.refreshChannels();
             }
         },
         async updateLogo(file) {
@@ -342,12 +347,13 @@ export const useOfficeStore = defineStore('office', {
         async refreshFloor() {
             await this.loadFloor().catch(() => {});
         },
+        /** The viewer's own days. The team's month is for the Attendance page, which asks for it itself. */
         async loadMonth(month) {
             if (!this.slug) {
                 return [];
             }
 
-            const { data } = await api.get(`/workspaces/${this.slug}/attendance`, { params: { month } });
+            const { data } = await api.get(`/workspaces/${this.slug}/attendance`, { params: { month, mine: 1 } });
             this.monthRows = data.rows;
             this.loadedMonth = month;
 

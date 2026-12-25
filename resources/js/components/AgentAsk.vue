@@ -332,6 +332,13 @@ async function handoff(plan, steps) {
         slug = data.slug;
     }
 
+    // The steps run in the channel's composer. Without one they would wait, and be sent the day it appears.
+    const channel = office.channels.find((item) => item.slug === slug);
+    if (steps.length && channel?.can_post === false) {
+        outcome.value = { kicker: channel.label, body: 'Only chosen people can send messages there. You can read and react.' };
+        return;
+    }
+
     saveAgentFollowup(steps.map((step) => ({ ...step, channelSlug: slug })));
     await router.push(`/w/${office.slug}/c/${slug}`);
     request.value = '';

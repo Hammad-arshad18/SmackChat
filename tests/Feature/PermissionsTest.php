@@ -42,6 +42,27 @@ class PermissionsTest extends TestCase
         $provisioner->admit($this->workspace, $this->worker, 'member');
     }
 
+    public function test_the_month_lists_days_without_places_and_one_day_has_the_rest(): void
+    {
+        foreach ([$this->owner, $this->worker] as $person) {
+            $this->actingAs($person)->postJson($this->url('attendance/punch'), ['action' => 'check_in'])->assertOk();
+        }
+        $month = fn (User $by, string $extra = '') => $this->actingAs($by)->getJson($this->url('attendance?month='.now()->format('Y-m').$extra))->assertOk();
+
+        $rows = $month($this->owner)->assertJsonCount(2, 'rows')->json('rows');
+        foreach (['check_in_ip', 'check_in_latitude', 'check_out_longitude', 'events'] as $field) {
+            $this->assertArrayNotHasKey($field, $rows[0]);
+        }
+        $month($this->owner, '&mine=1')->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.user_id', $this->owner->id);
+        // Asking for more than your own gives no more.
+        $month($this->worker, '&mine=0')->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.user_id', $this->worker->id);
+
+        $day = $this->url('attendance/days/'.collect($rows)->firstWhere('user_id', $this->worker->id)['id']);
+        $this->actingAs($this->owner)->getJson($day)->assertOk()->assertJsonPath('day.events.0.type', 'check_in');
+        $this->actingAs($this->worker)->getJson($day)->assertOk();
+        $this->actingAs($this->hr)->getJson($day)->assertForbidden();
+    }
+
     public function test_only_the_owner_gives_access_and_only_to_a_member(): void
     {
         $url = $this->url("members/{$this->hr->id}/permissions");

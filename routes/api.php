@@ -121,6 +121,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/channels/read-all', [ChannelController::class, 'markAllRead']);
         Route::patch('/channels/{channel}', [ChannelController::class, 'update']);
         Route::put('/channels/{channel}/members', [ChannelController::class, 'syncMembers']);
+        Route::put('/channels/{channel}/posting', [ChannelController::class, 'updatePosting'])->middleware('throttle:presence');
         Route::post('/channels/{channel}/read', [ChannelController::class, 'markRead']);
         Route::post('/dms', [ChannelController::class, 'direct'])->middleware('throttle:presence');
         Route::get('/channels/{channel}/keys', [E2eController::class, 'show']);
@@ -167,6 +168,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::put('/attendance/days/{day}', [AttendanceController::class, 'correct'])->whereNumber('day')->middleware('throttle:presence');
         Route::post('/attendance/days/{day}/review', [AttendanceController::class, 'review'])->whereNumber('day')->middleware('throttle:presence');
+        Route::get('/attendance/days/{day}', [AttendanceController::class, 'show'])->whereNumber('day');
         Route::get('/attendance/days/{day}/touches', [AttendanceController::class, 'touches'])->whereNumber('day');
         Route::get('/attendance/today', [AttendanceController::class, 'today']);
         Route::get('/attendance/floor', [AttendanceController::class, 'floor']);
