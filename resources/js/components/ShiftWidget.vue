@@ -4,7 +4,7 @@ import { useToast } from '@/toast';
 import { errorText } from '@/api';
 import { placeNeeds } from '@/lib/place';
 import { useOfficeStore } from '@/stores/office';
-import { formatClock, isAttendanceOffDay, minutesLabel, shiftEnd, shiftTotals, durationClock, wallClockLabel, workPortions } from '@/time';
+import { formatClock, isAttendanceOffDay, minutesLabel, shiftTotals, durationClock, wallClockLabel, workPortions } from '@/time';
 
 const props = defineProps({
     variant: { type: String, default: 'compact' },
@@ -17,18 +17,20 @@ const busy = ref(false);
 let timer;
 
 const status = computed(() => office.today?.status || 'idle');
-const totals = computed(() => shiftTotals(office.today?.events || [], shiftEnd(office.today, tick.value)));
+const totals = computed(() => shiftTotals(office.today?.events || [], tick.value));
 const standardMinutes = computed(() => {
     const expected = office.workspace?.standard_day_minutes || office.today?.standard_day_minutes || 480;
 
     return Math.max(60, expected);
 });
-// Checked in at the machine: nobody knows the hours until it sends the check-out, so no clock runs.
+// Checked in at the machine: the hours are as of its last report. They stand still, nothing ticks.
 const pending = computed(() => Boolean(office.today?.hours_pending));
+const workClock = computed(() => (pending.value ? office.today.work_label : durationClock(totals.value.workSeconds)));
+const breakClock = computed(() => (pending.value ? office.today.break_label : durationClock(totals.value.breakSeconds)));
 const breakAllowanceMinutes = computed(() => Math.max(0, office.workspace?.break_allowance_minutes || 0));
-const breakTakenMinutes = computed(() => Math.floor(totals.value.breakSeconds / 60));
+const breakTakenMinutes = computed(() => (pending.value ? office.today.break_minutes : Math.floor(totals.value.breakSeconds / 60)));
 const workedMinutes = computed(() => {
-    if (status.value === 'completed') {
+    if (status.value === 'completed' || pending.value) {
         return office.today?.work_minutes || 0;
     }
 
@@ -56,17 +58,13 @@ const dayPlan = computed(() => {
 const outForNow = computed(() => status.value === 'completed' && office.today?.provisional && office.today?.check_out_at);
 const stateLabel = computed(() => (outForNow.value ? `Out since ${formatClock(office.today.check_out_at)}` : {
     idle: 'Not checked in',
-    open: pending.value ? 'Checked in' : 'On the clock',
+    open: 'On the clock',
     on_break: 'On a break',
     completed: 'Day complete',
 }[status.value]) || 'Not checked in');
 const stateDetail = computed(() => {
     if (status.value === 'idle') {
         return dayPlan.value;
-    }
-
-    if (pending.value) {
-        return 'Your hours are added when you check out';
     }
 
     if (status.value === 'completed') {
@@ -79,20 +77,14 @@ const stateDetail = computed(() => {
             : '';
         const extra = overtimeMinutes.value > 0 ? ` · ${minutesLabel(overtimeMinutes.value)} overtime` : '';
 
-        return `${durationClock(totals.value.breakSeconds)} on break${allowance}${extra}`;
+        return `${breakClock.value} on break${allowance}${extra}`;
     }
 
     if (overtimeMinutes.value > 0) {
-        return `${durationClock(totals.value.workSeconds)} today · ${minutesLabel(overtimeMinutes.value)} overtime`;
+        return `${workClock.value} today · ${minutesLabel(overtimeMinutes.value)} overtime`;
     }
 
-    return `${durationClock(totals.value.workSeconds)} today`;
-});
-const headline = computed(() => {
-    if (status.value === 'completed') return office.today?.work_label;
-    if (pending.value) return formatClock(status.value === 'on_break' ? events.value.at(-1)?.happened_at : office.today.check_in_at);
-
-    return durationClock(totals.value.workSeconds);
+    return `${workClock.value} today`;
 });
 const note = computed(() => {
     if (office.today?.missing_checkout) return 'No check-out was recorded. Ask a manager to correct it.';
@@ -157,13 +149,13 @@ async function punch(action) {
                     {{ stateLabel }}
                 </p>
                 <h2 v-if="variant === 'hero'" class="shift-time">
-                    {{ headline }}
+                    {{ status === 'completed' ? office.today?.work_label : workClock }}
                 </h2>
                 <p class="shift-detail">{{ stateDetail }}</p>
                 <Tag v-if="overtimeMinutes > 0" class="shift-ot" severity="warn" :value="`Overtime ${minutesLabel(overtimeMinutes)}`" icon="pi pi-hourglass" />
             </div>
             <Knob
-                v-if="variant === 'hero' && !pending"
+                v-if="variant === 'hero'"
                 :model-value="progress"
                 :size="112"
                 :stroke-width="9"
@@ -174,14 +166,14 @@ async function punch(action) {
         </header>
 
         <div v-if="variant === 'hero'" class="shift-progress">
-            <div v-if="!pending" class="shift-progress-labels">
+            <div class="shift-progress-labels">
                 <span>Shift progress</span>
                 <span>{{ minutesLabel(workedMinutes) }} / {{ minutesLabel(standardMinutes) }} work</span>
             </div>
-            <ProgressBar v-if="!pending" :value="progress" :show-value="false" class="shift-bar" />
+            <ProgressBar :value="progress" :show-value="false" class="shift-bar" />
             <div class="shift-progress-meta">
                 <span>{{ dayPlan }}</span>
-                <span v-if="!pending && status !== 'idle'">
+                <span v-if="status === 'open' || status === 'on_break' || status === 'completed'">
                     Break {{ status === 'completed' ? (office.today?.break_label || '0m') : minutesLabel(breakTakenMinutes) }}
                     <template v-if="breakAllowanceMinutes"> / {{ minutesLabel(breakAllowanceMinutes) }}</template>
                 </span>

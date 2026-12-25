@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class AttendanceDay extends Model
 {
@@ -87,12 +88,25 @@ class AttendanceDay extends Model
         return $this->source !== 'app' && $this->filed_at === null;
     }
 
-    /**
-     * Checked in at the machine and not out yet. The machine's punches can arrive late or never,
-     * so the time since the last one is not known to be work and is not counted.
-     */
+    /** Checked in at the machine and not out yet: the hours are the machine's to tell, not a clock's. */
     public function hoursPending(): bool
     {
         return $this->source === 'machine' && in_array($this->status, ['open', 'on_break'], true);
+    }
+
+    /**
+     * How far an open day's hours count. The machine's check-out can arrive late, so its days stop
+     * at the last moment its connector was in touch, and never run on while it is silent.
+     */
+    public function countedUntil(): Carbon
+    {
+        if (! $this->hoursPending()) {
+            return now();
+        }
+
+        $last = $this->events->max('happened_at') ?? $this->check_in_at;
+        $synced = $this->office?->connector?->synced_at;
+
+        return $synced?->gt($last) ? $synced : $last;
     }
 }

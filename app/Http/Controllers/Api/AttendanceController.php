@@ -35,7 +35,7 @@ class AttendanceController extends ApiController
         $date = now()->timezone($workspace->timezone)->toDateString();
 
         $rows = AttendanceDay::query()
-            ->with(['user', 'events', 'workspace'])
+            ->with(['user', 'events', 'workspace', 'office.connector'])
             ->where('workspace_id', $workspace->id)
             ->whereDate('work_date', $date)
             ->orderBy('user_id')
@@ -169,7 +169,7 @@ class AttendanceController extends ApiController
     private function query(Request $request, Carbon $start, Carbon $end)
     {
         $query = AttendanceDay::query()
-            ->with(['user', 'events', 'workspace', 'office'])
+            ->with(['user', 'events', 'workspace', 'office.connector'])
             ->where('workspace_id', $this->workspace($request)->id)
             ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
             ->orderBy('work_date')

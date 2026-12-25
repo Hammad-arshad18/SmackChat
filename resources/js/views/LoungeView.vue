@@ -8,14 +8,12 @@ import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
     currentMonth,
-    formatClock,
     formatFullDay,
     formatWeekday,
     greeting,
     isoDate,
     minutesLabel,
     isAttendanceOffDay,
-    shiftEnd,
     shiftTotals,
     startOfWeek,
     timeAgo,
@@ -49,11 +47,11 @@ const weekDays = computed(() => {
 });
 const standardMinutes = computed(() => office.workspace?.standard_day_minutes || office.today?.standard_day_minutes || 480);
 const liveWorkMinutes = computed(() => {
-    if (!office.today || office.today.status === 'completed') {
+    if (!office.today || office.today.status === 'completed' || office.today.hours_pending) {
         return office.today?.work_minutes || 0;
     }
 
-    return Math.floor(shiftTotals(office.today.events || [], shiftEnd(office.today, now.value)).workSeconds / 60);
+    return Math.floor(shiftTotals(office.today.events || [], now.value).workSeconds / 60);
 });
 const todayOffDay = computed(() => isAttendanceOffDay(office.today));
 const liveOvertimeMinutes = computed(() => workPortions(
@@ -148,12 +146,6 @@ const nextHoliday = computed(() => {
 });
 
 const summary = computed(() => {
-    if (office.today?.hours_pending) {
-        return office.today.status === 'on_break'
-            ? 'You are on a break. Enjoy it.'
-            : `You checked in at ${formatClock(office.today.check_in_at)}. Your hours are added when you check out.`;
-    }
-
     if (office.today?.status === 'open') {
         if (todayOffDay.value && liveOvertimeMinutes.value > 0) {
             return `This is an off day, so ${minutesLabel(liveOvertimeMinutes.value)} so far is overtime. Breaks are not counted.`;
