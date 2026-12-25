@@ -128,7 +128,9 @@ const pending = computed(() => unsent.value.filter((item) => !messages.value.som
 const pendingReplies = computed(() => unsentReplies.value.filter((item) => !replies.value.some((reply) => reply.client_id === item.id)));
 const isDm = computed(() => current.value?.type === 'dm');
 // A private channel can keep sending for chosen people. The server decides and enforces it.
-const canPost = computed(() => current.value?.can_post !== false);
+const canPost = computed(() => Boolean(current.value) && current.value.can_post !== false);
+const cannotPost = computed(() => (current.value ? 'Only chosen people can send messages here. You can read and react.' : 'You can no longer open this conversation.'));
+const narrow = window.matchMedia('(max-width: 1080px)');
 const channelCall = computed(() => (current.value ? calls.callFor(current.value.id) : null));
 // Starting a huddle rings everyone, so it goes with sending. Joining one does not.
 const canHuddle = computed(() => Boolean(current.value) && current.value.type !== 'attendance' && (canPost.value || Boolean(channelCall.value)));
@@ -304,7 +306,7 @@ watch(() => JSON.stringify([current.value?.id, current.value?.posting, current.v
     postingForm.poster_ids = [...(current.value?.poster_ids || [])];
 }, { immediate: true });
 
-watch(transcript.atEnd, () => readNow());
+watch([transcript.atEnd, () => Boolean(thread.value)], () => readNow());
 
 watch(canPost, (allowed) => {
     if (!allowed) editing.value = null;
@@ -337,7 +339,7 @@ watch(() => route.query.thread, async (id) => {
 });
 
 watch([() => current.value?.id, thread], () => {
-    reportViewing(current.value?.id ?? null, thread.value?.id ?? null);
+    reportViewing(current.value?.id ?? null, thread.value?.id ?? null, covered());
 }, { immediate: true });
 
 watch(searchQuery, (value) => {
@@ -400,7 +402,11 @@ async function load() {
         });
         chat.reopen();
     } else {
-        await chat.show(focusToken ? { focus: focusToken } : {});
+        const page = await chat.show(focusToken ? { focus: focusToken } : {});
+        // More is unread than one page holds: start where reading stopped.
+        if (here() && !focusToken && page?.first_unread_ref && !messages.value.some((message) => message.ref === page.first_unread_ref)) {
+            await chat.show({ focus: page.first_unread_ref });
+        }
     }
     if (!here()) return;
     unreadFrom.value = chat.state.firstUnreadId;
@@ -795,9 +801,14 @@ async function focusFromQuery() {
     return highlightMessage(parent.id);
 }
 
+/** On a narrow screen an open thread lies over the conversation. */
+function covered() {
+    return Boolean(thread.value) && narrow.matches;
+}
+
 /** The newest message is really on the screen, and the person is looking at it. */
 function reading() {
-    return here() && settled.value && document.visibilityState === 'visible' && document.hasFocus()
+    return here() && settled.value && !covered() && document.visibilityState === 'visible' && document.hasFocus()
         && transcript.atEnd.value && !history.hasNewer;
 }
 
@@ -809,6 +820,18 @@ function readNow({ always = false } = {}) {
     const news = chat.markRead();
     if (!news && !always && !current.value?.unread) return;
     if (current.value) current.value.unread = 0;
+    if (firstRead) tellRead();
+    // In a busy channel everyone who is looking would tell the server at the same moment, for each message.
+    else readTimer ??= setTimeout(tellRead, 1500 + Math.random() * 2500);
+    firstRead = false;
+}
+
+let firstRead = true;
+let readTimer = null;
+
+function tellRead() {
+    clearTimeout(readTimer);
+    readTimer = null;
     api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
 }
 
@@ -924,17 +947,35 @@ async function absorb(payload) {
     }
 }
 
+const unsavedEdit = (id) => `smack.draft.edit-${id}`;
+
+/** What was written the last time this message was edited, when that never got through. */
+function unsaved(message) {
+    try {
+        return JSON.parse(localStorage.getItem(unsavedEdit(message.id)));
+    } catch {
+        return null;
+    }
+}
+
 /** An edit waits for its answer. When it does not get through, the composer opens again with what was written. */
 async function saveEdit(document) {
     const message = editing.value;
     editing.value = null;
+    // Kept like a draft until the server has it: the person may leave, or the page may be loaded again.
+    try {
+        localStorage.setItem(unsavedEdit(message.id), JSON.stringify(document));
+    } catch {
+        /* private mode or full: it still opens again below */
+    }
 
     try {
         const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.patch(`/workspaces/${slug}/messages/${message.id}`, { sealed });
+        const { data } = await api.patch(`/workspaces/${slug}/messages/${message.id}`, { sealed }, { timeout: 30000 });
+        localStorage.removeItem(unsavedEdit(message.id));
         await absorb(data);
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Your change was not saved', detail: errorText(error), life: 4500 });
+        toast.add({ severity: 'error', summary: 'Your change was not saved', detail: `${errorText(error)} Edit the message again to find what you wrote.`, life: 6000 });
         if (here() && !editing.value) editing.value = { ...message, document, attempt: (message.attempt || 0) + 1 };
     }
 }
@@ -945,7 +986,7 @@ async function send({ document, attachments }) {
         return;
     }
 
-    sendMessage({ slug, channelId: current.value.id, document, attachments });
+    sendMessage({ slug, channelId: current.value.id, label: current.value.label, document, attachments });
     unreadFrom.value = null;
     // Written while reading old messages: it belongs at the end, so go there.
     if (history.hasNewer) await chat.show().catch(() => {});
@@ -957,7 +998,7 @@ async function sendReply({ document, attachments }) {
     if (!thread.value) return;
     const { timeline } = chat.state.thread;
 
-    sendMessage({ slug, channelId: current.value.id, parentId: thread.value.id, document, attachments });
+    sendMessage({ slug, channelId: current.value.id, label: current.value.label, parentId: thread.value.id, document, attachments });
     if (timeline.state.hasNewer) await timeline.show().catch(() => {});
     await nextTick();
     threadScroll.toEnd();
@@ -1048,8 +1089,13 @@ async function copyMessage(message) {
 
 function startEdit(message) {
     closeThread();
-    editing.value = message;
+    editing.value = { ...message, document: unsaved(message) || message.document };
     nextTick(() => composerRef.value?.focus());
+}
+
+function cancelEdit() {
+    localStorage.removeItem(unsavedEdit(editing.value.id));
+    editing.value = null;
 }
 
 function stacked(message, index, list) {
@@ -1260,6 +1306,7 @@ onBeforeUnmount(() => {
     stopListening();
     window.removeEventListener('focus', onLook);
     document.removeEventListener('visibilitychange', onLook);
+    if (readTimer) tellRead();
     leaveConversation(chat);
 });
 </script>
@@ -1480,11 +1527,11 @@ onBeforeUnmount(() => {
                 <div v-if="editing" class="editing-line">
                     <i class="pi pi-pencil" />
                     <span>Editing a message</span>
-                    <Button label="Cancel" link size="small" @click="editing = null" />
+                    <Button label="Cancel" link size="small" @click="cancelEdit" />
                 </div>
                 <p v-if="!canPost" class="composer-locked">
                     <i class="pi pi-lock" />
-                    <span>Only chosen people can send messages here. You can read and react.</span>
+                    <span>{{ cannotPost }}</span>
                 </p>
                 <Composer
                     v-else
@@ -1727,7 +1774,7 @@ onBeforeUnmount(() => {
                     </div>
                     <p v-if="!canPost" class="composer-locked">
                         <i class="pi pi-lock" />
-                        <span>Only chosen people can reply here.</span>
+                        <span>{{ cannotPost }}</span>
                     </p>
                     <Composer
                         v-else

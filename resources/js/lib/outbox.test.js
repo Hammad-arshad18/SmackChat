@@ -52,6 +52,14 @@ test('without a connection everything waits, survives a reload, and goes out lat
     assert.deepEqual(next.sent, ['a', 'b']);
 });
 
+test('a message that may have arrived is known as tried, also after a reload', async () => {
+    const { box, saved } = setup({ answers: { a: [offline()] } });
+    box.add(item('a'));
+    box.add(item('b'));
+    await assert.rejects(box.flush());
+    assert.deepEqual(saved().map((entry) => Boolean(entry.tried)), [true, false]);
+});
+
 test('a refused message says why, and does not hold up the ones after it', async () => {
     const { box, sent, refusals } = setup({ answers: { a: [answered(422, { message: 'Bad.', errors: { sealed: ['Too long.'] } })] } });
     box.add(item('a'));

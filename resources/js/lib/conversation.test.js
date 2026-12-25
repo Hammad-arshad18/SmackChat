@@ -112,6 +112,16 @@ test('too many changes load the conversation again', async () => {
     assert.equal(ids(chat.roots)[0], 400);
 });
 
+test('a reload that fails after too many changes is asked for again', async () => {
+    const { chat, next } = await opened({ messages: range(1, 3) });
+    const done = chat.sync();
+    (await next()).answer({ messages: [], reset: true, synced_at: 'T9' });
+    (await next()).fail(new Error('offline'));
+    await assert.rejects(done);
+    chat.sync();
+    assert.equal((await next()).params.since, 'T1');
+});
+
 test('a slow answer for one thread does not fill the next', async () => {
     const { chat, next } = await opened({ messages: range(1, 3) });
     const first = chat.openThread(chat.roots.find(1));

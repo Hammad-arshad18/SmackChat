@@ -120,6 +120,7 @@ class MessageHistoryTest extends TestCase
         $this->assertSame($first, $this->read(['peek' => 1])['first_unread_id']);
         $this->assertSame($first, $this->read(['peek' => 1])['first_unread_id']);
         $this->assertNotSame($own[0], $first);
+        $this->assertSame(OpaqueId::encode($first), $this->read(['peek' => 1])['first_unread_ref']);
 
         // Clients that do not say `peek` mark it read by loading it, as before.
         $this->assertSame($first, $this->read()['first_unread_id']);
@@ -136,6 +137,15 @@ class MessageHistoryTest extends TestCase
         $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/workspaces/{$slug}/channels/{$private}/messages?since=2020-01-01")
             ->assertForbidden();
+    }
+
+    public function test_a_message_kept_by_one_person_is_not_sent_as_another(): void
+    {
+        $party = E2eParty::register($this->actingAs($this->worker, 'sanctum'));
+        $slug = $this->general->workspace->slug;
+        $party->send($this, $slug, 'general', 'Mine.', ['sender_id' => $this->owner->id])->assertUnauthorized();
+        $this->assertSame(0, $this->general->messages()->count());
+        $party->send($this, $slug, 'general', 'Mine.', ['sender_id' => $this->worker->id])->assertCreated();
     }
 
     /** @return list<int> */

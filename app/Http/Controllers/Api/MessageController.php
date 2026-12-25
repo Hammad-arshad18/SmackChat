@@ -70,7 +70,9 @@ class MessageController extends ApiController
         $answer = $anchorId ? $history->around($query, $user, $anchorId) : $history->page($query, $user);
 
         if (! $parentId) {
-            $answer['first_unread_id'] = $history->firstUnread($model, $workspaceModel, $user);
+            $unread = $history->firstUnread($model, $workspaceModel, $user);
+            $answer['first_unread_id'] = $unread;
+            $answer['first_unread_ref'] = $unread ? OpaqueId::encode($unread) : null;
 
             if (! ($data['peek'] ?? false)) {
                 $model->members()->updateExistingPivot($user->id, ['last_read_at' => now()]);
@@ -166,7 +168,10 @@ class MessageController extends ApiController
             'attachment_ids.*' => ['integer'],
             // Made by the phone's offline outbox so a resend finds the first copy.
             'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'sender_id' => ['nullable', 'integer'],
         ]);
+        // A tab can hold a message of someone whose session was replaced by another person's.
+        abort_if(isset($data['sender_id']) && (int) $data['sender_id'] !== $request->user()->id, 401, 'Someone else is signed in now.');
 
         $payload = $writer->postSealed(
             $model,

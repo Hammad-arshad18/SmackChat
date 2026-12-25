@@ -42,8 +42,10 @@ export function registerWorker() {
         .catch(() => null);
 }
 
-export function reportViewing(channelId, threadId) {
+/** `covered`: on a narrow screen an open thread hides the conversation itself. */
+export function reportViewing(channelId, threadId, covered = false) {
     lastView = {
+        covered,
         channelId: channelId ? Number(channelId) : null,
         threadId: threadId ? Number(threadId) : null,
     };
@@ -60,7 +62,7 @@ export function isViewingMessage(channelId, parentId) {
         return Number(lastView.threadId) === Number(parentId);
     }
 
-    return true;
+    return !lastView.covered;
 }
 
 function broadcastView() {

@@ -15,7 +15,7 @@ const LOCK = 'smack-outbox';
 const GIVE_UP_AFTER = 30000;
 
 let active = null;
-const shown = reactive({ outbox: null });
+const shown = reactive({ outbox: null, slug: '' });
 
 function storageFor(userId) {
     const name = `${PREFIX}${userId}`;
@@ -60,6 +60,8 @@ export function startOutbox(office, userId, onRefused) {
                 const { data } = await api.post(`/workspaces/${item.slug}/channels/${channel.slug}/messages`, {
                     sealed,
                     client_id: item.id,
+                    // Someone else may have signed in from another tab since this was written.
+                    sender_id: userId,
                     parent_id: item.parentId,
                     attachment_ids: item.attachments.map((file) => file.id),
                 }, { timeout: GIVE_UP_AFTER });
@@ -82,7 +84,12 @@ export function startOutbox(office, userId, onRefused) {
     const poll = createPoll(outbox.flush, () => (outbox.state.items.some((item) => !item.error && item.slug === office.slug) ? 15000 : null));
     const kick = () => { outbox.flush().catch(() => {}).finally(() => poll.retime()); };
     const onLive = (event) => { if (event.detail?.live) kick(); };
-    const onStorage = (event) => { if (event.key === `${PREFIX}${userId}`) outbox.reload(); };
+    const onStorage = (event) => { 
+        if (event.key !== `${PREFIX}${userId}`) return;
+        outbox.reload();
+        // The tab that wrote it may be closed before it could send it.
+        poll.retime();
+    };
     window.addEventListener('online', kick);
     window.addEventListener('smack-live', onLive);
     window.addEventListener('smack-keys', kick);
@@ -101,7 +108,7 @@ export function startOutbox(office, userId, onRefused) {
             window.removeEventListener('storage', onStorage);
         },
     };
-    shown.outbox = outbox.state;
+    Object.assign(shown, { outbox: outbox.state, slug: office.slug });
 }
 
 export function stopOutbox() {
@@ -110,8 +117,8 @@ export function stopOutbox() {
     shown.outbox = null;
 }
 
-export function sendMessage({ slug, channelId, parentId = null, document, attachments = [] }) {
-    active.outbox.add({ id: crypto.randomUUID(), slug, channelId, parentId, document, attachments, createdAt: new Date().toISOString() });
+export function sendMessage({ slug, channelId, label, parentId = null, document, attachments = [] }) {
+    active.outbox.add({ id: crypto.randomUUID(), slug, channelId, label, parentId, document, attachments, createdAt: new Date().toISOString() });
     active.kick();
 }
 
@@ -120,9 +127,13 @@ export function retryMessage(id) {
     active.kick();
 }
 
-/** Its files were never part of a message, so they go as well. */
+/**
+ * Its files go as well, unless it was tried: then it may have arrived without an answer, and they
+ * belong to a message others can read. If it did not, the server clears them.
+ */
 export function discardMessage(item) {
     active.outbox.remove(item.id);
+    if (item.tried) return;
     item.attachments.forEach((file) => api.delete(`/attachments/${file.ref}`).catch(() => {}));
 }
 
@@ -131,6 +142,11 @@ export function usePending(channelId, parentId = () => null) {
     return computed(() => (shown.outbox?.items || [])
         .filter((item) => item.channelId === channelId() && item.parentId === parentId())
         .map((item) => ({ ...item, sending: shown.outbox.sending === item.id })));
+}
+
+/** Refused messages of the open workspace. */
+export function useRefused() {
+    return computed(() => (shown.outbox?.items || []).filter((item) => item.error && item.slug === shown.slug));
 }
 
 export const unsentCount = () => active?.outbox.state.items.length || 0;

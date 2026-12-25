@@ -63,16 +63,18 @@ export function createConversation({ fetch, reveal, viewerId }) {
             throw error;
         }
 
-        synced = data.synced_at;
-
         if (data.reset) {
             const { items, hasNewer } = roots.state;
             // Someone reading old messages stays there.
             await roots.show(hasNewer ? { focus: items[Math.floor(items.length / 2)].ref } : {});
             await state.thread?.timeline.show();
+            // Only now: had one of those failed, the next look must hear `reset` again.
+            synced = data.synced_at;
 
             return [];
         }
+
+        synced = data.synced_at;
 
         return data.messages.filter((message) => settle(message) === 'added');
     }

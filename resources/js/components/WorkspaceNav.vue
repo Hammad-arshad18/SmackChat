@@ -6,6 +6,7 @@ import { useToast } from '@/toast';
 import { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
 import ShiftWidget from '@/components/ShiftWidget.vue';
+import UnsentMessages from '@/components/UnsentMessages.vue';
 import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -276,6 +277,7 @@ function toggleUserMenu(event) {
             </div>
         </div>
 
+        <UnsentMessages />
         <ShiftWidget class="nav-shift" />
 
         <div class="user-chip">

@@ -27,8 +27,8 @@ export function createOutbox({ storage, mine, deliver, delivered, refused = () =
         change((items) => items.filter((item) => item.id !== id));
     }
 
-    function mark(id, error) {
-        change((items) => items.map((item) => (item.id === id ? { ...item, error } : item)));
+    function mark(id, marks) {
+        change((items) => items.map((item) => (item.id === id ? { ...item, ...marks } : item)));
     }
 
     /** Sends what waits, oldest first. Rejects when something still has to wait. */
@@ -57,6 +57,8 @@ export function createOutbox({ storage, mine, deliver, delivered, refused = () =
                 if (!item) break;
 
                 state.sending = item.id;
+                // From here on it may be posted, even when no answer comes back.
+                mark(item.id, { tried: true });
                 try {
                     const answer = await deliver(item);
                     await delivered(item, answer);
@@ -64,7 +66,7 @@ export function createOutbox({ storage, mine, deliver, delivered, refused = () =
                 } catch (error) {
                     const reason = refusal(error);
                     if (reason) {
-                        mark(item.id, reason);
+                        mark(item.id, { error: reason });
                         refused({ ...item, error: reason });
                     } else {
                         problem = error;
@@ -85,7 +87,7 @@ export function createOutbox({ storage, mine, deliver, delivered, refused = () =
         state.items = storage.read(state.items);
     }
 
-    return { state, add, remove, retry: (id) => mark(id, ''), flush, reload };
+    return { state, add, remove, retry: (id) => mark(id, { error: '' }), flush, reload };
 }
 
 /**
