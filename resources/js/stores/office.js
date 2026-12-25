@@ -3,6 +3,7 @@ import api from '@/api';
 import { deliverMessage, forgetConversations, keepConversations } from '@/conversations';
 import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
 import { sendFromPlace } from '@/lib/place';
+import { stopOutbox } from '@/outbox';
 import { createPoll } from '@/lib/poll';
 import { isViewingMessage } from '@/push';
 import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
@@ -231,14 +232,24 @@ export const useOfficeStore = defineStore('office', {
 
             // The message says all the list needs. `latest_id` keeps a message
             // the list was loaded with from being counted twice.
-            if (message.id > (channel.latest_id || 0)) {
-                channel.latest_id = message.id;
-                channel.excerpt = message.excerpt || channel.excerpt;
-                channel.last_at = message.created_at || channel.last_at;
+            if (this.noteLatest(message)) {
                 if (message.user?.id !== useAuthStore().user?.id && !isViewingMessage(channel.id, message.parent_id)) {
                     channel.unread = (channel.unread || 0) + 1;
                 }
             }
+        },
+        /** Shows a message as the latest of its conversation in the list. False when the list knew it. */
+        noteLatest(message) {
+            const channel = this.channels.find((item) => item.id === message.channel_id);
+            if (!channel || message.id <= (channel.latest_id || 0)) {
+                return false;
+            }
+
+            channel.latest_id = message.id;
+            channel.excerpt = message.excerpt || channel.excerpt;
+            channel.last_at = message.created_at || channel.last_at;
+
+            return true;
         },
         scheduleRefresh() {
             queueChannelRefresh(this);
@@ -387,6 +398,7 @@ export const useOfficeStore = defineStore('office', {
             floorTimer = null;
             stopRealtime();
             forgetConversations();
+            stopOutbox();
             this.workspace = null;
             this.channels = [];
             this.members = [];

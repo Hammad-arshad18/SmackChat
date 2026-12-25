@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import api, { ensureCsrf } from '@/api';
 import { ensureDevice, forgetEncryption, unlockEncryption } from '@/e2e';
+import { forgetOutbox } from '@/outbox';
 import { clearAttachmentCache } from '@/lib/attachments';
 import { sendFromPlace } from '@/lib/place';
 import { disablePush } from '@/push';
@@ -90,6 +91,7 @@ export const useAuthStore = defineStore('auth', {
         async logout() {
             await disablePush().catch(() => {});
             await api.post('/logout');
+            forgetOutbox(this.user?.id);
             forgetEncryption();
             await clearAttachmentCache().catch(() => {});
             this.user = null;

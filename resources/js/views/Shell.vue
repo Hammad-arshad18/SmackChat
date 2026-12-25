@@ -10,6 +10,7 @@ import AgentAsk from '@/components/AgentAsk.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
+import { startOutbox } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -134,7 +135,14 @@ async function load(slug) {
     unreachable.value = false;
     await refreshPermissionState();
     ready.value = true;
+    startOutbox(office, auth.user.id, tellNotSent);
     await maybeAskPermissions();
+}
+
+/** The person may be in another conversation by now. */
+function tellNotSent(item) {
+    const channel = office.channels.find((entry) => entry.id === item.channelId);
+    toast.add({ severity: 'error', summary: `Message to ${channel?.label || 'a conversation'} was not sent`, detail: item.error, life: 5000 });
 }
 
 async function maybeAskPermissions() {

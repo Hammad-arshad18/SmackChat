@@ -2861,6 +2861,29 @@ kbd {
     color: var(--muted);
 }
 
+.msg-row.pending .msg-bubble {
+    opacity: 0.72;
+}
+
+.send-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-top: 4px;
+    font-size: 0.7rem;
+    color: var(--muted-strong);
+}
+
+.send-state .p-button {
+    padding: 2px 4px;
+}
+
+.msg-row.failed .send-state {
+    color: var(--danger);
+}
+
 .unread-divider {
     display: flex;
     align-items: center;

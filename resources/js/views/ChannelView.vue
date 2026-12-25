@@ -24,10 +24,12 @@ import EmojiPicker from '@/components/EmojiPicker.vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
 import MessageRow from '@/components/MessageRow.vue';
+import PendingMessage from '@/components/PendingMessage.vue';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
 import { useHistoryScroll } from '@/lib/scroll';
+import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
@@ -119,6 +121,11 @@ const transcript = useHistoryScroll(scroller, () => chat.roots);
 const threadScroll = useHistoryScroll(threadScroller, () => chat.state.thread?.timeline || null);
 
 const current = computed(() => office.channels.find((item) => item.slug === props.channel));
+// What is on its way. One the server already has can come back live before its own answer does.
+const unsent = usePending(() => current.value?.id);
+const unsentReplies = usePending(() => current.value?.id, () => thread.value?.id);
+const pending = computed(() => unsent.value.filter((item) => !messages.value.some((message) => message.client_id === item.id)));
+const pendingReplies = computed(() => unsentReplies.value.filter((item) => !replies.value.some((reply) => reply.client_id === item.id)));
 const isDm = computed(() => current.value?.type === 'dm');
 // A private channel can keep sending for chosen people. The server decides and enforces it.
 const canPost = computed(() => current.value?.can_post !== false);
@@ -147,7 +154,7 @@ const channelMembers = computed(() => {
 const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.can('timesheets.manage')));
 const canChoosePosters = computed(() => current.value?.type === 'private' && office.can('chat.moderate'));
 const savedMembers = computed(() => office.members.filter((person) => current.value?.member_ids?.includes(person.id)));
-const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}` : `channel-${props.channel}`));
+const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}-${editing.value.attempt || 0}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
 const channelHasSummaryMaterial = computed(() => messages.value.some((item) => messagePlainForAi(item)));
@@ -917,53 +924,43 @@ async function absorb(payload) {
     }
 }
 
-async function send(payload) {
-    const document = payload?.document || payload;
-    const attachmentIds = payload?.attachment_ids || [];
+/** An edit waits for its answer. When it does not get through, the composer opens again with what was written. */
+async function saveEdit(document) {
+    const message = editing.value;
+    editing.value = null;
 
     try {
-        if (editing.value) {
-            const { id } = editing.value;
-            const sealed = await sealDocument(office, current.value, document);
-            const { data } = await api.patch(`/workspaces/${slug}/messages/${id}`, { sealed });
-            await absorb(data);
-            editing.value = null;
-            return;
-        }
-
         const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
-            sealed,
-            attachment_ids: attachmentIds,
-        });
+        const { data } = await api.patch(`/workspaces/${slug}/messages/${message.id}`, { sealed });
         await absorb(data);
-        unreadFrom.value = null;
-        if (history.hasNewer) await chat.show();
-        await nextTick();
-        transcript.toEnd();
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Message', detail: errorText(error), life: 3000 });
+        toast.add({ severity: 'error', summary: 'Your change was not saved', detail: errorText(error), life: 4500 });
+        if (here() && !editing.value) editing.value = { ...message, document, attempt: (message.attempt || 0) + 1 };
     }
 }
 
-async function sendReply(payload) {
-    if (!thread.value) return;
-    // Sealing takes a moment, and another thread can be opened meanwhile.
-    const parentId = thread.value.id;
-    const document = payload?.document || payload;
-    const attachmentIds = payload?.attachment_ids || [];
-
-    try {
-        const sealed = await sealDocument(office, current.value, document);
-        const { data } = await api.post(`/workspaces/${slug}/channels/${props.channel}/messages`, {
-            sealed,
-            parent_id: parentId,
-            attachment_ids: attachmentIds,
-        });
-        await absorb(data);
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Reply', detail: errorText(error), life: 3000 });
+async function send({ document, attachments }) {
+    if (editing.value) {
+        await saveEdit(document);
+        return;
     }
+
+    sendMessage({ slug, channelId: current.value.id, document, attachments });
+    unreadFrom.value = null;
+    // Written while reading old messages: it belongs at the end, so go there.
+    if (history.hasNewer) await chat.show().catch(() => {});
+    await nextTick();
+    transcript.toEnd();
+}
+
+async function sendReply({ document, attachments }) {
+    if (!thread.value) return;
+    const { timeline } = chat.state.thread;
+
+    sendMessage({ slug, channelId: current.value.id, parentId: thread.value.id, document, attachments });
+    if (timeline.state.hasNewer) await timeline.show().catch(() => {});
+    await nextTick();
+    threadScroll.toEnd();
 }
 
 /** `reply` is the token of a reply to open the thread at. Without it, a thread opens at its newest one. */
@@ -1066,6 +1063,13 @@ function stacked(message, index, list) {
     return previous.user?.id === message.user?.id
         && sameDay(previous.created_at, message.created_at)
         && gap < 5 * 60 * 1000;
+}
+
+/** Under a message of my own from just before, as it will be once it is sent. */
+function stackedPending(item, index, list, before) {
+    const asMessage = (entry) => ({ user: { id: auth.user.id }, created_at: entry.createdAt });
+
+    return stacked(asMessage(item), 1, [index ? asMessage(list[index - 1]) : before]);
 }
 
 function showDay(message, index, list) {
@@ -1393,7 +1397,7 @@ onBeforeUnmount(() => {
                         <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load().catch(() => {})" />
                     </div>
 
-                    <div v-else-if="!messages.length" class="channel-empty">
+                    <div v-else-if="!messages.length && !pending.length" class="channel-empty">
                         <span class="empty-mark" :class="`type-${current?.type}`"><i :class="channelIcon(current?.type)" /></span>
                         <h2>{{ isDm ? `Say hi to ${current?.label}` : `Welcome to ${current?.label}` }}</h2>
                         <p>{{ current?.description || 'This is the very beginning. Make it useful.' }}</p>
@@ -1442,6 +1446,16 @@ onBeforeUnmount(() => {
                         <Button v-if="history.newerFailed" label="Load later messages" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.roots.newer()" />
                         <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later messages" />
                     </div>
+
+                    <PendingMessage
+                        v-for="(item, index) in pending"
+                        :key="item.id"
+                        :item="item"
+                        :stacked="stackedPending(item, index, pending, messages.at(-1))"
+                        :emoji-only="isEmojiOnly(item)"
+                        @retry="retryMessage(item.id)"
+                        @discard="discardMessage(item)"
+                    />
                 </div>
 
                 <Transition name="jump">
@@ -1604,7 +1618,7 @@ onBeforeUnmount(() => {
                         <p>The replies did not load.</p>
                         <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="openThread(thread, { history: 'replace' })" />
                     </div>
-                    <p v-else-if="!replies.length" class="thread-empty">No replies yet.</p>
+                    <p v-else-if="!replies.length && !pendingReplies.length" class="thread-empty">No replies yet.</p>
                     <div v-else class="thread-replies-row">
                         <div class="thread-replies-label">
                             <span>{{ replyCount }} {{ replyCount === 1 ? 'reply' : 'replies' }}</span>
@@ -1694,6 +1708,15 @@ onBeforeUnmount(() => {
                         <Button v-if="threadHistory.newerFailed" label="Load later replies" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.state.thread.timeline.newer()" />
                         <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later replies" />
                     </div>
+
+                    <PendingMessage
+                        v-for="item in pendingReplies"
+                        :key="item.id"
+                        :item="item"
+                        :emoji-only="isEmojiOnly(item)"
+                        @retry="retryMessage(item.id)"
+                        @discard="discardMessage(item)"
+                    />
                     </div>
                 </div>
 
