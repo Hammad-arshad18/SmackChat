@@ -171,12 +171,15 @@ class ConnectorController extends Controller
             'error' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $this->connector($request)->update([
+        $connector = $this->connector($request);
+        $working = $data['biotime_ok'] && ! $data['paused'] && blank($data['error'] ?? null);
+        $connector->update([
             'version' => $data['version'] ?? null,
             'biotime_ok' => $data['biotime_ok'],
             'paused' => $data['paused'],
             'last_error' => isset($data['error']) ? Str::limit($data['error'], 480) : null,
             'last_seen_at' => now(),
+            'synced_at' => $working ? now() : $connector->synced_at,
             'warned_at' => null,
         ]);
 

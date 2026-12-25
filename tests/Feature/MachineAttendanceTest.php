@@ -225,24 +225,31 @@ class MachineAttendanceTest extends TestCase
         $this->assertSame(1, $this->timesheets());
     }
 
-    public function test_an_open_machine_day_does_not_count_time_the_machine_has_not_confirmed(): void
+    public function test_an_open_machine_day_counts_only_while_the_connector_is_in_touch(): void
     {
         $token = $this->machineOffice();
+        $beat = fn (array $data = []) => $this->connector($token, 'POST', 'heartbeat', ['biotime_ok' => true, 'paused' => false, ...$data])->assertOk();
         $this->at('09:01');
         $this->punchAt($token, ['09:00'], live: true);
+        $this->today()->assertJsonPath('day.hours_pending', true)->assertJsonPath('day.work_minutes', 0);
+
+        $this->at('15:00');
+        $beat();
+        $this->today()->assertJsonPath('day.work_minutes', 360);
+        $this->actingAs($this->owner)->getJson($this->url('attendance/floor'))->assertJsonPath('rows.0.work_minutes', 360);
+
+        // Out of touch, or in touch and unable to read the machine: the hours stand still.
         $this->at('17:00');
-        $this->today()->assertJsonPath('day.hours_pending', true)->assertJsonPath('day.work_minutes', 0)->assertJsonPath('day.overtime_minutes', 0);
-        $this->actingAs($this->owner)->getJson($this->url('attendance/floor'))->assertJsonPath('rows.0.work_minutes', 0);
+        $this->today()->assertJsonPath('day.work_minutes', 360);
+        $beat(['biotime_ok' => false]);
+        $beat(['paused' => true]);
+        $beat(['error' => 'Upload failed']);
+        $this->today()->assertJsonPath('day.work_minutes', 360);
 
-        // Hours before a recorded break are known. The ones since are not.
-        $this->punchAt($token, ['13:00' => ['state' => '2'], '14:00' => ['state' => '3']], live: true);
-        $this->assertSame(240, AttendanceDay::query()->sole()->work_minutes);
-        $this->at('19:00');
-        $this->today()->assertJsonPath('day.status', 'open')->assertJsonPath('day.work_minutes', 240)->assertJsonPath('day.break_minutes', 60);
-
-        // The check-out was at 18:00 and only arrives now.
-        $this->punchAt($token, ['18:00'], live: true);
-        $this->today()->assertJsonPath('day.hours_pending', false)->assertJsonPath('day.work_minutes', 480);
+        // The check-out was at 16:00 and only arrives now.
+        $this->punchAt($token, ['16:00'], live: true);
+        $beat();
+        $this->today()->assertJsonPath('day.hours_pending', false)->assertJsonPath('day.work_minutes', 420);
     }
 
     public function test_a_shift_started_with_the_button_keeps_its_running_clock(): void

@@ -24,6 +24,7 @@ class AttendanceConnector extends Model
         'computer_name',
         'version',
         'last_seen_at',
+        'synced_at',
         'biotime_ok',
         'paused',
         'last_error',
@@ -35,6 +36,8 @@ class AttendanceConnector extends Model
     {
         return [
             'last_seen_at' => 'datetime',
+            // The last report with nothing wrong: until then, the machine's punches are all here.
+            'synced_at' => 'datetime',
             'biotime_ok' => 'boolean',
             'paused' => 'boolean',
             'warned_at' => 'datetime',
