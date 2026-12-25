@@ -3647,6 +3647,7 @@ kbd {
 .composer {
     display: flex;
     align-items: flex-end;
+    flex-wrap: wrap;
     gap: 8px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -3668,6 +3669,9 @@ kbd {
 
 .composer-attachments {
     display: flex;
+    /* A row of its own above the message, not a column beside it. */
+    flex: 1 0 100%;
+    min-width: 0;
     flex-wrap: wrap;
     gap: 8px;
     padding: 2px 4px 8px;
@@ -3685,8 +3689,23 @@ kbd {
     color: var(--text);
 }
 
-.composer-attach-chip.uploading {
-    opacity: 0.72;
+.composer-attach-chip.uploading img,
+.composer-attach-chip.uploading > i {
+    opacity: 0.6;
+}
+
+.composer-attach-chip.failed {
+    max-width: 300px;
+    border-color: var(--danger);
+}
+
+.composer-attach-chip.failed small {
+    color: var(--danger);
+}
+
+.composer-attach-bar.p-progressbar {
+    height: 3px;
+    margin-top: 3px;
 }
 
 .composer-attach-chip img {
@@ -3729,6 +3748,7 @@ kbd {
 }
 
 .composer-attach-chip button {
+    flex: none;
     margin-left: auto;
     border: 0;
     background: transparent;
@@ -3739,6 +3759,10 @@ kbd {
     border-radius: 999px;
     display: grid;
     place-items: center;
+}
+
+.composer-attach-chip button + button {
+    margin-left: 0;
 }
 
 .composer-attach-chip button:hover {

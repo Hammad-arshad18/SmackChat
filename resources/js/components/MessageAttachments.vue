@@ -105,7 +105,7 @@ async function hydrate(item) {
     }
 
     if (!sources[id]) {
-        const url = await fetchAttachmentBlobUrl(id, refFor(item));
+        const url = await fetchAttachmentBlobUrl(id, refFor(item), item.direct);
         if (!url) {
             failed[id] = true;
             return;

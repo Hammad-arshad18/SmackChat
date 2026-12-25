@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\KeepsAvatars;
 use App\Http\Controllers\Api\Concerns\SignsPeopleIn;
 use App\Mail\RegistrationCodeMail;
+use App\Models\Attachment;
+use App\Models\AttachmentUpload;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
@@ -17,6 +19,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\ChatFiles;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
@@ -296,7 +299,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit)
+    public function destroy(Request $request, AuditLogger $audit, ChatFiles $chatFiles)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -326,6 +329,13 @@ class AuthController extends ApiController
             ->where('user_id', $user->id)
             ->orWhereIn('workspace_id', $ownedAlone->modelKeys())
             ->pluck('path');
+        $theirs = fn ($query) => $query
+            ->where('user_id', $user->id)
+            ->orWhereHas('channel', fn ($channels) => $channels->whereIn('workspace_id', $ownedAlone->modelKeys()));
+        $files = $theirs(Attachment::query())->get(['disk', 'path'])
+            ->map(fn (Attachment $file) => [$file->disk, $file->path])
+            ->concat($theirs(AttachmentUpload::query())->pluck('path')->map(fn (string $path) => [ChatFiles::R2, $path]))
+            ->all();
 
         DB::transaction(function () use ($user, $ownedAlone): void {
             foreach ($ownedAlone as $workspace) {
@@ -338,6 +348,11 @@ class AuthController extends ApiController
         });
 
         Storage::disk('local')->delete($documents->all());
+        defer(function () use ($files, $chatFiles): void {
+            foreach ($files as [$disk, $path]) {
+                $chatFiles->erase($disk, $path);
+            }
+        });
 
         $audit->record('account.deleted', null, null, [
             'email' => $user->email,

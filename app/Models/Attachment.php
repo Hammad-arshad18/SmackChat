@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ChatFiles;
 use App\Support\OpaqueId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -55,6 +56,17 @@ class Attachment extends Model
         return OpaqueId::encode($this->id);
     }
 
+    public function url(): string
+    {
+        return url('/api/attachments/'.$this->ref());
+    }
+
+    /** Pictures, videos and PDFs open in the browser. The rest is downloaded. */
+    public function opensInBrowser(): bool
+    {
+        return $this->kind() !== 'file' || $this->mime_type === 'application/pdf';
+    }
+
     public function present(): array
     {
         return [
@@ -67,7 +79,9 @@ class Attachment extends Model
             'width' => $this->width ? (int) $this->width : null,
             'height' => $this->height ? (int) $this->height : null,
             'kind' => $this->kind(),
-            'url' => url('/api/attachments/'.$this->ref()),
+            'url' => $this->url(),
+            // Kept in R2: ask `{url}/link` for a short-lived link instead of loading it through this server.
+            'direct' => $this->disk === ChatFiles::R2,
         ];
     }
 }

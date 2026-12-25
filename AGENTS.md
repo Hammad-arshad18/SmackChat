@@ -67,6 +67,11 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - E2E search does not send the query string. The API returns recent visible rows; the browser decrypts and filters.
 - Push text for a user message is `New message`.
 - Attachments are files the server can read. They are not end to end.
+- Chat files live in a private Cloudflare R2 bucket (`ChatFiles`, disk `r2`, `R2_*`), or on the local disk while the keys are empty. `attachments.disk` says which, so old local files keep working. Avatars, logos and employee documents stay local.
+- Direct upload: `POST /workspaces/{slug}/channels/{channel}/attachments/uploads` (`name`, `size`) → `{upload, method, url, headers, expires_at}`; the app sends the file to `url` with exactly those `headers`, then `POST …/attachments/uploads/{upload}` → `{attachment}`. Only then can a message use it. Without keys the first call is 409; `workspace.uploads` (`direct`, `types`: extension → largest size) says so beforehand.
+- `confirm` copies the file to a new key before checking its size and first bytes, because the upload link still works for a few minutes. Do not check the uploaded key and keep it. `attachment_uploads` rows stay until `smackchat:prune-history` has cleared what is behind the old link.
+- Download: `GET /attachments/{ref}/link` → a 10-minute link, for attachments with `direct: true`. `GET /attachments/{ref}` streams any file through this server and `POST …/attachments` still takes a multipart upload; the mobile app uses both.
+- `DELETE /attachments/{ref}`: the uploader, or `chat.moderate`. Deletes the object, then the row. Types and size limits: `smackchat.uploads` in `config/smackchat.php`.
 
 ## Mobile app (bearer tokens and native push)
 
@@ -135,6 +140,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Messages | `MessageController`, `MessageWriter`, `MessagePresenter` |
 | E2E | `app/Support/E2eSealer.php`, `resources/js/e2e.js`, `E2eController` |
 | URL tokens | `app/Support/OpaqueId.php` |
+| Chat files | `AttachmentController`, `ChatFiles`, `UploadRules`, `resources/js/lib/uploads.js`, `attachments.js` |
 | Channels | `ChannelController`, `ChannelAccess` |
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
@@ -151,7 +157,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `PermissionsTest`, `EmployeeRecordsTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

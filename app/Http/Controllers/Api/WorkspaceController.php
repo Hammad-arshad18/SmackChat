@@ -8,9 +8,11 @@ use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\CallIceServers;
+use App\Services\ChatFiles;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
+use App\Support\UploadRules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -75,6 +77,10 @@ class WorkspaceController extends ApiController
                 'location_allowed_ips' => array_values($workspace->location_allowed_ips ?? []),
                 'plan_activated_at' => optional($workspace->plan_activated_at)?->toIso8601String(),
                 'realtime' => $ably->status($workspace),
+                'uploads' => [
+                    'direct' => app(ChatFiles::class)->direct(),
+                    'types' => UploadRules::limits(),
+                ],
                 'calls' => [
                     'limit' => $workspace->callLimit(),
                     'group_enabled' => $workspace->plan === 'archive',

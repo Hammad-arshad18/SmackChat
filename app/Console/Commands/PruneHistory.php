@@ -8,9 +8,9 @@ use App\Models\AttendancePunch;
 use App\Models\AuditEvent;
 use App\Models\Message;
 use App\Models\RegistrationChallenge;
+use App\Services\ChatFiles;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 
 class PruneHistory extends Command
 {
@@ -18,7 +18,7 @@ class PruneHistory extends Command
 
     protected $description = 'Delete chat history older than 90 days for workspaces that have not kept the forever archive';
 
-    public function handle(): int
+    public function handle(ChatFiles $chatFiles): int
     {
         $cutoff = now()->subDays(config('smackchat.retention_days'));
         $standard = fn ($query) => $query->where('plan', 'standard');
@@ -40,7 +40,7 @@ class PruneHistory extends Command
             : Message::query()->whereIn('parent_id', $oldRoots)->pluck('id');
 
         $messageIds = $oldRoots->merge($oldReplies)->merge($cascadeReplies)->unique()->values();
-        $files = $this->forgetAttachmentFiles($messageIds);
+        $files = $this->forgetAttachmentFiles($messageIds, $chatFiles);
 
         $roots = $oldRoots->isEmpty()
             ? 0
@@ -63,12 +63,12 @@ class PruneHistory extends Command
 
         $this->info('Pruned '.$roots.' conversations, '.$replies.' older replies, and '.$files.' attachment files.');
 
-        $this->pruneHousekeeping();
+        $this->pruneHousekeeping($chatFiles);
 
         return self::SUCCESS;
     }
 
-    private function pruneHousekeeping(): void
+    private function pruneHousekeeping(ChatFiles $chatFiles): void
     {
         $challenges = RegistrationChallenge::query()
             ->where('expires_at', '<', now()->subDay())
@@ -88,13 +88,15 @@ class PruneHistory extends Command
             AttendancePunch::query()->where('work_date', '<', now()->subDays($attendanceDays)->toDateString())->delete();
         }
 
-        $this->info('Housekeeping: '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
+        $uploads = $chatFiles->sweep();
+
+        $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
     }
 
     /**
      * @param  Collection<int, int>  $messageIds
      */
-    private function forgetAttachmentFiles($messageIds): int
+    private function forgetAttachmentFiles($messageIds, ChatFiles $chatFiles): int
     {
         if ($messageIds->isEmpty()) {
             return 0;
@@ -105,12 +107,12 @@ class PruneHistory extends Command
         Attachment::query()
             ->whereIn('message_id', $messageIds)
             ->get(['disk', 'path'])
-            ->each(function (Attachment $attachment) use (&$removed) {
+            ->each(function (Attachment $attachment) use (&$removed, $chatFiles) {
                 if ($attachment->path === '' || $attachment->path === null) {
                     return;
                 }
 
-                if (Storage::disk($attachment->disk)->delete($attachment->path)) {
+                if ($chatFiles->erase($attachment->disk, $attachment->path)) {
                     $removed++;
                 }
             });

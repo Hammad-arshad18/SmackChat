@@ -115,7 +115,24 @@ function remember(id, blob) {
     return url;
 }
 
-export async function fetchAttachmentBlobUrl(id, ref = null) {
+/** A file kept in R2 comes straight from there, with a link that works for a few minutes. */
+async function download(token, direct) {
+    if (!direct) {
+        const response = await api.get(`/attachments/${token}`, {
+            responseType: 'blob',
+            headers: { Accept: '*/*' },
+        });
+
+        return response.data;
+    }
+
+    const { data } = await api.get(`/attachments/${token}/link`);
+    const response = await fetch(data.url, { credentials: 'omit' });
+
+    return response.ok ? response.blob() : null;
+}
+
+export async function fetchAttachmentBlobUrl(id, ref = null, direct = false) {
     if (!id && !ref) {
         return null;
     }
@@ -140,12 +157,8 @@ export async function fetchAttachmentBlobUrl(id, ref = null) {
             return remember(key, cached);
         }
 
-        const response = await api.get(`/attachments/${token}`, {
-            responseType: 'blob',
-            headers: { Accept: '*/*' },
-        });
-        const data = response.data;
-        const type = String(response.headers?.['content-type'] || data?.type || '');
+        const data = await download(token, direct && ref);
+        const type = String(data?.type || '');
 
         if (!data || !(data instanceof Blob) || data.size === 0) {
             return null;
@@ -155,7 +168,7 @@ export async function fetchAttachmentBlobUrl(id, ref = null) {
             return null;
         }
 
-        const blob = data.type ? data : new Blob([data], { type: type || 'application/octet-stream' });
+        const blob = data.type ? data : new Blob([data], { type: 'application/octet-stream' });
 
         return remember(key, blob);
     })()
@@ -222,12 +235,12 @@ export function prefetchAttachments(items = []) {
         const ref = item?.ref || attachmentRefFromUrl(item?.url);
         const id = item?.id || ref;
         if (id && !blobUrls.has(id) && !inflight.has(id)) {
-            queue.push({ id, ref });
+            queue.push({ id, ref, direct: item.direct });
         }
     }
 
-    queue.slice(0, 12).forEach(({ id, ref }) => {
-        fetchAttachmentBlobUrl(id, ref).catch(() => {});
+    queue.slice(0, 12).forEach(({ id, ref, direct }) => {
+        fetchAttachmentBlobUrl(id, ref, direct).catch(() => {});
     });
 }
 

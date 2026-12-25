@@ -17,8 +17,10 @@ import {
     rewriteDraftLocally,
 } from '@/ai';
 import AgentAsk from '@/components/AgentAsk.vue';
+import axios from 'axios';
 import api, { errorText } from '@/api';
 import { warmAttachmentCache } from '@/lib/attachments';
+import { refusal, sendFile } from '@/lib/uploads';
 import { useOfficeStore } from '@/stores/office';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 
@@ -71,9 +73,10 @@ let mentionCommand = null;
 let typingAt = 0;
 let aiRun = 0;
 
-const acceptTypes = '.jpg,.jpeg,.png,.gif,.webp,.mp4,.webm,.mov,.pdf,.txt,.md,.csv,.log,.doc,.docx,.xls,.xlsx,.zip';
 const maxFiles = 10;
-const maxBytes = 20 * 1024 * 1024;
+// What the server takes and how large (config/smackchat.php): extension => bytes.
+const uploadTypes = computed(() => office.workspace?.uploads?.types || {});
+const acceptTypes = computed(() => Object.keys(uploadTypes.value).map((extension) => `.${extension}`).join(','));
 
 function draftContent() {
     if (props.initial) {
@@ -767,66 +770,75 @@ async function queueFiles(files) {
 
     const batch = files.slice(0, remaining);
     for (const file of batch) {
-        if (file.size > maxBytes) {
-            toast.add({ severity: 'warn', summary: file.name, detail: 'Files must be 20 MB or smaller.', life: 3200 });
+        const problem = refusal(file, uploadTypes.value);
+        if (problem) {
+            toast.add({ severity: 'warn', summary: file.name, detail: problem, life: 3200 });
             continue;
         }
 
-        await uploadFile(file);
+        await addFile(file);
     }
 }
 
-async function uploadFile(file) {
-    uploading.value = true;
+async function addFile(file) {
+    const image = file.type.startsWith('image/');
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
     attachments.value.push({
         localId,
         id: null,
+        file,
+        job: {},
+        path: `/workspaces/${office.slug}/channels/${props.channel}/attachments`,
         name: file.name,
         size: file.size,
-        kind: file.type.startsWith('image/') ? 'image' : (file.type.startsWith('video/') ? 'video' : 'file'),
-        previewUrl,
-        uploading: true,
+        kind: image ? 'image' : (file.type.startsWith('video/') ? 'video' : 'file'),
+        previewUrl: image ? URL.createObjectURL(file) : null,
     });
 
+    await uploadFile(attachments.value.find((item) => item.localId === localId));
+}
+
+async function uploadFile(item) {
+    const stop = new AbortController();
+    Object.assign(item, { uploading: true, progress: 0, error: '', stop });
+    uploading.value = true;
+
     try {
-        const form = new FormData();
-        form.append('file', file);
-        const { data } = await api.post(
-            `/workspaces/${office.slug}/channels/${props.channel}/attachments`,
-            form,
-        );
-
-        if (data.attachment?.id) {
-            warmAttachmentCache(data.attachment.id, file);
-        }
-
-        const index = attachments.value.findIndex((item) => item.localId === localId);
-        if (index !== -1) {
-            attachments.value[index] = {
-                ...attachments.value[index],
-                ...data.attachment,
-                uploading: false,
-            };
-        }
-    } catch (error) {
-        attachments.value = attachments.value.filter((item) => item.localId !== localId);
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        toast.add({
-            severity: 'error',
-            summary: 'Upload failed',
-            detail: errorText(error, 'Could not upload that file.'),
-            life: 3500,
+        const attachment = await sendFile({
+            api,
+            path: item.path,
+            file: item.file,
+            direct: office.workspace?.uploads?.direct,
+            job: item.job,
+            signal: stop.signal,
+            onProgress: (value) => { item.progress = value; },
         });
+
+        warmAttachmentCache(attachment.id, item.file);
+        Object.assign(item, attachment, { file: null });
+    } catch (error) {
+        if (!axios.isCancel(error)) {
+            item.error = errorText(error, 'Could not upload that file.');
+        }
     } finally {
-        uploading.value = attachments.value.some((item) => item.uploading);
+        item.uploading = false;
+        uploading.value = attachments.value.some((entry) => entry.uploading);
     }
 }
 
 function removeAttachment(item) {
+    item.stop?.abort();
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    attachments.value = attachments.value.filter((entry) => entry.localId !== item.localId && entry.id !== item.id);
+    attachments.value = attachments.value.filter((entry) => entry.localId !== item.localId);
+    // Not part of a message yet, so nobody else has seen it.
+    if (item.ref) api.delete(`/attachments/${item.ref}`).catch(() => {});
+}
+
+function uploadLabel(item) {
+    if (item.error) return item.error;
+    if (!item.uploading) return sizeLabel(item.size);
+
+    return item.progress < 100 ? `Uploading ${item.progress}%` : 'Checking…';
 }
 
 function sizeLabel(bytes) {
@@ -842,6 +854,11 @@ function emptyDocument() {
 
 function submit() {
     if (!editor.value || !canSend.value) {
+        return;
+    }
+
+    if (attachments.value.some((item) => item.error)) {
+        toast.add({ severity: 'warn', summary: 'A file did not upload', detail: 'Retry it or remove it, then send.', life: 3200 });
         return;
     }
 
@@ -862,6 +879,7 @@ defineExpose({ insertText, focus, clear });
 
 onBeforeUnmount(() => {
     attachments.value.forEach((item) => {
+        item.stop?.abort();
         if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     });
     editor.value?.destroy();
@@ -922,14 +940,18 @@ onBeforeUnmount(() => {
                 v-for="item in attachments"
                 :key="item.localId || item.id"
                 class="composer-attach-chip"
-                :class="{ uploading: item.uploading }"
+                :class="{ uploading: item.uploading, failed: item.error }"
             >
                 <img v-if="item.previewUrl || item.kind === 'image'" :src="item.previewUrl || item.url" :alt="item.name" />
                 <i v-else :class="item.kind === 'video' ? 'pi pi-video' : 'pi pi-file'" />
                 <span>
                     <strong>{{ item.name }}</strong>
-                    <small>{{ item.uploading ? 'Uploading…' : sizeLabel(item.size) }}</small>
+                    <small :role="item.error ? 'alert' : undefined">{{ uploadLabel(item) }}</small>
+                    <ProgressBar v-if="item.uploading" :value="item.progress" :show-value="false" class="composer-attach-bar" />
                 </span>
+                <button v-if="item.error" type="button" aria-label="Retry upload" :disabled="uploading" @click="uploadFile(item)">
+                    <i class="pi pi-refresh" />
+                </button>
                 <button type="button" aria-label="Remove attachment" @click="removeAttachment(item)">
                     <i class="pi pi-times" />
                 </button>

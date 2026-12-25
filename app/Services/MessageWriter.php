@@ -215,6 +215,19 @@ class MessageWriter
         return $payload;
     }
 
+    /** Tells open tabs that a message has one file fewer. */
+    public function attachmentRemoved(Message $message, User $actor): array
+    {
+        $message->load(['user', 'reactions', 'attachments', 'channel']);
+        $payload = [
+            'event' => 'message.updated',
+            'message' => $this->presenter->present($message, $actor),
+        ];
+        $this->ably->publish($message->channel->workspace_id, $message->channel_id, $payload);
+
+        return $payload;
+    }
+
     /**
      * The message this person already posted under that client id, presented
      * like a fresh post with `replayed: true`. Nothing is published or pushed again.
