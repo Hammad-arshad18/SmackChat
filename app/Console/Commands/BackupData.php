@@ -228,7 +228,7 @@ class BackupData extends Command
 
         $added = 0;
 
-        foreach (['attachments', 'avatars', 'logos'] as $folder) {
+        foreach (['attachments', 'avatars', 'employees', 'logos'] as $folder) {
             $base = $root.'/'.$folder;
 
             if (! is_dir($base)) {

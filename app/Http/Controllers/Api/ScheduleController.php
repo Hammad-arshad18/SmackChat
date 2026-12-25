@@ -9,6 +9,7 @@ use App\Services\AuditLogger;
 use App\Services\OfficePresence;
 use App\Services\ScheduleInspector;
 use App\Support\OfficeNetwork;
+use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -68,7 +69,7 @@ class ScheduleController extends ApiController
 
     public function update(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
         $data = $request->validate([
             'timezone' => ['required', 'timezone:all'],
             'work_start' => ['required', 'date_format:H:i'],
@@ -127,7 +128,7 @@ class ScheduleController extends ApiController
 
     public function storeHoliday(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'observed_on' => ['required', 'date'],
@@ -157,7 +158,7 @@ class ScheduleController extends ApiController
 
     public function destroyHoliday(Request $request, string $workspace, Holiday $holiday, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
         abort_unless($holiday->workspace_id === $this->workspace($request)->id, 404);
         $audit->record('holiday.removed', $this->workspace($request), $request->user(), [
             'name' => $holiday->name,

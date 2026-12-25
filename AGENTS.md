@@ -10,6 +10,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 
 - Sign in, or register with an email code (`AuthController`). A new account creates a workspace (`WorkspaceProvisioner`).
 - Roles: owner, admin, member. Owner runs billing and is on Timesheets from the start.
+- Extra access: the owner can give one member single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. See "Permissions".
 - Channels: `public`, `private`, `dm` (slug `dm-{pair}`, `dm_key` is the two user ids), `attendance` (the Timesheets ledger).
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
@@ -33,6 +34,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/attendance` | `AttendanceView.vue` |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
+| `/w/:slug/members/:person` | `EmployeeView.vue` |
 | `/w/:slug/settings` | `SettingsView.vue` |
 | `/w/:slug/billing` | `BillingView.vue` |
 
@@ -77,6 +79,27 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - Offline outbox: the app queues sends, reactions, edits, deletes and punches while offline and replays them in order. A message send may carry `client_id` (8–64 of `A-Za-z0-9_-`, unique per sender); a resend returns the first copy with 200 and `replayed: true` and publishes nothing. A reaction may carry `on: true|false` to set instead of toggle. A punch may carry `client_id` and `age_seconds` (how long ago it was pressed, by the phone's own clock, so a wrong phone clock cancels out): over 120 seconds dates the punch that far back (at most 12 hours, never before the day's last punch); a resend with a known `client_id` returns the day before any of that is checked; a workspace with `location_restricted` on refuses every late punch, breaks included, with `errors.network` (presence can only be checked live). Deleting an already deleted message is 422, which the app counts as done.
 - A missing APNs or FCM key skips that push, like a missing `ABLY_KEY`. Dead tokens (Expo `DeviceNotRegistered`, APNs 410/`BadDeviceToken`, FCM `UNREGISTERED`) are deleted.
 
+## Permissions
+
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
+
+- `workspace_members.permissions` (JSON) holds only what was given. Owners and admins have all of them without it. `PUT /members/{user}/permissions` replaces the list; owner only, members only, written to the audit log.
+- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`. A role change clears the list, so an old set never comes back.
+- Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
+- Someone given `people.invite` can invite members only and never sees an admin's invite: its link would make them an admin. Someone given `people.remove` cannot remove anyone who has extra access.
+- `GET /workspaces/{slug}` returns the viewer's own `permissions`; `GET /members` returns them as `viewer`, which the client polls so a change reaches an open tab. Other people's `permissions` are sent to owners and admins only.
+
+## Employee records
+
+`EmployeeController` keeps what a workspace knows about each person: `employee_records` (one per workspace and person; the fields are in `EmployeeRecord::FIELDS` and, with their labels, in `resources/js/lib/employees.js`) and `employee_documents`.
+
+- Page: `/w/:slug/members/:person`, where `:person` is the `ref` from `GET /members`. `/members?view=table` is the directory with the work columns, for `employees.view`.
+- ID, passport and visa numbers and the home address are encrypted columns. They are never in the directory (`GET /employees`), and the audit log names the fields that changed, not their values.
+- Name, job title and photo are on the account, so they can be changed only when the person is in this workspace alone (`can.edit_account`). The sign-in email is never changed here.
+- Everyone reads their own details, without documents, and has them in `/me/export`. Changing them needs `employees.edit`.
+- Documents: files in `storage/app/private/employees/{workspace}/{user}`, plain like attachments, up to 10 MB, types in `EmployeeDocument::TYPES`. They are served by that list, never by the upload's own type, with `no-store`, and each opening is logged.
+- Removing someone from the workspace hides their record and keeps it; it is back if they rejoin. Deleting the account deletes the record and the files.
+
 ## Attendance
 
 Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes the day's hours into Timesheets. Schedule defaults: Mon–Fri, 09:00–17:00, workspace timezone. Holidays can repeat yearly. Logic: `AttendanceService`, `AttendanceCalculator`, `ScheduleInspector`.
@@ -111,6 +134,8 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
+| Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
+| Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
 | Attendance | `AttendanceController`, `AttendanceService` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
@@ -121,7 +146,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `OfficePresenceTest`, `MachineAttendanceTest`, `PermissionsTest`, `EmployeeRecordsTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

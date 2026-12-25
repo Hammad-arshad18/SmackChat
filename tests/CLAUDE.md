@@ -12,6 +12,8 @@ php artisan test --filter=test_name_or_class
 - `Feature/CallsTest.php`: huddles and signaling.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.
 - `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, and the days they become.
+- `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
+- `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
 - `Unit/`: pure classes (`AttendanceCalculator`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).
 

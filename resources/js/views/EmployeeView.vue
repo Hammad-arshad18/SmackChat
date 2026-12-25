@@ -1,0 +1,309 @@
+<script setup>
+import { computed, reactive, ref, watch } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import { useConfirm } from 'primevue/useconfirm';
+import { useToast } from '@/toast';
+import api, { errorText } from '@/api';
+import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay } from '@/lib/employees';
+import { useAuthStore } from '@/stores/auth';
+import { useOfficeStore } from '@/stores/office';
+
+const route = useRoute();
+const router = useRouter();
+const office = useOfficeStore();
+const auth = useAuthStore();
+const toast = useToast();
+const confirm = useConfirm();
+
+const employee = ref(null);
+const documents = ref([]);
+const can = ref({});
+const failed = ref('');
+const saving = ref(false);
+const photoBusy = ref(false);
+const photoInput = ref(null);
+const fileInput = ref(null);
+const form = reactive({});
+const uploadOpen = ref(false);
+const upload = reactive({ file: null, name: '', category: 'other', expires_on: '', busy: false });
+
+/* The address holds a token, never the person's number. */
+const person = computed(() => office.members.find((member) => member.ref === route.params.person) || null);
+const base = computed(() => `/workspaces/${office.slug}/employees/${person.value?.id}`);
+const isMe = computed(() => person.value?.id === auth.user?.id);
+const managers = computed(() => office.members.filter((member) => member.id !== person.value?.id).map((member) => ({ value: member.id, label: member.name })));
+const editable = (field) => Boolean(field.account ? can.value.edit_account : can.value.edit);
+const changes = computed(() => {
+    if (!employee.value) return {};
+
+    return Object.fromEntries(EMPLOYEE_FIELDS
+        .filter((field) => editable(field) && clean(form[field.key]) !== clean(employee.value[field.key]))
+        .map((field) => [field.key, clean(form[field.key])]));
+});
+const dirty = computed(() => Object.keys(changes.value).length > 0);
+const formReady = computed(() => EMPLOYEE_FIELDS.every((field) => !field.required || clean(form[field.key]) !== null));
+
+function clean(value) {
+    const text = typeof value === 'string' ? value.trim() : value;
+
+    return text === '' || text === undefined ? null : text;
+}
+
+watch(() => person.value?.id, load, { immediate: true });
+// Access can change while this page is open.
+watch(() => String(office.workspace?.permissions), () => load());
+
+async function load() {
+    if (!person.value) {
+        employee.value = null;
+        failed.value = 'This person is not in the workspace.';
+
+        return;
+    }
+
+    try {
+        const { data } = await api.get(base.value);
+        const typed = dirty.value && employee.value?.user_id === data.employee.user_id ? { ...changes.value } : {};
+        apply(data);
+        Object.assign(form, typed);
+        failed.value = '';
+    } catch (error) {
+        employee.value = null;
+        failed.value = errorText(error);
+    }
+}
+
+function apply(data) {
+    employee.value = data.employee;
+    documents.value = data.documents;
+    can.value = data.can;
+    EMPLOYEE_FIELDS.forEach((field) => { form[field.key] = data.employee[field.key] ?? (field.options || field.type === 'person' ? null : ''); });
+}
+
+/** Names and photos show all over the app, so the people list has to follow. */
+async function refreshPeople() {
+    await office.refreshMembers();
+    if (isMe.value) await auth.fetchMe();
+}
+
+async function save() {
+    saving.value = true;
+    try {
+        const { data } = await api.put(base.value, changes.value);
+        apply(data);
+        toast.add({ severity: 'success', summary: data.employee.name, detail: 'Details saved.', life: 2400 });
+        await refreshPeople();
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Employee details', detail: errorText(error), life: 4500 });
+    } finally {
+        saving.value = false;
+    }
+}
+
+async function changePhoto(request) {
+    photoBusy.value = true;
+    try {
+        const { data } = await request();
+        employee.value = { ...employee.value, avatar_url: data.employee.avatar_url };
+        await refreshPeople();
+        toast.add({ severity: 'success', summary: 'Photo updated', life: 2200 });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Photo', detail: errorText(error), life: 4500 });
+    } finally {
+        photoBusy.value = false;
+    }
+}
+
+function uploadPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const body = new FormData();
+    body.append('avatar', file);
+    changePhoto(() => api.post(`${base.value}/photo`, body));
+}
+
+function pickFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    Object.assign(upload, { file, name: file.name.replace(/\.[^.]+$/, '').slice(0, 120), category: 'other', expires_on: '', busy: false });
+    uploadOpen.value = true;
+}
+
+async function sendDocument() {
+    upload.busy = true;
+    const body = new FormData();
+    body.append('file', upload.file);
+    body.append('name', upload.name.trim());
+    body.append('category', upload.category);
+    if (upload.expires_on) body.append('expires_on', upload.expires_on);
+    try {
+        const { data } = await api.post(`${base.value}/documents`, body);
+        documents.value = [data.document, ...documents.value];
+        uploadOpen.value = false;
+        toast.add({ severity: 'success', summary: 'Document added', life: 2200 });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Document', detail: errorText(error), life: 4500 });
+    } finally {
+        upload.busy = false;
+    }
+}
+
+function removeDocument(item) {
+    confirm.require({
+        header: `Delete ${item.name}?`,
+        message: 'The file is deleted from SmackChat and cannot be brought back.',
+        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        acceptProps: { label: 'Delete', severity: 'danger' },
+        accept: async () => {
+            try {
+                await api.delete(`${base.value}/documents/${item.id}`);
+                documents.value = documents.value.filter((row) => row.id !== item.id);
+                toast.add({ severity: 'success', summary: 'Document deleted', life: 2200 });
+            } catch (error) {
+                toast.add({ severity: 'error', summary: 'Document', detail: errorText(error), life: 4500 });
+            }
+        },
+    });
+}
+
+function shown(field) {
+    const value = employee.value[field.key];
+    if (field.type === 'date') return shortDay(value);
+    if (field.type === 'person') return labelOf(managers.value, value);
+
+    return field.options ? labelOf(field.options, value) : value;
+}
+
+function fileSize(bytes) {
+    return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+function keepTyping() {
+    if (!dirty.value) return true;
+
+    return new Promise((resolve) => {
+        confirm.require({
+            header: 'Leave without saving?',
+            message: 'The changes you typed here will be lost.',
+            rejectProps: { label: 'Stay', severity: 'secondary', text: true },
+            acceptProps: { label: 'Leave', severity: 'danger' },
+            accept: () => resolve(true),
+            reject: () => resolve(false),
+            onHide: () => resolve(false),
+        });
+    });
+}
+onBeforeRouteLeave(keepTyping);
+onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTyping());
+</script>
+
+<template>
+    <div class="page employee-page">
+        <Button label="People" icon="pi pi-arrow-left" text size="small" severity="secondary" class="employee-back" @click="router.push({ path: `/w/${office.slug}/members`, query: office.can('employees.view') ? { view: 'table' } : {} })" />
+
+        <section v-if="failed" class="panel settings-card"><p>{{ failed }}</p></section>
+        <section v-else-if="!employee" class="panel settings-card" aria-busy="true"><Skeleton height="12rem" /></section>
+
+        <template v-else>
+            <header class="panel settings-card employee-head">
+                <PersonAvatar :person="employee" size="xlarge" />
+                <div class="employee-head-copy">
+                    <h1>{{ employee.name }}</h1>
+                    <p>{{ [employee.title, employee.department].filter(Boolean).join(' · ') || 'No job title yet' }}</p>
+                    <p>{{ employee.email }}</p>
+                </div>
+                <div v-if="can.edit_account" class="settings-actions">
+                    <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Employee photo" hidden @change="uploadPhoto">
+                    <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="photoBusy" @click="photoInput?.click()" />
+                    <Button v-if="employee.avatar_url" label="Remove" aria-label="Remove photo" size="small" severity="secondary" text :disabled="photoBusy" @click="changePhoto(() => api.delete(`${base}/photo`))" />
+                </div>
+            </header>
+            <p v-if="can.edit && !can.edit_account" class="fine">{{ employee.name }} is also in another workspace, so only they can change their name, title, and photo.</p>
+            <p v-else-if="!can.edit && isMe" class="fine">These are the details your workspace keeps about you. Ask the person who looks after them if something is wrong.</p>
+
+            <form class="employee-form" @submit.prevent="save">
+                <section v-for="section in EMPLOYEE_SECTIONS" :key="section.title" class="panel settings-card">
+                    <h2>{{ section.title }}</h2>
+                    <div class="employee-fields">
+                        <div v-for="field in section.fields" :key="field.key" class="field" :class="{ wide: field.type === 'long' }">
+                            <span class="employee-label">
+                                <component :is="editable(field) ? 'label' : 'span'" :for="editable(field) ? `employee-${field.key}` : undefined">{{ field.label }}</component>
+                                <Tag v-if="field.expires && expiryOf(employee[field.key])" :value="expiryOf(employee[field.key]).label" :severity="expiryOf(employee[field.key]).severity" />
+                            </span>
+                            <strong v-if="!editable(field)" class="employee-value">{{ shown(field) || '—' }}</strong>
+                            <Select
+                                v-else-if="field.options || field.type === 'person'"
+                                v-model="form[field.key]"
+                                :label-id="`employee-${field.key}`"
+                                :aria-label="field.label"
+                                :options="field.options || managers"
+                                option-label="label"
+                                option-value="value"
+                                :filter="field.type === 'person'"
+                                show-clear
+                                placeholder="Not set"
+                                fluid
+                            />
+                            <Textarea v-else-if="field.type === 'long'" :id="`employee-${field.key}`" v-model="form[field.key]" :maxlength="field.max" rows="2" auto-resize fluid />
+                            <InputText v-else :id="`employee-${field.key}`" v-model="form[field.key]" :type="field.type || 'text'" :maxlength="field.max" :max="field.type === 'date' ? '9999-12-31' : undefined" autocomplete="off" fluid />
+                        </div>
+                    </div>
+                </section>
+
+                <div v-if="can.edit && dirty" class="panel employee-save">
+                    <span>You have unsaved changes.</span>
+                    <Button label="Discard" text severity="secondary" type="button" :disabled="saving" @click="apply({ employee, documents, can })" />
+                    <Button type="submit" label="Save details" icon="pi pi-check" :loading="saving" :disabled="!formReady" />
+                </div>
+            </form>
+
+            <section v-if="can.documents" class="panel settings-card">
+                <header class="settings-card-head">
+                    <div>
+                        <h2>Documents</h2>
+                        <p>PDF, photo, Word or Excel, up to 10 MB each. Only admins and people given document access see them, and each opening is logged.</p>
+                    </div>
+                    <input ref="fileInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" aria-label="Document" hidden @change="pickFile">
+                    <Button label="Upload" icon="pi pi-upload" size="small" @click="fileInput?.click()" />
+                </header>
+                <ul v-if="documents.length" class="employee-documents">
+                    <li v-for="item in documents" :key="item.id">
+                        <span class="stat-icon blue"><i :class="['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(item.extension) ? 'pi pi-file' : 'pi pi-image'" /></span>
+                        <div class="setting-copy">
+                            <strong>{{ item.name }}</strong>
+                            <small>{{ labelOf(DOCUMENT_CATEGORIES, item.category) }} · {{ item.extension.toUpperCase() }}, {{ fileSize(item.size) }} · added {{ shortDay(item.uploaded_at.slice(0, 10)) }}<template v-if="item.uploaded_by"> by {{ item.uploaded_by }}</template><template v-if="item.expires_on"> · expires {{ shortDay(item.expires_on) }}</template></small>
+                        </div>
+                        <Tag v-if="expiryOf(item.expires_on)" :value="expiryOf(item.expires_on).label" :severity="expiryOf(item.expires_on).severity" />
+                        <Button as="a" :href="`/api${base}/documents/${item.id}`" target="_blank" rel="noopener" :label="item.opens_in_browser ? 'Open' : 'Download'" size="small" severity="secondary" outlined :aria-label="`${item.opens_in_browser ? 'Open' : 'Download'} ${item.name}`" />
+                        <Button icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Delete ${item.name}`" @click="removeDocument(item)" />
+                    </li>
+                </ul>
+                <p v-else class="fine">No documents yet. Add a contract, passport copy, or visa.</p>
+            </section>
+        </template>
+
+        <Dialog v-model:visible="uploadOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Add a document">
+            <form class="form-stack" @submit.prevent="sendDocument">
+                <p class="fine">{{ upload.file?.name }} · {{ fileSize(upload.file?.size || 0) }}</p>
+                <div class="field">
+                    <label for="document-name">Name</label>
+                    <InputText id="document-name" v-model="upload.name" maxlength="120" fluid />
+                </div>
+                <div class="field">
+                    <label id="document-category">Type</label>
+                    <Select v-model="upload.category" aria-labelledby="document-category" :options="DOCUMENT_CATEGORIES" option-label="label" option-value="value" fluid />
+                </div>
+                <div class="field">
+                    <label for="document-expires">Expires (optional)</label>
+                    <InputText id="document-expires" v-model="upload.expires_on" type="date" max="9999-12-31" fluid />
+                </div>
+                <div class="dialog-actions">
+                    <Button label="Cancel" text severity="secondary" type="button" @click="uploadOpen = false" />
+                    <Button type="submit" label="Upload" icon="pi pi-upload" :loading="upload.busy" :disabled="!upload.name.trim()" />
+                </div>
+            </form>
+        </Dialog>
+    </div>
+</template>

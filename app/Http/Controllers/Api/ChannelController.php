@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AblyPublisher;
 use App\Services\ChannelAccess;
 use App\Services\MessageCipher;
+use App\Support\Permissions;
 use App\Support\RichText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -171,7 +172,7 @@ class ChannelController extends ApiController
         abort_unless(in_array($model->type, [Channel::PRIVATE, Channel::ATTENDANCE], true), 422, 'Membership is managed on private channels.');
 
         if ($model->type === Channel::ATTENDANCE) {
-            $this->requireManager($request);
+            $this->requirePermission($request, Permissions::TIMESHEETS_MANAGE);
         } else {
             $access->assertCanView($model, $request->user());
         }
@@ -183,7 +184,7 @@ class ChannelController extends ApiController
 
         $ids = collect($data['member_ids']);
 
-        if ($model->type === Channel::PRIVATE && ! $this->membership($request)->managesOffice()) {
+        if ($model->type === Channel::PRIVATE && ! $this->membership($request)->allows(Permissions::CHAT_MODERATE)) {
             $removingOthers = $model->members()
                 ->pluck('users.id')
                 ->diff($ids)

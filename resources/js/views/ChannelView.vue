@@ -113,7 +113,7 @@ const channelMembers = computed(() => {
     const ids = new Set(memberIds.value);
     return office.members.filter((person) => ids.has(person.id));
 });
-const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.manages));
+const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.can('timesheets.manage')));
 const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
@@ -851,7 +851,7 @@ function canDelete(message) {
         return false;
     }
 
-    return message.user?.id === auth.user.id || office.manages;
+    return message.user?.id === auth.user.id || office.can('chat.moderate');
 }
 
 async function hydrate(list) {

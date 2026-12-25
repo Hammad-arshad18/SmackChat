@@ -5610,6 +5610,7 @@ kbd {
 
 .directory-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
 }
 
@@ -5873,6 +5874,174 @@ kbd {
 
 .role-field {
     padding-top: 4px;
+}
+
+.access-summary {
+    padding-bottom: 0;
+}
+
+/* Employee record */
+
+.employee-page {
+    display: grid;
+    grid-template-columns: minmax(0, 860px);
+    align-content: start;
+    gap: 16px;
+}
+
+.employee-back {
+    justify-self: start;
+    margin-left: -10px;
+}
+
+.employee-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.employee-head-copy {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.employee-head-copy h1 {
+    font-size: 1.5rem;
+}
+
+.employee-head-copy p {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.employee-form {
+    display: grid;
+    gap: 16px;
+}
+
+.employee-form h2 {
+    margin-bottom: 16px;
+}
+
+.employee-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+    gap: 16px 20px;
+}
+
+.employee-fields .wide {
+    grid-column: 1 / -1;
+}
+
+.employee-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 1.4rem;
+    color: var(--muted-strong);
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.employee-value {
+    font-size: 0.88rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.employee-save {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 16px;
+    box-shadow: var(--shadow-sm);
+}
+
+.employee-save span {
+    margin-right: auto;
+    color: var(--muted-strong);
+    font-size: 0.82rem;
+}
+
+.employee-page .settings-card-head > .p-button {
+    flex: none;
+}
+
+.employee-documents {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.employee-documents li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+}
+
+.employee-documents a {
+    text-decoration: none;
+}
+
+.employee-documents .setting-copy {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+}
+
+.employee-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.employee-open .p-avatar {
+    flex: none;
+}
+
+.employee-open:hover strong {
+    color: var(--primary);
+}
+
+.employee-expiry {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.access-group + .access-group {
+    margin-top: 14px;
+}
+
+.access-group h3 {
+    margin: 0 0 4px;
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 650;
+}
+
+.access-group .setting {
+    padding: 11px 0;
+}
+
+.access-dialog .fine {
+    margin: 14px 0 0;
 }
 
 /* --------------------------------------------------------------------------

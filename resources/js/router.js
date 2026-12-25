@@ -71,6 +71,11 @@ const router = createRouter({
                     meta: { title: 'People — SmackChat' },
                 },
                 {
+                    path: 'members/:person',
+                    component: () => import('@/views/EmployeeView.vue'),
+                    meta: { title: 'Employee — SmackChat' },
+                },
+                {
                     path: 'settings',
                     component: () => import('@/views/SettingsView.vue'),
                     meta: { title: 'Settings — SmackChat' },
@@ -108,7 +113,10 @@ router.beforeEach(async (to) => {
     return true;
 });
 
-router.afterEach((to) => {
+router.afterEach((to, from, failure) => {
+    // Someone who chose to stay is still on the page they were on.
+    if (failure) return;
+
     const nearestWithMeta = [...to.matched].reverse().find((record) => record.meta?.title || record.meta?.noindex);
     const noindex = to.matched.some((record) => record.meta?.noindex);
     applySeo({

@@ -5,7 +5,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Request path
 
 - Workspace routes sit under `workspaces/{workspace}` with the `workspace` middleware (`EnsureWorkspaceMember`). It resolves the slug, rejects non-members, and puts `workspace` and `membership` on the request.
-- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requireManager()` (owner or admin), and `requireOwner()`. Do not re-query membership.
+- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or a member given it), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
 - Channel visibility goes through `ChannelAccess::assertCanView`. Call it on every path that reads or writes a channel, including attachments and calls.
 - New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `login`). They are keyed by user, and by IP only for login.
 

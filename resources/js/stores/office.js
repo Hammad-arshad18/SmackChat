@@ -12,7 +12,7 @@ let floorTimer = null;
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
 function queueFloorRefresh(store) {
-    if (!store.manages || floorTimer) {
+    if (!store.can('attendance.view') || floorTimer) {
         return;
     }
 
@@ -44,7 +44,7 @@ function watchOffice(store) {
         }
 
         try {
-            await Promise.all([store.refreshMembers(), store.refreshChannels(), store.manages && store.floorRows.some((row) => row.source !== 'app') ? store.refreshFloor() : null]);
+            await Promise.all([store.refreshMembers(), store.refreshChannels(), store.can('attendance.view') && store.floorRows.some((row) => row.source !== 'app') ? store.refreshFloor() : null]);
         } catch {
             /* retry next tick */
         }
@@ -117,6 +117,8 @@ export const useOfficeStore = defineStore('office', {
     getters: {
         slug: (state) => state.workspace?.slug,
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
+        /** Owners and admins can do all of lib/permissions.js; a member, what the owner gave them. */
+        can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
         /** False when this person's office uses only the attendance machine. */
         punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
         isOwner: (state) => state.workspace?.role === 'owner',
@@ -296,6 +298,22 @@ export const useOfficeStore = defineStore('office', {
             const { data } = await api.get(`/workspaces/${this.slug}/members`);
             this.members = data.members;
             this.invitations = data.invitations;
+            await this.applyAccess(data.viewer);
+        },
+        /** The owner may change someone's access while their tab is open. */
+        async applyAccess(viewer) {
+            const before = this.workspace;
+            if (!viewer || !before || (viewer.role === before.role && String(viewer.permissions) === String(before.permissions))) {
+                return;
+            }
+
+            const sawEveryone = this.can('attendance.view');
+            this.workspace = { ...before, role: viewer.role, permissions: viewer.permissions };
+
+            if (this.can('attendance.view') !== sawEveryone) {
+                await this.refreshFloor();
+                window.dispatchEvent(new CustomEvent('smack-attendance'));
+            }
         },
         async updateLogo(file) {
             const body = new FormData();

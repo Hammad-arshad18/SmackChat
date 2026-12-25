@@ -25,6 +25,12 @@ abstract class ApiController extends Controller
         abort_unless($this->membership($request)->managesOffice(), 403, 'Only the owner or an admin can do that.');
     }
 
+    /** One of App\Support\Permissions: owners, admins, and members the owner gave it to. */
+    protected function requirePermission(Request $request, string $permission): void
+    {
+        abort_unless($this->membership($request)->allows($permission), 403, 'You do not have permission to do that.');
+    }
+
     protected function requireOwner(Request $request): void
     {
         abort_unless($this->membership($request)->role === WorkspaceMember::OWNER, 403, 'Only the workspace owner can do that.');

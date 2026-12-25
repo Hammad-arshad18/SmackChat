@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\CallController;
 use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\E2eController;
+use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
@@ -99,7 +100,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/invitations', [MemberController::class, 'invite'])->middleware('throttle:presence');
         Route::delete('/invitations/{invitation}', [MemberController::class, 'revokeInvitation']);
         Route::patch('/members/{user}', [MemberController::class, 'updateRole']);
+        Route::put('/members/{user}/permissions', [MemberController::class, 'updatePermissions'])->middleware('throttle:presence');
         Route::delete('/members/{user}', [MemberController::class, 'destroy']);
+
+        Route::get('/employees', [EmployeeController::class, 'index']);
+        Route::get('/employees/{user}', [EmployeeController::class, 'show'])->whereNumber('user');
+        Route::put('/employees/{user}', [EmployeeController::class, 'update'])->whereNumber('user')->middleware('throttle:presence');
+        Route::post('/employees/{user}/photo', [EmployeeController::class, 'updatePhoto'])->whereNumber('user')->middleware('throttle:uploads');
+        Route::delete('/employees/{user}/photo', [EmployeeController::class, 'destroyPhoto'])->whereNumber('user')->middleware('throttle:uploads');
+        Route::post('/employees/{user}/documents', [EmployeeController::class, 'storeDocument'])->whereNumber('user')->middleware('throttle:uploads');
+        Route::get('/employees/{user}/documents/{document}', [EmployeeController::class, 'showDocument'])->whereNumber(['user', 'document'])->middleware('throttle:attachments');
+        Route::delete('/employees/{user}/documents/{document}', [EmployeeController::class, 'destroyDocument'])->whereNumber(['user', 'document'])->middleware('throttle:uploads');
 
         Route::get('/channels', [ChannelController::class, 'index']);
         Route::post('/channels', [ChannelController::class, 'store'])->middleware('throttle:presence');

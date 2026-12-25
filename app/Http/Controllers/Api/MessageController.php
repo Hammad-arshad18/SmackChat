@@ -11,6 +11,7 @@ use App\Services\MessageCipher;
 use App\Services\MessagePresenter;
 use App\Services\MessageWriter;
 use App\Support\OpaqueId;
+use App\Support\Permissions;
 use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -216,7 +217,7 @@ class MessageController extends ApiController
         $payload = $writer->delete(
             $message,
             $request->user(),
-            $this->membership($request)->managesOffice()
+            $this->membership($request)->allows(Permissions::CHAT_MODERATE)
         );
 
         if ($authorId !== $request->user()->id) {

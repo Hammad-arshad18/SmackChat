@@ -7,6 +7,8 @@ use App\Models\Invitation;
 use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
+use App\Support\OpaqueId;
+use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -18,13 +20,21 @@ class MemberController extends ApiController
     public function index(Request $request)
     {
         $workspace = $this->workspace($request);
+        $viewer = $this->membership($request);
+        $granted = $viewer->managesOffice()
+            ? WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()->keyBy('user_id')
+            : collect();
         $members = $workspace->members()->orderBy('name')->get()->map(fn (User $user) => [
             'id' => $user->id,
+            // For the address bar.
+            'ref' => OpaqueId::encode($user->id),
             'name' => $user->name,
             'email' => $user->email,
             'title' => $user->title,
             'role' => $user->pivot->role,
             'office_id' => $user->pivot->office_id,
+            // Who holds extra access is for the people who run the workspace.
+            ...($viewer->managesOffice() ? ['permissions' => $granted->get($user->id)?->grantedPermissions() ?? []] : []),
             'avatar_color' => $user->avatar_color,
             'avatar_url' => $user->avatarUrl(),
             'status_text' => $user->status_text,
@@ -34,7 +44,9 @@ class MemberController extends ApiController
             'online' => $user->id === $request->user()?->id ? true : $user->isOnline(),
         ]);
 
-        $invitations = $workspace->invitations()
+        $invitations = ! $viewer->allows(Permissions::PEOPLE_INVITE) ? [] : $workspace->invitations()
+            // The link is the invite: whoever opens an admin's could become one.
+            ->when(! $viewer->managesOffice(), fn ($query) => $query->where('role', WorkspaceMember::MEMBER))
             ->whereNull('accepted_at')
             ->where('expires_at', '>', now())
             ->latest()
@@ -49,18 +61,25 @@ class MemberController extends ApiController
 
         return response()->json([
             'members' => $members,
-            'invitations' => $this->membership($request)->managesOffice() ? $invitations : [],
+            'invitations' => $invitations,
+            // The client polls this list, so a change of access reaches an open tab.
+            'viewer' => [
+                'role' => $viewer->role,
+                'permissions' => $viewer->effectivePermissions(),
+            ],
         ]);
     }
 
     public function invite(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::PEOPLE_INVITE);
         $workspace = $this->workspace($request);
         $data = $request->validate([
             'email' => ['required', 'email', 'max:190'],
             'role' => ['required', Rule::in([WorkspaceMember::ADMIN, WorkspaceMember::MEMBER])],
         ]);
+
+        abort_if($data['role'] !== WorkspaceMember::MEMBER && ! $this->membership($request)->managesOffice(), 403, 'Only the owner or an admin can invite an admin.');
 
         $email = strtolower($data['email']);
         $existing = User::query()->whereRaw('lower(email) = ?', [$email])->first();
@@ -135,7 +154,8 @@ class MemberController extends ApiController
 
         abort_if($target->role === WorkspaceMember::OWNER, 422, 'The owner role cannot be changed.');
         $previous = $target->role;
-        $target->update(['role' => $data['role']]);
+        // An admin has every permission. Back to member, they start with none rather than an old set.
+        $target->update(['role' => $data['role'], ...($previous !== $data['role'] ? ['permissions' => null] : [])]);
 
         $audit->record('member.role_changed', $workspaceModel, $request->user(), [
             'member_id' => $user->id,
@@ -152,10 +172,49 @@ class MemberController extends ApiController
         ]);
     }
 
+    /** Extra access for one member, on top of the role. The list sent replaces the one before. */
+    public function updatePermissions(Request $request, string $workspace, User $user, AuditLogger $audit)
+    {
+        $this->requireOwner($request);
+        $workspaceModel = $this->workspace($request);
+        $data = $request->validate([
+            'permissions' => ['present', 'array'],
+            'permissions.*' => ['string', Rule::in(Permissions::ALL)],
+        ]);
+
+        $target = WorkspaceMember::query()
+            ->where('workspace_id', $workspaceModel->id)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        abort_if($target->managesOffice(), 422, 'Owners and admins already have every permission.');
+        $previous = $target->grantedPermissions();
+        $next = Permissions::normalize($data['permissions']);
+
+        if ($next !== $previous) {
+            $target->update(['permissions' => $next ?: null]);
+            $audit->record('member.permissions_changed', $workspaceModel, $request->user(), [
+                'member_id' => $user->id,
+                'from' => $previous,
+                'to' => $next,
+            ], $user, $request);
+        }
+
+        return response()->json([
+            'member' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'role' => $target->role,
+                'permissions' => $next,
+            ],
+        ]);
+    }
+
     public function revokeInvitation(Request $request, string $workspace, Invitation $invitation, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::PEOPLE_INVITE);
         abort_unless($invitation->workspace_id === $this->workspace($request)->id, 404);
+        abort_if($invitation->role !== WorkspaceMember::MEMBER && ! $this->membership($request)->managesOffice(), 403, 'Only the owner or an admin can revoke that invite.');
         $audit->record('invitation.revoked', $this->workspace($request), $request->user(), [
             'email' => $invitation->email,
         ], $invitation, $request);
@@ -181,7 +240,12 @@ class MemberController extends ApiController
             if ($actor->role === WorkspaceMember::ADMIN && $target->role !== WorkspaceMember::MEMBER) {
                 abort(403, 'Admins can remove members.');
             }
-            abort_unless($actor->managesOffice(), 403, 'You cannot remove that person.');
+            abort_unless($actor->allows(Permissions::PEOPLE_REMOVE), 403, 'You cannot remove that person.');
+            abort_if(
+                ! $actor->managesOffice() && ($target->role !== WorkspaceMember::MEMBER || $target->grantedPermissions() !== []),
+                403,
+                'Only the owner or an admin can remove someone with extra access.'
+            );
         }
 
         DB::transaction(function () use ($workspaceModel, $user, $target) {

@@ -54,10 +54,10 @@ const allSections = [
     { id: 'notifications', label: 'Notifications', icon: 'pi pi-bell' },
     { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
-    { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', manager: true },
+    { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'account', label: 'Account', icon: 'pi pi-shield' },
 ];
-const sections = computed(() => allSections.filter((item) => !item.manager || office.manages));
+const sections = computed(() => allSections.filter((item) => !item.needs || office.can(item.needs)));
 const current = computed(() => sections.value.find((item) => `#${item.id}` === route.hash) || sections.value[0]);
 
 watch(() => current.value.id, () => pageEl.value?.scrollTo({ top: 0 }));
@@ -809,7 +809,7 @@ async function deleteAccount() {
                             <header class="settings-card-head">
                                 <div>
                                     <h2>Workspace</h2>
-                                    <p>{{ office.manages ? 'The office everyone here shares.' : 'The office you share. Owners and admins manage it.' }}</p>
+                                    <p>{{ office.can('workspace.manage') ? 'The office everyone here shares.' : 'The office you share. Owners and admins manage it.' }}</p>
                                 </div>
                                 <Tag :value="archived ? 'Forever archive' : `${office.workspace.retention_days}-day history`" :severity="archived ? 'success' : 'secondary'" />
                             </header>
@@ -826,7 +826,7 @@ async function deleteAccount() {
                                     <strong>{{ office.workspace.name }}</strong>
                                     <small>You are {{ roleWithArticle }} · {{ office.workspace.seats }} seats · {{ office.workspace.timezone }}</small>
                                 </div>
-                                <div v-if="office.manages" class="settings-actions">
+                                <div v-if="office.can('workspace.manage')" class="settings-actions">
                                     <input ref="logoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Company logo" hidden @change="uploadLogo">
                                     <Button label="Upload company logo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="logoBusy" @click="logoInput?.click()" />
                                     <Button v-if="office.workspace.logo_url" label="Remove" aria-label="Remove company logo" size="small" severity="secondary" text :disabled="logoBusy" @click="removeLogo" />

@@ -235,7 +235,7 @@ async function startDm(person) {
                 <p class="lede">{{ summary }}</p>
             </div>
             <div class="today-actions">
-                <Button :label="office.manages ? 'Invite someone' : 'People'" :icon="office.manages ? 'pi pi-user-plus' : 'pi pi-users'" severity="secondary" outlined @click="router.push(`/w/${office.slug}/members`)" />
+                <Button :label="office.can('people.invite') ? 'Invite someone' : 'People'" :icon="office.can('people.invite') ? 'pi pi-user-plus' : 'pi pi-users'" severity="secondary" outlined @click="router.push(`/w/${office.slug}/members`)" />
                 <Button label="Open attendance" icon="pi pi-arrow-up-right" @click="router.push(`/w/${office.slug}/attendance`)" />
             </div>
         </header>

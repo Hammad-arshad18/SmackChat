@@ -12,6 +12,7 @@ use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
 use App\Services\ConnectorTokens;
 use App\Services\MachineAttendance;
+use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -21,7 +22,7 @@ class OfficeController extends ApiController
 {
     public function index(Request $request)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $workspace = $this->workspace($request);
         $offices = $workspace->offices()->with(['connector.import', 'connector.server', 'terminals'])->orderBy('id')->get();
         $people = WorkspaceMember::query()->where('workspace_id', $workspace->id)->get(['user_id', 'office_id']);
@@ -132,7 +133,7 @@ class OfficeController extends ApiController
 
     public function placeMember(Request $request, string $workspace, User $user, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $model = $this->workspace($request);
         $data = $request->validate(['office_id' => ['required', 'integer', Rule::exists('offices', 'id')->where('workspace_id', $model->id)]]);
         $member = WorkspaceMember::query()->where('workspace_id', $model->id)->where('user_id', $user->id)->firstOrFail();
@@ -144,7 +145,7 @@ class OfficeController extends ApiController
 
     public function employees(Request $request)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $workspace = $this->workspace($request);
         $names = $workspace->members()->get(['users.id', 'users.name'])->groupBy(fn (User $user) => $this->nameKey($user->name));
         $employees = AttendanceIdentity::query()->where('workspace_id', $workspace->id)->withCount('punches')->orderBy('name')->get();
@@ -169,7 +170,7 @@ class OfficeController extends ApiController
 
     public function matchEmployee(Request $request, string $workspace, AttendanceIdentity $identity, MachineAttendance $machine, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $model = $this->workspace($request);
         abort_unless($identity->workspace_id === $model->id, 404);
         $data = $request->validate([

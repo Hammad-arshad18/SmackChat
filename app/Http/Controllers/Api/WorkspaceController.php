@@ -10,6 +10,7 @@ use App\Services\AuditLogger;
 use App\Services\CallIceServers;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
+use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -53,6 +54,7 @@ class WorkspaceController extends ApiController
                 'timezone' => $workspace->timezone,
                 'plan' => $workspace->plan,
                 'role' => $this->membership($request)->role,
+                'permissions' => $this->membership($request)->effectivePermissions(),
                 'standard_day_minutes' => $workspace->standardDayMinutes(),
                 'break_allowance_minutes' => (int) ($workspace->break_allowance_minutes ?? 0),
                 'window_minutes' => $workspace->windowMinutes(),
@@ -95,7 +97,7 @@ class WorkspaceController extends ApiController
 
     public function update(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'timezone' => ['required', 'timezone:all'],
@@ -115,7 +117,7 @@ class WorkspaceController extends ApiController
 
     public function updateLogo(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
         $data = $request->validate([
             'logo' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120'],
         ]);
@@ -134,7 +136,7 @@ class WorkspaceController extends ApiController
 
     public function destroyLogo(Request $request, AuditLogger $audit)
     {
-        $this->requireManager($request);
+        $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
         $workspace = $this->workspace($request);
         $this->deleteLogo($workspace);
         $workspace->forceFill(['logo_path' => null])->save();
