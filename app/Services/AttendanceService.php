@@ -343,6 +343,8 @@ class AttendanceService
             'office_id' => $day->office_id,
             // A machine day before its cutoff: "completed" only means they are out right now.
             'provisional' => $day->isProvisional(),
+            // Hours stop at the last punch until the machine sends the next: show no running clock.
+            'hours_pending' => $day->hoursPending(),
             'missing_checkout' => (bool) $day->missing_checkout,
             'needs_review' => (bool) $day->needs_review,
             'corrected' => $day->corrected_at !== null,
@@ -375,7 +377,7 @@ class AttendanceService
             ];
         }
 
-        $end = $day->check_out_at ?: now();
+        $end = $day->check_out_at ?: ($day->hoursPending() ? $events->max('happened_at') : now());
         $totals = $this->calculator->summarize($events, $end);
 
         if (

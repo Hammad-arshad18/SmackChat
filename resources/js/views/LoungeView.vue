@@ -8,12 +8,14 @@ import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
     currentMonth,
+    formatClock,
     formatFullDay,
     formatWeekday,
     greeting,
     isoDate,
     minutesLabel,
     isAttendanceOffDay,
+    shiftEnd,
     shiftTotals,
     startOfWeek,
     timeAgo,
@@ -51,7 +53,7 @@ const liveWorkMinutes = computed(() => {
         return office.today?.work_minutes || 0;
     }
 
-    return Math.floor(shiftTotals(office.today.events || [], now.value).workSeconds / 60);
+    return Math.floor(shiftTotals(office.today.events || [], shiftEnd(office.today, now.value)).workSeconds / 60);
 });
 const todayOffDay = computed(() => isAttendanceOffDay(office.today));
 const liveOvertimeMinutes = computed(() => workPortions(
@@ -82,7 +84,12 @@ const weekOvertime = computed(() => weekDays.value.reduce((total, date) => {
     return total + (rowFor(date)?.overtime_minutes || 0);
 }, 0));
 const weekDaysWorked = computed(() => weekDays.value.filter((date) => minutesFor(date) > 0).length);
-const monthMinutes = computed(() => myRows.value.reduce((total, row) => total + (row.work_minutes || 0), 0) + (office.today && office.today.status !== 'completed' ? liveWorkMinutes.value : 0));
+// The open shift is also one of the month's rows, so its row is left out for the live count.
+const monthMinutes = computed(() => {
+    const live = office.today && office.today.status !== 'completed' ? office.today : null;
+
+    return myRows.value.reduce((total, row) => total + (row.id === live?.id ? 0 : row.work_minutes || 0), 0) + (live ? liveWorkMinutes.value : 0);
+});
 const expectedWeekMinutes = computed(() => {
     const fromSchedule = schedule.value?.week_expected_minutes;
 
@@ -141,6 +148,12 @@ const nextHoliday = computed(() => {
 });
 
 const summary = computed(() => {
+    if (office.today?.hours_pending) {
+        return office.today.status === 'on_break'
+            ? 'You are on a break. Enjoy it.'
+            : `You checked in at ${formatClock(office.today.check_in_at)}. Your hours are added when you check out.`;
+    }
+
     if (office.today?.status === 'open') {
         if (todayOffDay.value && liveOvertimeMinutes.value > 0) {
             return `This is an off day, so ${minutesLabel(liveOvertimeMinutes.value)} so far is overtime. Breaks are not counted.`;
