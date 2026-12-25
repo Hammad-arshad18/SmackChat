@@ -99,6 +99,7 @@ function context() {
         hasDraft: Boolean(props.getDraft?.().trim()),
         hasMessages: props.messages.some((message) => String(message?.text || '').trim()),
         shift: office.today?.status || 'idle',
+        hiddenPages: office.manages ? [] : ['billing'],
         channels: office.channels.map((item) => ({ slug: item.slug, label: item.label, type: item.type })),
         people: office.members
             .filter((person) => person.id !== auth.user?.id)

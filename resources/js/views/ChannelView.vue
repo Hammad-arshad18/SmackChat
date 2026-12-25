@@ -1944,7 +1944,7 @@ onBeforeUnmount(() => {
                         <i :class="office.workspace.plan === 'archive' ? 'pi pi-verified' : 'pi pi-history'" />
                         <div>
                             <strong>{{ office.workspace.plan === 'archive' ? 'Kept forever' : `${office.workspace.retention_days}-day history` }}</strong>
-                            <p>{{ office.workspace.plan === 'archive' ? 'Every message stays in this workspace.' : 'Older messages are pruned automatically. Upgrade to keep everything.' }}</p>
+                            <p>{{ office.workspace.plan === 'archive' ? 'Every message stays in this workspace.' : `Older messages are pruned automatically.${office.manages ? ' Upgrade to keep everything.' : ''}` }}</p>
                         </div>
                     </div>
                     <Button

@@ -135,6 +135,7 @@ test('resolves a unique channel, person, or page', () => {
     assert.equal(resolveOpenTarget('settings', office).id, 'settings');
     assert.equal(resolveOpenTarget('hours', office).id, 'schedule');
     assert.equal(resolveOpenTarget('billing', office).id, 'billing');
+    assert.equal(resolveOpenTarget('plans', { ...office, hiddenPages: ['billing'] }), null);
     assert.equal(resolveOpenTarget('Ada', office, 'person').name, 'Ada Lovelace');
     assert.equal(resolveOpenTarget('nobody', office), null);
 });

@@ -747,7 +747,7 @@ export function resolveOpenTarget(target, context = {}, intent = 'any') {
     }
 
     if (intent !== 'person') {
-        const page = PAGES.find((item) => item.names.includes(name));
+        const page = PAGES.find((item) => item.names.includes(name) && !context.hiddenPages?.includes(item.id));
 
         if (page) {
             return { type: 'page', id: page.id, label: page.label };

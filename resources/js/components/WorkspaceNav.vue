@@ -26,7 +26,7 @@ const links = computed(() => [
     { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
-    { label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` },
+    ...(office.manages ? [{ label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
     { label: 'Settings', icon: 'pi pi-sliders-h', to: `/w/${office.slug}/settings` },
 ]);
 

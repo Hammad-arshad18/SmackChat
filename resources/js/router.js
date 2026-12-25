@@ -83,7 +83,7 @@ const router = createRouter({
                 {
                     path: 'billing',
                     component: () => import('@/views/BillingView.vue'),
-                    meta: { title: 'Plans — SmackChat' },
+                    meta: { title: 'Plans — SmackChat', managersOnly: true },
                 },
             ],
         },

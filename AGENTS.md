@@ -36,7 +36,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
 | `/w/:slug/settings` | `SettingsView.vue` |
-| `/w/:slug/billing` | `BillingView.vue` |
+| `/w/:slug/billing` | `BillingView.vue`, owners and admins only (`managersOnly` in the router, enforced in `Shell.vue`) |
 
 Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`. API: `routes/api.php`.
 
