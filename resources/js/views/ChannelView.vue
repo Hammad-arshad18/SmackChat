@@ -23,11 +23,13 @@ import Composer from '@/components/Composer.vue';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
+import MessageReaders from '@/components/MessageReaders.vue';
 import MessageRow from '@/components/MessageRow.vue';
 import PendingMessage from '@/components/PendingMessage.vue';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
+import { receiptLabels } from '@/lib/receipts';
 import { useHistoryScroll } from '@/lib/scroll';
 import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
@@ -82,6 +84,9 @@ const savingPosting = ref(false);
 const postingForm = reactive({ posting: 'everyone', poster_ids: [] });
 const reactionTarget = ref(null);
 const reactionPop = ref(null);
+const readersPop = ref(null);
+const readersFor = ref(null);
+let readersOpener = null;
 const channelForm = reactive({ topic: '', description: '' });
 const arriving = ref(new Set());
 const emojis = ['👍', '❤️', '😄', '🎉', '✅', '👀', '🚀', '🔥'];
@@ -127,6 +132,9 @@ const unsentReplies = usePending(() => current.value?.id, () => thread.value?.id
 const pending = computed(() => unsent.value.filter((item) => !messages.value.some((message) => message.client_id === item.id)));
 const pendingReplies = computed(() => unsentReplies.value.filter((item) => !replies.value.some((reply) => reply.client_id === item.id)));
 const isDm = computed(() => current.value?.type === 'dm');
+const receipts = computed(() => receiptLabels(chat.state.receipts, messages.value, auth.user.id, isDm.value));
+/** In a direct message "Seen" already says who. */
+const listsReaders = computed(() => !isDm.value && Boolean(chat.state.receipts?.seen.length));
 // A private channel can keep sending for chosen people. The server decides and enforces it.
 const canPost = computed(() => Boolean(current.value) && current.value.can_post !== false);
 const cannotPost = computed(() => (current.value ? 'Only chosen people can send messages here. You can read and react.' : 'You can no longer open this conversation.'));
@@ -832,7 +840,8 @@ let readTimer = null;
 function tellRead() {
     clearTimeout(readTimer);
     readTimer = null;
-    api.post(`/workspaces/${slug}/channels/${props.channel}/read`).catch(() => {});
+    // Which message, so that one that came since does not count as seen.
+    api.post(`/workspaces/${slug}/channels/${props.channel}/read`, { message_id: chat.readTo() || null }).catch(() => {});
 }
 
 const onLook = () => readNow();
@@ -1052,6 +1061,19 @@ function isEmojiOnly(message) {
 function openReactions(event, message) {
     reactionTarget.value = message;
     reactionPop.value.toggle(event);
+}
+
+function openReaders(event, message) {
+    readersFor.value = message.id;
+    readersOpener = event.currentTarget;
+    readersPop.value.toggle(event);
+    // In a channel receipts are not told live, so look when someone asks.
+    catchUp().catch(() => {});
+}
+
+/** Back to the button, unless the person went on to something else. */
+function closedReaders() {
+    if (document.activeElement === document.body) readersOpener?.focus();
 }
 
 function pickReaction(emoji) {
@@ -1480,6 +1502,9 @@ onBeforeUnmount(() => {
                             :emoji-only="isEmojiOnly(message)"
                             :can-post="canPost"
                             :can-delete="canDelete(message)"
+                            :receipt="receipts[message.id]"
+                            :has-readers="listsReaders && message.user?.id === auth.user.id && !message.system_type"
+                            @readers="openReaders($event, message)"
                             @react="react(message, $event)"
                             @pick-reaction="openReactions($event, message)"
                             @thread="openThread(message)"
@@ -1795,6 +1820,10 @@ onBeforeUnmount(() => {
 
         <Popover ref="reactionPop">
             <EmojiPicker for-reactions @select="pickReaction" />
+        </Popover>
+
+        <Popover ref="readersPop" aria-label="Who has seen this" @hide="closedReaders">
+            <MessageReaders v-if="readersFor" :receipts="chat.state.receipts" :message-id="readersFor" />
         </Popover>
 
         <Drawer v-model:visible="detailsOpen" position="right" class="details-drawer">

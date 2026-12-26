@@ -11,6 +11,7 @@ use App\Services\MessageCipher;
 use App\Services\MessageHistory;
 use App\Services\MessagePresenter;
 use App\Services\MessageWriter;
+use App\Services\ReadReceipts;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
 use App\Support\RichText;
@@ -24,7 +25,7 @@ class MessageController extends ApiController
      * A piece of a conversation, or of one thread with `parent_id`. `peek` leaves it unread:
      * a client that knows what is really on the screen marks it read itself.
      */
-    public function index(Request $request, string $workspace, string $channel, ChannelAccess $access, MessageHistory $history)
+    public function index(Request $request, string $workspace, string $channel, ChannelAccess $access, MessageHistory $history, ReadReceipts $receipts)
     {
         $workspaceModel = $this->workspace($request);
         $user = $request->user();
@@ -47,7 +48,10 @@ class MessageController extends ApiController
             ->retained($workspaceModel);
 
         if (! empty($data['since'])) {
-            return response()->json($history->changes($messages, $user, Carbon::parse($data['since'])));
+            return response()->json([
+                ...$history->changes($messages, $user, Carbon::parse($data['since'])),
+                'receipts' => $receipts->for($model, $user),
+            ]);
         }
 
         $parentId = empty($data['parent_id'])
@@ -73,9 +77,13 @@ class MessageController extends ApiController
             $unread = $history->firstUnread($model, $workspaceModel, $user);
             $answer['first_unread_id'] = $unread;
             $answer['first_unread_ref'] = $unread ? OpaqueId::encode($unread) : null;
+            $answer['receipts'] = $receipts->for($model, $user);
 
             if (! ($data['peek'] ?? false)) {
                 $model->members()->updateExistingPivot($user->id, ['last_read_at' => now()]);
+                if ($last = $answer['messages']->last()) {
+                    $receipts->seen($model, $user, $last['id']);
+                }
             }
         }
 

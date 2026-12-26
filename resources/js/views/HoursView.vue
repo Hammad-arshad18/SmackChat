@@ -530,7 +530,7 @@ function useViewerIp() {
                 <div class="switch-row">
                     <div>
                         <strong>Only allow punches from the office</strong>
-                        <small>Applies to everyone, including the owner.</small>
+                        <small>Applies to everyone who checks in with the app, including the owner. People in an office that uses only the attendance machine are not asked.</small>
                     </div>
                     <ToggleSwitch v-model="locationForm.location_restricted" :disabled="!canEditPlace" aria-label="Only allow punches from the office" />
                 </div>
@@ -551,7 +551,7 @@ function useViewerIp() {
                     <div class="switch-row">
                         <div>
                             <strong>Also require it to sign in</strong>
-                            <small>People can only sign in to SmackChat from the office. The owner can always sign in, and anyone already signed in stays signed in.</small>
+                            <small>People can only sign in to SmackChat from the office. The owner and people in a machine-only office can always sign in, and anyone already signed in stays signed in.</small>
                         </div>
                         <ToggleSwitch v-model="locationForm.location_guards_login" :disabled="!canEditPlace" aria-label="Also require it to sign in" />
                     </div>

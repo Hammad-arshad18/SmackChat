@@ -48,8 +48,9 @@ export async function refreshPermissionState() {
     return { location: locationState.value, notification: notificationState.value };
 }
 
-export function needsPermissionPrompt() {
-    const locationMissing = locationState.value !== 'granted' && locationState.value !== 'unsupported';
+/** `location` is false for someone whose punches never need it. */
+export function needsPermissionPrompt({ location }) {
+    const locationMissing = location && locationState.value !== 'granted' && locationState.value !== 'unsupported';
     const alertsMissing = notificationState.value !== 'granted' && notificationState.value !== 'unsupported';
 
     return locationMissing || alertsMissing;
@@ -130,8 +131,8 @@ export async function requestNotificationAccess() {
     return { ok: true, state: 'granted' };
 }
 
-export async function requestAppPermissions() {
-    const location = await requestLocationAccess();
+export async function requestAppPermissions({ location: wanted }) {
+    const location = wanted ? await requestLocationAccess() : { ok: true, state: locationState.value };
     const notification = await requestNotificationAccess();
 
     return { location, notification };

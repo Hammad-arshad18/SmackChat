@@ -13,8 +13,12 @@ defineProps({
     emojiOnly: { type: Boolean, default: false },
     canPost: { type: Boolean, default: false },
     canDelete: { type: Boolean, default: false },
+    /** "Sent", "Seen"… under the message. */
+    receipt: { type: String, default: '' },
+    /** Whether there are names behind it to open. */
+    hasReaders: { type: Boolean, default: false },
 });
-defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove']);
+defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove', 'readers']);
 </script>
 
 <template>
@@ -95,6 +99,17 @@ defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove']);
                         @click="$emit('edit')"
                     />
                     <Button
+                        v-if="hasReaders && !receipt"
+                        icon="pi pi-eye"
+                        text
+                        rounded
+                        size="small"
+                        severity="secondary"
+                        aria-label="Who has seen this"
+                        aria-haspopup="dialog"
+                        @click="$emit('readers', $event)"
+                    />
+                    <Button
                         v-if="canDelete"
                         icon="pi pi-trash"
                         text
@@ -128,6 +143,11 @@ defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove']);
                     {{ message.reply_count }} {{ message.reply_count === 1 ? 'reply' : 'replies' }}
                     <span v-if="message.last_reply_at">· {{ timeAgo(message.last_reply_at) }}</span>
                 </button>
+            </div>
+
+            <div v-if="receipt" class="msg-receipt">
+                <button v-if="hasReaders" type="button" aria-haspopup="dialog" @click="$emit('readers', $event)">{{ receipt }}</button>
+                <span v-else>{{ receipt }}</span>
             </div>
         </div>
     </article>

@@ -36,6 +36,17 @@ class EmployeeRecord extends Model
         ...self::DATES,
     ];
 
+    /**
+     * What people keep up to date themselves. The rest is what the company agreed with them or what
+     * identifies them on paper, and stays with whoever looks after employee details. A new field
+     * is locked until it is added here.
+     */
+    public const OWN_FIELDS = [
+        'gender', 'marital_status', 'nationality',
+        'phone', 'personal_email', 'address',
+        'emergency_name', 'emergency_relation', 'emergency_phone',
+    ];
+
     protected $fillable = ['workspace_id', 'user_id', ...self::FIELDS];
 
     protected function casts(): array

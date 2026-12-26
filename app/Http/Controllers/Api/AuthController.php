@@ -409,6 +409,7 @@ class AuthController extends ApiController
             'timezone' => ['sometimes', 'timezone:all'],
             'status_text' => ['nullable', 'string', 'max:60'],
             'status_emoji' => ['nullable', 'string', 'max:12'],
+            'read_receipts' => ['sometimes', 'boolean'],
         ]);
 
         $request->user()->update($data);

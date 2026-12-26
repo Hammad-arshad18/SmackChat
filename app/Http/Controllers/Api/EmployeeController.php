@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
-/** Employee details, photo and documents, for the people the owner lets handle them. */
+/** Employee details, photo and documents, for the people the owner lets handle them. Everyone keeps part of their own. */
 class EmployeeController extends ApiController
 {
     use KeepsAvatars;
@@ -59,7 +59,7 @@ class EmployeeController extends ApiController
 
     public function show(Request $request, string $workspace, User $user)
     {
-        // Everyone may read their own details. Documents and changes need the permission.
+        // Everyone may read their own details. Documents need the permission.
         if ($user->id !== $request->user()->id) {
             $this->requirePermission($request, Permissions::EMPLOYEES_VIEW);
         }
@@ -71,8 +71,10 @@ class EmployeeController extends ApiController
 
     public function update(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
-        $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
+        $this->requireEditor($request, $user);
         $this->employee($request, $user);
+        $locked = array_diff(EmployeeRecord::FIELDS, $this->editableFields($request, $user));
+        abort_if($request->hasAny($locked), 403, 'Only the people who look after employee details can change that.');
         $model = $this->workspace($request);
         $record = $this->record($model, $user);
         $data = $request->validate($this->rules($model, $user, $record), [
@@ -105,7 +107,7 @@ class EmployeeController extends ApiController
 
     public function updatePhoto(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
-        $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
+        $this->requireEditor($request, $user);
         $this->employee($request, $user);
         $this->requireOwnAccount($request, $user);
         $this->storeAvatar($request, $user);
@@ -117,7 +119,7 @@ class EmployeeController extends ApiController
 
     public function destroyPhoto(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
-        $this->requirePermission($request, Permissions::EMPLOYEES_EDIT);
+        $this->requireEditor($request, $user);
         $this->employee($request, $user);
         $this->requireOwnAccount($request, $user);
         $this->clearAvatar($user);
@@ -215,7 +217,9 @@ class EmployeeController extends ApiController
             'can' => [
                 'edit' => $viewer->allows(Permissions::EMPLOYEES_EDIT),
                 // Name, title and photo belong to the account.
-                'edit_account' => $viewer->allows(Permissions::EMPLOYEES_EDIT) && $this->accountIsOurs($request, $user),
+                'edit_account' => $this->mayEdit($request, $user) && $this->accountIsOurs($request, $user),
+                // Which of the details: all of them, or for their own only some.
+                'fields' => $this->editableFields($request, $user),
                 'documents' => $seesDocuments,
             ],
         ]);
@@ -266,6 +270,27 @@ class EmployeeController extends ApiController
         $this->requirePermission($request, Permissions::EMPLOYEES_DOCUMENTS);
         $this->employee($request, $user);
         abort_unless($document->workspace_id === $this->workspace($request)->id && $document->user_id === $user->id, 404);
+    }
+
+    /** Whoever looks after employee details, and everyone for themselves. */
+    private function mayEdit(Request $request, User $user): bool
+    {
+        return $user->id === $request->user()->id || $this->membership($request)->allows(Permissions::EMPLOYEES_EDIT);
+    }
+
+    private function requireEditor(Request $request, User $user): void
+    {
+        abort_unless($this->mayEdit($request, $user), 403, 'You can only change your own details.');
+    }
+
+    /** @return list<string> */
+    private function editableFields(Request $request, User $user): array
+    {
+        return match (true) {
+            $this->membership($request)->allows(Permissions::EMPLOYEES_EDIT) => EmployeeRecord::FIELDS,
+            $this->mayEdit($request, $user) => EmployeeRecord::OWN_FIELDS,
+            default => [],
+        };
     }
 
     /** One account serves every workspace, so no single one may rename someone who is also in another. */

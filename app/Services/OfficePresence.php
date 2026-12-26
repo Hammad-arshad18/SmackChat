@@ -73,7 +73,8 @@ class OfficePresence
     /**
      * Sign-in is for the whole account, so someone in two guarded offices only
      * has to be at one of them. The owner is never held back: a changed office
-     * IP would otherwise lock out the one person who can correct it.
+     * IP would otherwise lock out the one person who can correct it. An office
+     * that punches only at the machine does not ask for the place at all.
      */
     public function assertMaySignIn(User $user, ?array $location, ?string $clientIp): void
     {
@@ -83,6 +84,10 @@ class OfficePresence
             ->where('location_guards_login', true)
             ->get();
         $refusal = null;
+
+        if ($guarded->every(fn (Workspace $workspace) => $workspace->officeOf($user)?->machineOnly())) {
+            return;
+        }
 
         foreach ($guarded as $workspace) {
             try {
@@ -115,11 +120,12 @@ class OfficePresence
 
     /**
      * Joining with a new account signs the person in, so it follows the same
-     * rule for the office they are joining.
+     * rule for the office they are joining. Nobody has placed them yet, so that
+     * is the first one.
      */
     public function assertMayJoin(Workspace $workspace, ?array $location, ?string $clientIp): void
     {
-        if ($workspace->location_guards_login) {
+        if ($workspace->location_guards_login && ! $workspace->firstOffice()?->machineOnly()) {
             $this->check($workspace, $location, $clientIp, 'join this workspace');
         }
     }

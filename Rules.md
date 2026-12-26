@@ -20,6 +20,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 ## Employee records
 
 - Never put an ID, passport or visa number, an address, or a document in a log, a list, a notification, or a URL.
+- A new detail is locked for the person it is about. Add it to `OWN_FIELDS` only when the company does not depend on it.
 - A new detail goes in `EmployeeRecord::FIELDS`, the rules in `EmployeeController`, and `lib/employees.js` together. Encrypt it if it identifies someone.
 - One workspace must not change the account of someone who is also in another.
 
@@ -43,6 +44,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Put a message on the screen only through `timeline.put`. Never append one by hand: it may belong to a part that is not loaded.
 - Do not post a message outside `outbox.js`, and never drop what someone wrote because a request failed.
 - One conversation, one `ChannelView`. Do not remove its `:key` in `Shell.vue`: messages would show under another person's name.
+- Say "Seen" only for what was on someone's screen. A receipt comes from `ReadReceipts`, never from `last_read_at`, and never for someone who turned receipts off.
 - Drafts stay in `localStorage` under `smack.draft.`. Do not send draft text to the server.
 
 ## Threads, reactions, URLs

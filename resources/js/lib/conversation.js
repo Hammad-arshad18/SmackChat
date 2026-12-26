@@ -1,4 +1,5 @@
 import { shallowReactive } from 'vue';
+import { mergeReceipts, moveReceipt } from './receipts.js';
 import { createTimeline, merge } from './timeline.js';
 
 /**
@@ -9,7 +10,7 @@ import { createTimeline, merge } from './timeline.js';
  * message, `viewerId()` is the person looking.
  */
 export function createConversation({ fetch, reveal, viewerId }) {
-    const state = shallowReactive({ thread: null, firstUnreadId: null });
+    const state = shallowReactive({ thread: null, firstUnreadId: null, receipts: null });
     const listeners = new Set();
     /** The server's clock at the last answer that covered everything. */
     let synced = null;
@@ -33,6 +34,7 @@ export function createConversation({ fetch, reveal, viewerId }) {
         // Older than what `sync` knows is fine: it then hears some things twice.
         if (first || !synced) synced = data.synced_at;
         if (first) state.firstUnreadId = data.first_unread_id ?? null;
+        state.receipts = mergeReceipts(state.receipts, data.receipts);
 
         return data;
     }
@@ -62,6 +64,8 @@ export function createConversation({ fetch, reveal, viewerId }) {
             if ([403, 404].includes(error?.response?.status)) clear();
             throw error;
         }
+
+        state.receipts = mergeReceipts(state.receipts, data.receipts);
 
         if (data.reset) {
             const { items, hasNewer } = roots.state;
@@ -176,6 +180,11 @@ export function createConversation({ fetch, reveal, viewerId }) {
         state.firstUnreadId = waiting?.id ?? null;
     }
 
+    /** Someone else read further, told live. */
+    function receiveRead(place) {
+        state.receipts = moveReceipt(state.receipts, place);
+    }
+
     /** True when there was something to mark. */
     function markRead() {
         const newest = roots.state.items.at(-1)?.id || 0;
@@ -195,10 +204,10 @@ export function createConversation({ fetch, reveal, viewerId }) {
     function clear() {
         roots.clear();
         roots.state.failed = true;
-        Object.assign(state, { thread: null, firstUnreadId: null });
+        Object.assign(state, { thread: null, firstUnreadId: null, receipts: null });
         synced = null;
         readTo = 0;
     }
 
-    return { state, roots, show, sync, receive, openThread, closeThread, find, locked, unlock, reopen, markRead, onArrival, clear };
+    return { state, roots, show, sync, receive, receiveRead, openThread, closeThread, find, locked, unlock, reopen, markRead, readTo: () => readTo, onArrival, clear };
 }

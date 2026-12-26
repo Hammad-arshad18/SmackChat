@@ -200,6 +200,21 @@ test('coming back shows where reading stopped', async () => {
     assert.equal(chat.state.firstUnreadId, 5);
 });
 
+test('receipts follow the server and what is told live', async () => {
+    const at = (id) => ({ seen: [{ user_id: 2, message_id: id }], hidden: [] });
+    const { chat, next } = await opened({ messages: range(1, 3), receipts: at(1) });
+    const done = chat.sync();
+    chat.receiveRead({ user_id: 2, message_id: 3 });
+    // Written before the live one.
+    (await next()).answer({ messages: [], receipts: at(2) });
+    await done;
+    assert.equal(chat.state.receipts.seen[0].message_id, 3);
+
+    assert.equal(chat.readTo(), 0);
+    chat.markRead();
+    assert.equal(chat.readTo(), 3);
+});
+
 test('messages open once their key is here, and none that came meanwhile is lost', async () => {
     const { chat } = await opened({ messages: [message(1, { closed: true }), message(2)] });
     assert.equal(chat.locked(), true);

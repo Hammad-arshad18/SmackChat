@@ -381,6 +381,7 @@ function revoke(invite) {
                                 v-tooltip.top="'Message'"
                                 @click="startDm(person)"
                             />
+                            <Button v-else label="My details" icon="pi pi-pencil" text size="small" @click="openRecord(person)" />
                             <Button icon="pi pi-ellipsis-h" text rounded size="small" aria-label="Person details" @click="openPerson(person)" />
                         </div>
                     </div>

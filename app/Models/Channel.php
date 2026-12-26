@@ -51,7 +51,7 @@ class Channel extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'channel_user')
-            ->withPivot('last_read_at', 'can_post')
+            ->withPivot('last_read_at', 'last_seen_message_id', 'can_post')
             ->withTimestamps();
     }
 

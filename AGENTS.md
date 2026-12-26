@@ -51,6 +51,9 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - What is loaded of a conversation is in `lib/conversation.js` (one `lib/timeline.js` for the conversation and one for each opened thread); `conversations.js` keeps the 12 opened last in memory, so going back shows one at once. `ChannelView` only draws it.
 - `GET …/messages` answers with a page: the newest 40, `before=<id>`, `after=<id>` (100) or `focus=<ref>` (around a message, in a thread too with `parent_id`). `has_more` is older, `has_newer` is newer. `since=<synced_at of the last answer>` brings everything that changed, replies, deletions and reactions included, or `reset: true` when that is over 200 messages. So whatever changes a message must change its `updated_at`.
 - Loading a conversation marks it read unless `peek=1`. The web always peeks and posts `/read` when the newest message is on the screen of a focused window. `first_unread_id` (`first_unread_ref`) is where the "New" line goes. `/read` is sent at once when a conversation opens and at most every few seconds after that.
+- Read receipts (`ReadReceipts`, `lib/receipts.js`): `channel_user.last_seen_message_id` is the newest root message a person has had on the screen. It only moves forward. `POST …/read` takes that `message_id` (without one, the newest counts), and a `GET …/messages` without `peek` sets it too. `last_read_at` is only for the unread count: read-all and member changes move it, so never read a receipt from it.
+- The first page, `focus` and `since` answers carry `receipts`: `{seen: [{user_id, message_id}], hidden: [user_id]}` for the others in the conversation, or null when the viewer shares nothing. The event `read` (`user_id`, `message_id`) says it live in a DM only; in a channel it would multiply by everyone, so there it comes with the next poll and when the list is opened. Threads have no receipts.
+- `users.read_receipts` (Settings → Profile, `PATCH /me`) turns them off both ways. Nothing is recorded while they are off.
 - Sending goes through `outbox.js` (`localStorage`, `smack.outbox.{userId}`): the message shows at once, waits without a connection, and is sent in order with a `client_id`. Only SmackChat's own refusal is final; then it stays with Retry and Delete, in its conversation and in the menu (`UnsentMessages.vue`), because that conversation may be gone. `sender_id` makes the server refuse one person's message under another's session (401, so it waits). Files of a message that was tried are never deleted from here: it may have arrived without an answer. Logging out asks first and clears it.
 - Pictures download when they are scrolled near, videos and documents when they are opened.
 - Every file opens inside the app, in `MediaPreview.vue` (`ui.openMediaPreview`): pictures, videos, PDFs and text are shown, the rest gets a Download button. Employee documents go through it too, marked `private` so they are never cached.
@@ -127,7 +130,7 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - Page: `/w/:slug/members/:person`, where `:person` is the `ref` from `GET /members`. `/members?view=table` is the directory with the work columns, for `employees.view`.
 - ID, passport and visa numbers and the home address are encrypted columns. They are never in the directory (`GET /employees`), and the audit log names the fields that changed, not their values.
 - Name, job title and photo are on the account, so they can be changed only when the person is in this workspace alone (`can.edit_account`). The sign-in email is never changed here.
-- Everyone reads their own details, without documents, and has them in `/me/export`. Changing them needs `employees.edit`.
+- Everyone reads their own details, without documents, and has them in `/me/export`. They also change their name, job title, photo and `EmployeeRecord::OWN_FIELDS` (contact, emergency contact, gender, marital status, nationality). The rest (work terms, legal name, date of birth, ID, passport and visa) needs `employees.edit`; a request with one of those is a 403. `can.fields` lists what the viewer may change, and the page follows it.
 - Documents: files in `storage/app/private/employees/{workspace}/{user}`, plain like attachments, up to 10 MB, types in `EmployeeDocument::TYPES`. They are served by that list, never by the upload's own type, with `no-store`, and each opening is logged.
 - Removing someone from the workspace hides their record and keeps it; it is back if they rejoin. Deleting the account deletes the record and the files.
 
@@ -138,7 +141,8 @@ Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes
 Office presence (`OfficePresence`, set on the Schedule page, owner only):
 
 - `location_restricted` turns the rule on for all four punches. `location_mode` says what counts: `location` (inside the radius), `network` (an approved public IP), `either`, or `both`. Offices from before the modes are `both`.
-- `location_guards_login` also asks for it at sign-in, on the web and at `/api/mobile/*`: login, and an invite accepted with a new account. A password reset away from the office changes the password but does not sign in. The owner is never held back, so a changed office IP cannot lock everyone out. Sessions already open stay open. Someone in two guarded offices can sign in from either.
+- `location_guards_login` also asks for it at sign-in, on the web and at `/api/mobile/*`: login, and an invite accepted with a new account. A password reset away from the office changes the password but does not sign in. The owner is never held back, so a changed office IP cannot lock everyone out. Sessions already open stay open. Someone in two guarded offices can sign in from either. Someone whose own office is `machine` is not asked by that workspace (a new account joins the first office); `both` offices keep the rule. So while sign-in is guarded, only the owner can move someone into a `machine` office.
+- The access dialog and the banner mention location only when `office.needsLocation`: the rule is on, its mode uses a position, and the person punches in the app.
 - A browser cannot read a Wi-Fi name, so "office Wi-Fi" is the public IP. For IPv6 the approved entry is the /64.
 - The request goes out without coordinates first. A 422 with `errors.location` means "send `latitude`, `longitude`, `accuracy`"; `lib/place.js` then asks the device and sends again. The mobile app must do the same for breaks and sign-in.
 
@@ -182,6 +186,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Routes | `routes/api.php` |
 | Messages | `MessageController`, `MessageHistory`, `MessageWriter`, `MessagePresenter` |
 | Chat in the browser | `lib/conversation.js`, `lib/timeline.js`, `lib/scroll.js`, `conversations.js`, `outbox.js`, `MessageRow.vue`, `PendingMessage.vue` |
+| Read receipts | `ReadReceipts`, `lib/receipts.js`, `MessageReaders.vue` |
 | E2E | `app/Support/E2eSealer.php`, `resources/js/e2e.js`, `E2eController` |
 | URL tokens | `app/Support/OpaqueId.php` |
 | Chat files | `AttachmentController`, `ChatFiles`, `UploadRules`, `resources/js/lib/uploads.js`, `attachments.js` |
@@ -202,7 +207,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

@@ -3348,6 +3348,68 @@ kbd {
     color: var(--primary);
 }
 
+/* "Sent" and "Seen by 5" under the viewer's own message. */
+.msg-receipt {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 3px;
+    padding: 0 3px;
+    font-size: 0.7rem;
+    color: var(--muted-strong);
+}
+
+.msg-receipt button {
+    border: 0;
+    padding: 2px 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.msg-receipt button:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+.readers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    width: min(16rem, 72vw);
+    max-height: min(20rem, 50vh);
+    overflow-y: auto;
+    outline: none;
+}
+
+.readers h3 {
+    margin: 0 0 6px;
+    font-size: 0.75rem;
+    color: var(--muted-strong);
+}
+
+.readers ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.readers li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.readers li > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .jump-latest {
     position: sticky;
     bottom: 12px;
@@ -6170,6 +6232,10 @@ kbd {
     color: var(--muted-strong);
     font-size: 0.76rem;
     font-weight: 600;
+}
+
+.employee-label .pi-lock {
+    font-size: 0.7rem;
 }
 
 .employee-value {
@@ -10978,6 +11044,12 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     .composer-toolbar .p-button {
         width: 36px;
         height: 36px;
+    }
+
+    .msg-receipt button {
+        min-width: 40px;
+        min-height: 36px;
+        text-align: right;
     }
 }
 

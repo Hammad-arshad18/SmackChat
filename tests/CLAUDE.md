@@ -11,6 +11,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/OfficeChatTest.php`: chat, attachments, attendance, schedule, people, plans.
 - `Feature/ChannelPostingTest.php`: who can send in a private channel, and what the others can still do.
 - `Feature/MessageHistoryTest.php`: paging a conversation, catching up on it, and where reading stopped.
+- `Feature/ReadReceiptsTest.php`: who has seen a message, and what does not count as seeing.
 - `Feature/AttendanceLedgerTest.php`: one person's month, ledger pages and filters, totals, and the export.
 - `Feature/CallsTest.php`: huddles and signaling.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.

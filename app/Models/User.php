@@ -15,6 +15,10 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
+    protected $attributes = [
+        'read_receipts' => true,
+    ];
+
     protected $fillable = [
         'name',
         'email',
@@ -26,6 +30,7 @@ class User extends Authenticatable
         'avatar_disk',
         'status_text',
         'status_emoji',
+        'read_receipts',
         'last_seen_at',
         'current_workspace_id',
     ];
@@ -40,6 +45,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'read_receipts' => 'boolean',
             'last_seen_at' => 'datetime',
         ];
     }
