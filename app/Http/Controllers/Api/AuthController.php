@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\BiotimeCommands;
 use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
@@ -336,7 +337,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, FileStore $store)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -378,7 +379,7 @@ class AuthController extends ApiController
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        DB::transaction(function () use ($user, $ownedAlone, $files, $store): void {
+        DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine): void {
             // There may be thousands, more than one request can delete. What it does not get to goes at night,
             // and the keys of the company's bucket are kept until then.
             $store->rememberToDelete($files);
@@ -386,6 +387,11 @@ class AuthController extends ApiController
 
             foreach ($ownedAlone as $workspace) {
                 $workspace->delete();
+            }
+
+            // The companies they were in: the attendance machine has to forget them too.
+            foreach ($user->workspaces()->get() as $workspace) {
+                $machine->personLeft($workspace, $user, $user);
             }
 
             $user->tokens()->delete();

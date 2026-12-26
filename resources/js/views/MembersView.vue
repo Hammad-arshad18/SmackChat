@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import MachineAccess from '@/components/MachineAccess.vue';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
 import { awayLabel } from '@/lib/leave';
 import { PERMISSION_GROUPS, permissionLabel, togglePermission } from '@/lib/permissions';
@@ -30,6 +31,9 @@ const roleBusy = ref(false);
 const accessOpen = ref(false);
 const accessBusy = ref(false);
 const accessChoice = ref([]);
+const leaver = ref(null);
+const blockToo = ref(true);
+const removing = ref('');
 
 const roleOptions = [
     { label: 'All roles', value: null },
@@ -204,33 +208,70 @@ function canRemove(person) {
     return person.id === auth.user.id || office.manages || (office.can('people.remove') && person.role === 'member');
 }
 
+/* What removing them does on the attendance machine is asked first, so it can be said before anyone agrees. */
+async function askRemove(person) {
+    removing.value = 'asking';
+    let machine = null;
+    try {
+        machine = (await api.get(`/workspaces/${office.slug}/members/${person.id}/machine`)).data;
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Remove person', detail: errorText(error), life: 3200 });
+
+        return;
+    } finally {
+        removing.value = '';
+    }
+    blockToo.value = true;
+    leaver.value = { person, machine };
+}
+
+async function removeLeaver() {
+    const { person, machine } = leaver.value;
+    removing.value = 'removing';
+    try {
+        const { data } = await api.delete(`/workspaces/${office.slug}/members/${person.id}`, { data: { block_on_machine: blockToo.value } });
+        leaver.value = null;
+        personOpen.value = false;
+        await office.refreshMembers();
+        const byHand = data.machine === 'by_hand' || (machine.on_machine && !blockToo.value);
+        toast.add({
+            severity: byHand ? 'warn' : 'info',
+            summary: person.name,
+            detail: byHand
+                ? 'Removed from the workspace. They can still use the attendance machine until you block them in BioTime.'
+                : data.machine === 'blocked'
+                    ? 'Removed. The office computer will block them in BioTime. Settings, Attendance shows when it is done.'
+                    : 'Removed from the workspace.',
+            person,
+            life: byHand ? 7000 : 4200,
+        });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Remove person', detail: errorText(error), life: 3200 });
+    } finally {
+        removing.value = '';
+    }
+}
+
 function removePerson(person) {
-    const leaving = person.id === auth.user.id;
+    if (person.id !== auth.user.id) {
+        askRemove(person);
+
+        return;
+    }
     confirm.require({
-        message: leaving ? 'Leave this workspace? You can only rejoin with an invite.' : `Remove ${person.name} from this workspace?`,
-        header: leaving ? 'Leave workspace' : 'Remove person',
+        message: 'Leave this workspace? You can only rejoin with an invite.',
+        header: 'Leave workspace',
         icon: 'pi pi-sign-out',
         rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
-        acceptProps: { label: leaving ? 'Leave' : 'Remove', severity: 'danger' },
+        acceptProps: { label: 'Leave', severity: 'danger' },
         accept: async () => {
             try {
                 await api.delete(`/workspaces/${office.slug}/members/${person.id}`);
                 personOpen.value = false;
-                if (leaving) {
-                    await auth.fetchMe();
-                    router.push('/app');
-                    return;
-                }
-                await office.refreshMembers();
-                toast.add({
-                    severity: 'info',
-                    summary: person.name,
-                    detail: 'Removed from the workspace.',
-                    person,
-                    life: 2400,
-                });
+                await auth.fetchMe();
+                router.push('/app');
             } catch (error) {
-                toast.add({ severity: 'error', summary: 'Remove person', detail: errorText(error), life: 3200 });
+                toast.add({ severity: 'error', summary: 'Leave workspace', detail: errorText(error), life: 3200 });
             }
         },
     });
@@ -500,6 +541,8 @@ function revoke(invite) {
                     </div>
                 </div>
 
+                <MachineAccess v-if="office.can('attendance.setup')" :key="selectedPerson.id" :person="selectedPerson" />
+
                 <div class="dialog-actions">
                     <Button
                         v-if="office.can('employees.view') || selectedPerson.id === auth.user.id"
@@ -521,10 +564,40 @@ function revoke(invite) {
                         icon="pi pi-sign-out"
                         severity="danger"
                         outlined
+                        :loading="removing === 'asking'"
                         @click="removePerson(selectedPerson)"
                     />
                 </div>
             </div>
+        </Dialog>
+
+        <Dialog :visible="!!leaver" modal :style="{ width: '30rem' }" class="smack-dialog" @update:visible="leaver = null">
+            <template #header>
+                <div class="dialog-title">
+                    <span class="dialog-icon"><i class="pi pi-sign-out" /></span>
+                    <div><strong>Remove {{ leaver?.person.name }}?</strong><small>They lose access to this workspace at once.</small></div>
+                </div>
+            </template>
+            <template v-if="leaver">
+                <div v-if="leaver.machine.on_machine && leaver.machine.takes_changes" class="machine-block">
+                    <Checkbox v-model="blockToo" binary input-id="block-too" aria-describedby="block-too-help" />
+                    <label for="block-too">Also block them on the attendance machine
+                        <small id="block-too-help">The office computer does this in BioTime, usually within a minute. A machine that is offline may still accept them until it is back.</small>
+                    </label>
+                </div>
+                <div v-else-if="leaver.machine.on_machine" class="settings-note">
+                    <i class="pi pi-exclamation-circle" />
+                    <span>They are on the attendance machine, and SmackChat cannot change BioTime there. Block them in BioTime as well, or the machine still accepts them.</span>
+                </div>
+                <div v-else-if="leaver.machine.uses_machines" class="settings-note">
+                    <i class="pi pi-info-circle" />
+                    <span>They are not matched to anyone on the attendance machine. If they use it, block them in BioTime as well.</span>
+                </div>
+            </template>
+            <template #footer>
+                <Button label="Cancel" text severity="secondary" @click="leaver = null" />
+                <Button label="Remove" severity="danger" :loading="removing === 'removing'" @click="removeLeaver" />
+            </template>
         </Dialog>
 
         <Dialog v-model:visible="accessOpen" modal :style="{ width: '36rem' }" class="smack-dialog access-dialog">

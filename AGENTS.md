@@ -178,7 +178,19 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - One punch all day is `missing_checkout` with zero hours. Hours are never guessed. A manager corrects it (`PUT attendance/days/{day}`), and a corrected day is never rebuilt.
 - History builds days only up to the import's `until`, posts and notifies nothing, and marks a day SmackChat already had as `needs_review`.
 - `events()` on a day leaves out superseded events; `allEvents()` has them all.
+- `offices` → `terminals[].online` comes from the machine's `last_activity_at` in the heartbeat. It is null while the connector is quiet: then nobody knows.
 - The workspace event `attendance.changed` reaches every member, so it carries no data. Managers reload the floor on it.
+
+### Changing who can use a machine
+
+`BiotimeCommands` blocks, brings back, adds and moves people. It writes `biotime_commands`; the connector collects them (`POST connector/commands/claim`, every 30 seconds), makes them in BioTime and answers (`…/{id}/result`). Off until someone at the office presses "Let SmackChat change BioTime" in the connector (`attendance_connectors.changes_allowed`, from the heartbeat; an older connector does not say, which is a no).
+
+- A machine knows the people in its BioTime area. So blocking is moving someone to the area "Not Authorized", which must have no machine, and bringing back is giving them the areas they had (`attendance_identities.blocked_areas`). BioTime 8.5 has no reinstate or resync call, and refused its resign call when this was built (December 2026). Only create and `adjust_area` are used.
+- Leaving the workspace in any way blocks: removed (`DELETE /members/{user}`, `block_on_machine` false to leave the machine alone; the answer has `machine`: `blocked`, `by_hand` or `none`), left, or account deleted. `former_user_id` remembers who it was, so rejoining matches them again and brings them back.
+- A change is handed out again when no answer comes in 5 minutes, one at a time for each employee, oldest first. So the connector looks before it acts, and an answer counts once.
+- `blocked_at` is set when BioTime has done it. Say "Blocked in BioTime", never "blocked on the machine": one that is offline may not know yet. A punch more than 10 minutes after the block mails the owner once, and so does a block that failed or waited an hour (`smackchat:check-connectors`).
+- `GET|POST /members/{user}/machine`, `PUT …/machine/offices` and `POST /attendance/changes/{id}/retry` need `attendance.setup`. Someone with only `people.remove` gets just what removing will do.
+- Names and departments go to BioTime once, when someone is added. Neither side overwrites the other after that.
 
 ## Leave
 
@@ -237,6 +249,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Reading documents | `DocumentScan.vue`, `resources/js/lib/scan.js`, `scanPage.js`, `identity.js` |
 | Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
 | Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
+| Changing who is on a machine | `BiotimeCommands`, `BiotimeCommand`, `MachineAccessController`, `MachineAccess.vue`, `MachineOffices.vue`, `resources/js/lib/machine.js` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
 | Schedule | `ScheduleController` |
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
@@ -248,7 +261,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `BiotimeCommandsTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

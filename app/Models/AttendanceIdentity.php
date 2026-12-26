@@ -16,7 +16,23 @@ class AttendanceIdentity extends Model
         'code',
         'name',
         'department',
+        'former_user_id',
+        'areas',
+        'blocked_areas',
+        'blocked_at',
+        'use_warned_at',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            // BioTime area ids. Being in a machine's area is being on that machine.
+            'areas' => 'array',
+            'blocked_areas' => 'array',
+            'blocked_at' => 'datetime',
+            'use_warned_at' => 'datetime',
+        ];
+    }
 
     public function user(): BelongsTo
     {

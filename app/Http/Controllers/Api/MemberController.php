@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\AssistantSetting;
-use App\Models\AttendanceIdentity;
 use App\Models\Invitation;
 use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\BiotimeCommands;
 use App\Services\FileMover;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
@@ -235,8 +235,9 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine)
     {
+        $block = (bool) ($request->validate(['block_on_machine' => ['sometimes', 'boolean']])['block_on_machine'] ?? true);
         $workspaceModel = $this->workspace($request);
         $actor = $this->membership($request);
         $target = WorkspaceMember::query()
@@ -260,17 +261,19 @@ class MemberController extends ApiController
             );
         }
 
-        DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave) {
+        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block) {
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
             $leave->removePerson($workspaceModel, $user, $request->user());
             // Their machine punches stay with the company, but no longer make days here.
-            AttendanceIdentity::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->update(['user_id' => null]);
+            $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
 
             if ($user->current_workspace_id === $workspaceModel->id) {
                 $user->forceFill(['current_workspace_id' => null])->save();
             }
+
+            return $onMachine;
         });
 
         // Their photo is theirs. The company they left does not keep it.
@@ -282,6 +285,6 @@ class MemberController extends ApiController
         ], $user, $request);
         $ably->announce($workspaceModel->id, 'member.changed');
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'machine' => $onMachine]);
     }
 }

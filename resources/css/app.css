@@ -11373,6 +11373,60 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     gap: 2px;
 }
 
+/* The attendance machine: who is on it, and what is on its way. */
+.machine-list,
+.machine-offices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    font-size: 0.86rem;
+    list-style: none;
+}
+
+.machine-list li,
+.machine-change {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.machine-list small {
+    color: var(--muted);
+}
+
+.machine-list .p-tag,
+.machine-change .p-tag {
+    flex: none;
+    font-size: 0.74rem;
+}
+
+.machine-offices li,
+.machine-block {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    line-height: 1.45;
+}
+
+.machine-offices :is(label, small),
+.machine-block :is(label, small) {
+    display: block;
+}
+
+.machine-offices small,
+.machine-block small {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.machine-same {
+    margin-bottom: 14px;
+}
+
 .token-dialog {
     display: grid;
     gap: 14px;
