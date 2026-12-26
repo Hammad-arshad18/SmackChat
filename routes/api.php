@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
 use App\Http\Controllers\Api\ScheduleController;
+use App\Http\Controllers\Api\StorageSettingsController;
 use App\Http\Controllers\Api\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -90,6 +91,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/audit', [AuditController::class, 'index']);
         Route::put('/realtime', [RealtimeSettingsController::class, 'update']);
         Route::delete('/realtime', [RealtimeSettingsController::class, 'destroy']);
+        Route::get('/storage', [StorageSettingsController::class, 'show']);
+        Route::put('/storage', [StorageSettingsController::class, 'update'])->middleware('throttle:uploads');
+        Route::delete('/storage', [StorageSettingsController::class, 'destroy'])->middleware('throttle:uploads');
+        Route::post('/storage/browser-check', [StorageSettingsController::class, 'startBrowserCheck'])->middleware('throttle:uploads');
+        Route::put('/storage/browser-check', [StorageSettingsController::class, 'finishBrowserCheck'])->middleware('throttle:uploads');
 
         Route::get('/calls/active', [CallController::class, 'active']);
         Route::post('/calls', [CallController::class, 'store'])->middleware('throttle:calls');

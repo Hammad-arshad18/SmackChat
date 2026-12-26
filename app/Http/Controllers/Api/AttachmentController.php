@@ -10,11 +10,11 @@ use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
 use App\Services\ChatFiles;
+use App\Services\FileStore;
 use App\Services\MessageWriter;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 
 class AttachmentController extends ApiController
 {
@@ -22,7 +22,7 @@ class AttachmentController extends ApiController
 
     public function __construct(private ChannelAccess $access, private ChatFiles $files) {}
 
-    /** The whole file through this server: the mobile app, and the browser when R2 is not set up. */
+    /** The whole file through this server: the mobile app, and the browser when it cannot reach a bucket itself. */
     public function store(Request $request, string $workspace, string $channel)
     {
         $channelModel = $this->channel($request, $channel);
@@ -32,7 +32,7 @@ class AttachmentController extends ApiController
         return response()->json(['attachment' => $attachment->present()], 201);
     }
 
-    /** A link to upload one file straight to R2. */
+    /** A link to upload one file straight to the company's bucket. */
     public function issue(Request $request, string $workspace, string $channel)
     {
         $channelModel = $this->channel($request, $channel);
@@ -62,7 +62,7 @@ class AttachmentController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    /** A link to download the file straight from R2. */
+    /** A link to download the file straight from the company's bucket. */
     public function link(Request $request, string $attachment)
     {
         [$model] = $this->attachment($request, $attachment);
@@ -90,10 +90,10 @@ class AttachmentController extends ApiController
         return response()->json($message ? $writer->attachmentRemoved($message, $request->user()) : ['ok' => true]);
     }
 
-    public function show(Request $request, string $attachment)
+    public function show(Request $request, string $attachment, FileStore $store)
     {
         [$model] = $this->attachment($request, $attachment);
-        abort_unless($this->files->exists($model), 404);
+        abort_unless($store->exists($model->disk, $model->path), 404);
 
         $etag = '"'.sha1($model->id.'|'.$model->path.'|'.$model->updated_at).'"';
 
@@ -104,13 +104,13 @@ class AttachmentController extends ApiController
             ]);
         }
 
-        return Storage::disk($model->disk)->response(
+        return $store->response(
+            $model->disk,
             $model->path,
             $model->original_name,
             [
                 'Content-Type' => $model->mime_type,
                 'Content-Disposition' => ($model->opensInBrowser() ? 'inline' : 'attachment').'; filename="'.addslashes($model->original_name).'"',
-                'X-Content-Type-Options' => 'nosniff',
                 'Cache-Control' => 'private, max-age=604800, immutable',
                 'ETag' => $etag,
             ]

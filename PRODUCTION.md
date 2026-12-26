@@ -15,13 +15,15 @@ business decisions that cannot live in the repository. Work top to bottom.
    load balancer or CDN in front of it, add its addresses in
    `bootstrap/app.php` (`trustProxies(at: [...])`). Never use `'*'`: it lets a
    client spoof the IP used by office presence and rate limits.
-4. **Backups** — `php artisan smackchat:backup` writes `storage/app/backups`.
-   Run it daily via the scheduler and copy that directory off the server with
-   your hosting provider's off-site backup or an rsync job. Back up `.env`
+4. **Backups** — `php artisan smackchat:backup` runs daily from the scheduler
+   and puts the dump, and an archive of the files still on this server, in `backups/` in the server's own R2 bucket (`R2_*` below).
+   Without those keys, or while R2 does not answer, it stays in
+   `storage/app/backups`: then copy that directory off the server. Back up `.env`
    separately: `APP_KEY` decrypts server-side posts and old URLs, and signs the
    office tokens. If it changes, every office needs a new connector token.
-   The backup does not contain chat files or profile photos kept in R2; only
-   their keys.
+   It also decrypts the R2 keys of every company: without it no file in their
+   buckets opens until each owner enters the keys again.
+   The backup does not contain files kept in a company's bucket, only their names.
 5. **Scheduler** — add one cron entry:
    `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`.
    Without it, history pruning, audit retention, and backups never run, and
@@ -65,18 +67,23 @@ business decisions that cannot live in the repository. Work top to bottom.
   `APP_KEY` and never returned by the API. Keep `APP_KEY` backed up or that key
   becomes unreadable.
 
-- **Chat files and profile photos (Cloudflare R2)** — a private bucket; no public URL or custom
-  domain. First add this CORS policy to the bucket (R2 → bucket → Settings →
-  CORS policy), with the exact origin of `APP_URL`:
-  `[{"AllowedOrigins": ["https://your-app-origin"], "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600}]`
-  Then set `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`,
-  `R2_REGION=auto` and `R2_ENDPOINT` in the server's `.env` and run
-  `php artisan config:cache`. In the other order, browser uploads fail until the
-  policy is there. Without both keys, files stay in `storage/app/private`. Files
-  from before stay there too and keep working; move them, old
-  profile photos included, with
-  `php artisan smackchat:move-files-to-r2` (`--dry-run` first). It keeps the
-  local copies unless `--delete-local` is given.
+- **Files (Cloudflare R2)** — every company connects its own private bucket in
+  **Settings → Storage** (owner only): the account ID or S3 API address, the
+  bucket, and an R2 API token with "Object Read & Write" for that bucket only.
+  The keys are tried before they are saved and stored encrypted with `APP_KEY`.
+  The page shows the CORS policy the bucket needs for direct uploads; without it
+  files go through this server and still end up in the bucket. No public URL or
+  custom domain on the bucket.
+  A company without a bucket keeps its files in `storage/app/private`. Once it
+  connects one, the scheduler moves them (`php artisan smackchat:move-files`,
+  `--dry-run` to look first) and keeps the originals. Delete those with
+  `php artisan smackchat:delete-old-copies` when you are satisfied.
+- **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+  `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
+  `php artisan config:cache`. It takes the backups. Chat files and photos from
+  before companies had their own bucket are still in it, so do not remove the keys
+  or its CORS policy (`PUT`, `GET`, header `content-type`, the origin of `APP_URL`)
+  while a company has not moved.
 - **Mobile app push** — the native app signs in at `/api/mobile/*` for a
   bearer token and registers its push tokens at `PUT /api/push/native`.
   iPhones get message alerts through Expo, which needs no server keys; set

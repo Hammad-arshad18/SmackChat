@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\FileMover;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
 use App\Support\OpaqueId;
@@ -231,7 +232,7 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files)
     {
         $workspaceModel = $this->workspace($request);
         $actor = $this->membership($request);
@@ -268,6 +269,9 @@ class MemberController extends ApiController
                 $user->forceFill(['current_workspace_id' => null])->save();
             }
         });
+
+        // Their photo is theirs. The company they left does not keep it.
+        defer(fn () => $files->takeOutPhoto($user, $workspaceModel->id));
 
         $audit->record($self ? 'member.left' : 'member.removed', $workspaceModel, $request->user(), [
             'member_id' => $user->id,

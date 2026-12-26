@@ -14,6 +14,7 @@ import {
 import api, { errorText } from '@/api';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
+import StorageSettings from '@/components/StorageSettings.vue';
 import { RINGTONES, previewRingtone } from '@/lib/ringtone';
 import { disablePush, ensurePush } from '@/push';
 import { useAuthStore } from '@/stores/auth';
@@ -58,9 +59,10 @@ const allSections = [
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
+    { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
     { id: 'account', label: 'Account', icon: 'pi pi-shield' },
 ];
-const sections = computed(() => allSections.filter((item) => !item.needs || office.can(item.needs)));
+const sections = computed(() => allSections.filter((item) => (!item.needs || office.can(item.needs)) && (!item.owner || office.isOwner)));
 const current = computed(() => sections.value.find((item) => `#${item.id}` === route.hash) || sections.value[0]);
 
 watch(() => current.value.id, () => pageEl.value?.scrollTo({ top: 0 }));
@@ -764,6 +766,8 @@ async function deleteAccount() {
                     <AttendanceSettings v-else-if="current.id === 'attendance'" />
 
                     <LeaveSettings v-else-if="current.id === 'leave'" />
+
+                    <StorageSettings v-else-if="current.id === 'storage'" />
 
                     <section v-else-if="current.id === 'ai'" class="panel settings-card">
                         <header class="settings-card-head">

@@ -19,7 +19,8 @@ php artisan test --filter=test_name_or_class
 - `Feature/LeaveTest.php`: leave types, quotas, approvers, privacy, and what leave does to attendance and the export.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
-- `Feature/AttachmentStorageTest.php`: chat files and profile photos in R2 (a fake disk), who may touch them, and what is refused.
+- `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.
+- `Feature/CompanyStorageTest.php`: connecting a bucket, that every kind of file goes to it, moving older files, and backups.
 - `Feature/RealtimeEventsTest.php`: what is announced through Ably, and that it carries nothing.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
 - `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).

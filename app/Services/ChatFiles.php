@@ -7,61 +7,55 @@ use App\Models\AttachmentUpload;
 use App\Models\Channel;
 use App\Models\Message;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Support\UploadRules;
-use Aws\Exception\AwsException;
-use Closure;
-use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * Where chat files and profile photos are kept: a private Cloudflare R2 bucket, or
- * the local disk while no R2 keys are set. The only place that talks to R2.
+ * Chat files and profile photos. Where they are kept is up to FileStore: the company's own
+ * R2 bucket, or this server while it has none.
  *
- * An app uploads straight to R2 with a link from `issue`, then calls `confirm`.
+ * With a bucket an app uploads straight to it with a link from `issue`, then calls `confirm`.
  * Nothing about the file is believed until `confirm` has looked at it.
  */
 class ChatFiles
 {
-    public const R2 = 'r2';
-
-    /** What a profile photo may be. */
-    private const AVATAR_TYPES = ['jpg', 'png', 'webp', 'gif'];
-
     /** A link that ran out may still have an upload in flight. */
     private const GRACE_MINUTES = 60;
 
     /** A phone can hold a message in its outbox this long before its files count as never sent. */
     private const UNSENT_DAYS = 3;
 
-    /** Apps upload to and download from R2 themselves. */
-    public function direct(): bool
+    public function __construct(private FileStore $store) {}
+
+    /** Apps upload this company's files to its bucket themselves. */
+    public function direct(?Workspace $workspace): bool
     {
-        return collect(['key', 'secret', 'bucket', 'endpoint'])
-            ->every(fn (string $name) => filled(config('filesystems.disks.'.self::R2.'.'.$name)));
+        return (bool) $this->store->activeBucket($workspace)?->direct;
     }
 
     /** @return array{upload: string, method: string, url: string, headers: array<string, string>, expires_at: string} */
     public function issue(Channel $channel, User $user, string $name, int $size): array
     {
-        abort_unless($this->direct(), 409, 'Direct uploads are not set up on this server.');
+        abort_unless($this->direct($channel->workspace), 409, 'Direct uploads are not set up for this workspace.');
 
         $extension = UploadRules::accept($name, $size);
         $expires = now()->addMinutes((int) config('smackchat.uploads.url_minutes'));
-        $path = $this->newPath($channel, $extension);
+        $disk = $this->store->diskFor($channel->workspace);
+        $path = $this->newPath($disk, $channel, $extension);
         $type = UploadRules::mime($extension);
-        $link = $this->remote(fn () => $this->disk(self::R2)->temporaryUploadUrl($path, $expires, ['ContentType' => $type]));
+        $link = $this->store->uploadLink($disk, $path, $expires, $type);
 
         $upload = AttachmentUpload::query()->create([
             'channel_id' => $channel->id,
             'user_id' => $user->id,
+            'disk' => $disk,
             'path' => $path,
             'original_name' => $this->cleanName($name),
             'extension' => $extension,
@@ -72,7 +66,7 @@ class ChatFiles
         return [
             'upload' => $upload->ref(),
             'method' => 'PUT',
-            'url' => $link['url'],
+            'url' => $link,
             'headers' => ['Content-Type' => $type],
             'expires_at' => $expires->toIso8601String(),
         ];
@@ -103,7 +97,7 @@ class ChatFiles
                 $this->delete($upload->attachment);
             }
 
-            $this->erase(self::R2, $upload->path);
+            $this->store->erase($upload->disk, $upload->path);
         });
     }
 
@@ -117,28 +111,18 @@ class ChatFiles
             UploadRules::refuse($this->wrongType($extension));
         }
 
-        $disk = $this->direct() ? self::R2 : 'local';
-        $path = $disk === self::R2
-            ? $this->newPath($channel, $extension)
-            : 'attachments/'.$channel->workspace_id.'/'.$channel->id.'/'.Str::uuid()->toString().'.'.$extension;
-        $stored = $this->remote(fn () => $this->disk($disk)->putFileAs(dirname($path), $file, basename($path), [
-            'ContentType' => UploadRules::mime($extension),
-        ]));
-        abort_if($stored === false, 503, 'That file could not be stored. Try again in a moment.');
+        $disk = $this->store->diskFor($channel->workspace);
+        $path = $this->newPath($disk, $channel, $extension);
 
-        try {
-            return $this->record($channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head);
-        } catch (Throwable $exception) {
-            $this->erase($disk, $path);
-
-            throw $exception;
-        }
+        return $this->store->keep($disk, $path, $file, UploadRules::mime($extension), fn () => $this->record(
+            $channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head,
+        ));
     }
 
     /** @return array{url: string, expires_at: string|null} */
     public function downloadLink(Attachment $attachment): array
     {
-        if ($attachment->disk !== self::R2) {
+        if (! $this->store->direct($attachment->disk)) {
             return ['url' => $attachment->url(), 'expires_at' => null];
         }
 
@@ -146,7 +130,7 @@ class ChatFiles
         $name = str_replace(['/', '\\'], '-', $attachment->original_name);
 
         return [
-            'url' => $this->remote(fn () => $this->disk(self::R2)->temporaryUrl($attachment->path, $expires, [
+            'url' => $this->store->downloadLink($attachment->disk, $attachment->path, $expires, [
                 // From the record, never from what the uploader told R2.
                 'ResponseContentType' => $attachment->mime_type,
                 'ResponseContentDisposition' => HeaderUtils::makeDisposition(
@@ -155,21 +139,15 @@ class ChatFiles
                     str_replace('%', '-', Str::ascii($name)),
                 ),
                 'ResponseCacheControl' => 'private, max-age=604800, immutable',
-            ])),
+            ]),
             'expires_at' => $expires->toIso8601String(),
         ];
-    }
-
-    public function exists(Attachment $attachment): bool
-    {
-        return $this->remote(fn () => $this->disk($attachment->disk)->exists($attachment->path));
     }
 
     /** The file, then its row. If the file cannot be deleted the row stays, so it can be tried again. */
     public function delete(Attachment $attachment): void
     {
-        abort_unless($this->erase($attachment->disk, $attachment->path), 503, 'That file could not be deleted. Try again in a moment.');
-        $attachment->delete();
+        abort_unless($this->discard($attachment), 503, 'That file could not be deleted. Try again in a moment.');
     }
 
     /** The files of a deleted message. One that storage does not delete now is left to `sweep`. */
@@ -181,71 +159,37 @@ class ChatFiles
     /** Like `delete`, for when nobody is waiting for the answer. */
     public function discard(Attachment $attachment): bool
     {
-        return $this->erase($attachment->disk, $attachment->path) && $attachment->delete();
+        if (! $this->store->erase($attachment->disk, $attachment->path)) {
+            return false;
+        }
+
+        if (Attachment::query()->whereKey($attachment->id)->where('path', $attachment->path)->delete() > 0) {
+            return true;
+        }
+
+        // It was moved to another bucket at the same moment. What has to go is the copy.
+        $moved = $attachment->fresh();
+
+        return $moved === null || $this->discard($moved);
     }
 
-    /** A file from before R2. The row points at the copy only after the copy was checked. */
-    public function moveToR2(Attachment $attachment, bool $deleteLocal): void
+    /** A new profile photo, kept with the company the person has open. The one before goes only once this one is in place. */
+    public function keepAvatar(User $user, UploadedFile $file, ?Workspace $workspace): void
     {
-        $from = $attachment->path;
-        $local = $this->disk($attachment->disk);
-        $path = $this->newPath($attachment->channel, $attachment->extension ?: pathinfo($from, PATHINFO_EXTENSION));
+        $extension = $this->store->imageExtension($file);
+        $disk = $this->store->diskFor($workspace);
+        $path = FileStore::newPath('avatars/'.$user->id, $extension);
 
-        try {
-            $this->remote(function () use ($local, $from, $path, $attachment) {
-                $stream = $local->readStream($from);
-                $this->disk(self::R2)->writeStream($path, $stream, ['ContentType' => $attachment->mime_type]);
+        // Read again under a lock: of two photos sent at once, the first must not be left behind.
+        [$oldDisk, $oldPath] = $this->store->keep($disk, $path, $file, UploadRules::mime($extension), fn () => DB::transaction(function () use ($user, $disk, $path) {
+            $current = User::query()->lockForUpdate()->findOrFail($user->id);
+            $user->forceFill(['avatar_disk' => $disk, 'avatar_path' => $path])->save();
 
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            });
-            abort_unless($this->remote(fn () => $this->disk(self::R2)->size($path)) === $local->size($from), 503, 'The copy is not complete.');
-
-            // Nothing to update when the file was deleted while it was being copied.
-            $updated = Attachment::query()->whereKey($attachment->id)->where('path', $from)->update(['disk' => self::R2, 'path' => $path]);
-        } catch (Throwable $exception) {
-            $this->erase(self::R2, $path);
-
-            throw $exception;
-        }
-
-        if ($updated === 0) {
-            $this->erase(self::R2, $path);
-        } elseif ($deleteLocal) {
-            $local->delete($from);
-        }
-    }
-
-    /** A new profile photo. The one before goes only once this one is in place. */
-    public function keepAvatar(User $user, UploadedFile $file): void
-    {
-        // From what the file is, never from the name it came with.
-        $extension = strtolower((string) $file->guessExtension());
-        $extension = in_array($extension, self::AVATAR_TYPES, true) ? $extension : 'jpg';
-        $disk = $this->direct() ? self::R2 : 'local';
-        $path = $this->avatarPath($user, $extension);
-        $stored = $this->remote(fn () => $this->disk($disk)->putFileAs(dirname($path), $file, basename($path), [
-            'ContentType' => UploadRules::mime($extension),
-        ]));
-        abort_if($stored === false, 503, 'That photo could not be stored. Try again in a moment.');
-
-        try {
-            // Read again under a lock: of two photos sent at once, the first must not be left behind.
-            [$oldDisk, $oldPath] = DB::transaction(function () use ($user, $disk, $path) {
-                $current = User::query()->lockForUpdate()->findOrFail($user->id);
-                $user->forceFill(['avatar_disk' => $disk, 'avatar_path' => $path])->save();
-
-                return [$current->avatar_disk ?: 'local', $current->avatar_path];
-            });
-        } catch (Throwable $exception) {
-            $this->erase($disk, $path);
-
-            throw $exception;
-        }
+            return [$current->avatar_disk ?: FileStore::LOCAL, $current->avatar_path];
+        }));
 
         if ($oldPath) {
-            $this->erase($oldDisk, $oldPath);
+            $this->store->eraseOrRemember($oldDisk, $oldPath);
         }
     }
 
@@ -253,86 +197,25 @@ class ChatFiles
     public function clearAvatar(User $user): void
     {
         if ($user->avatar_path) {
-            abort_unless($this->erase($user->avatar_disk ?: 'local', $user->avatar_path), 503, 'That photo could not be deleted. Try again in a moment.');
+            abort_unless($this->store->erase($user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path), 503, 'That photo could not be deleted. Try again in a moment.');
+
+            $current = User::query()->whereKey($user->id)->first(['id', 'avatar_disk', 'avatar_path']);
+
+            // It was moved to another bucket at the same moment. What has to go is the copy.
+            if ($current?->avatar_path && $current->avatar_path !== $user->avatar_path) {
+                $this->store->eraseOrRemember($current->avatar_disk, $current->avatar_path);
+            }
         }
 
-        $user->forceFill(['avatar_disk' => 'local', 'avatar_path' => null])->save();
+        $user->forceFill(['avatar_disk' => FileStore::LOCAL, 'avatar_path' => null])->save();
     }
 
-    public function hasAvatar(User $user): bool
-    {
-        return filled($user->avatar_path)
-            && $this->remote(fn () => $this->disk($user->avatar_disk ?: 'local')->exists($user->avatar_path));
-    }
-
-    /**
-     * A profile photo, read through this server: apps keep one address for it, wherever it is kept.
-     *
-     * @param  array<string, string>  $headers
-     */
+    /** @param  array<string, string>  $headers */
     public function avatar(User $user, array $headers = []): StreamedResponse
     {
-        abort_unless($this->hasAvatar($user), 404);
-        $name = $user->avatar_disk ?: 'local';
-        $path = $user->avatar_path;
-        $disk = $this->disk($name);
+        abort_unless(filled($user->avatar_path), 404);
 
-        // A key in R2 ends in what the file is. A local name may end in anything, so that disk looks at the file.
-        $extension = pathinfo($path, PATHINFO_EXTENSION);
-        $type = $name === self::R2 && in_array($extension, self::AVATAR_TYPES, true)
-            ? ['Content-Type' => UploadRules::mime($extension)]
-            : [];
-
-        return $this->remote(fn () => $disk->response($path, null, [...$type, 'X-Content-Type-Options' => 'nosniff', ...$headers]));
-    }
-
-    /**
-     * A photo from before R2. Its old name may end in anything, so the copy is named after what
-     * the file is. The account points at the copy only after the copy was checked.
-     */
-    public function moveAvatarToR2(User $user, bool $deleteLocal): void
-    {
-        $from = $user->avatar_path;
-        $local = $this->disk('local');
-        $type = $local->mimeType($from) ?: 'application/octet-stream';
-        $extension = collect(self::AVATAR_TYPES)->first(fn (string $known) => UploadRules::mime($known) === $type, 'bin');
-        $path = $this->avatarPath($user, $extension);
-
-        try {
-            $this->remote(function () use ($local, $from, $path, $type) {
-                $stream = $local->readStream($from);
-                $this->disk(self::R2)->writeStream($path, $stream, ['ContentType' => $type]);
-
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            });
-            abort_unless($this->remote(fn () => $this->disk(self::R2)->size($path)) === $local->size($from), 503, 'The copy is not complete.');
-
-            // Nothing to update when the photo was changed while it was being copied.
-            $updated = User::query()->whereKey($user->id)->where('avatar_path', $from)->update(['avatar_disk' => self::R2, 'avatar_path' => $path]);
-        } catch (Throwable $exception) {
-            $this->erase(self::R2, $path);
-
-            throw $exception;
-        }
-
-        if ($updated === 0) {
-            $this->erase(self::R2, $path);
-        } elseif ($deleteLocal) {
-            $local->delete($from);
-        }
-    }
-
-    public function erase(string $disk, string $path): bool
-    {
-        try {
-            return $this->disk($disk)->delete($path);
-        } catch (Throwable $exception) {
-            $this->note($exception, $path);
-
-            return false;
-        }
+        return $this->store->image($user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path, $headers);
     }
 
     /** Clears what was put behind links that ran out: abandoned uploads, and anything sent after `confirm`. */
@@ -343,7 +226,7 @@ class ChatFiles
         AttachmentUpload::query()
             ->where('expires_at', '<', now()->subMinutes(self::GRACE_MINUTES))
             ->eachById(function (AttachmentUpload $upload) use (&$cleared) {
-                if ($this->erase(self::R2, $upload->path)) {
+                if ($this->store->erase($upload->disk, $upload->path)) {
                     $upload->delete();
                     $cleared++;
                 }
@@ -372,46 +255,43 @@ class ChatFiles
 
     private function admit(AttachmentUpload $upload): Attachment
     {
-        $disk = $this->disk(self::R2);
-        $size = $this->remote(fn () => $disk->exists($upload->path) ? $disk->size($upload->path) : null);
+        $disk = $upload->disk;
 
-        if ($size === null) {
+        if (! $this->store->exists($disk, $upload->path)) {
             UploadRules::refuse('The file did not arrive. Try the upload again.');
         }
 
-        if ($size !== $upload->size) {
+        if ($this->store->size($disk, $upload->path) !== $upload->size) {
             $this->reject($upload, 'The file that arrived is not the size it should be. Try the upload again.');
         }
 
         // The upload link still works for a few minutes. The file is moved out of
         // its reach first and checked there, so it cannot be swapped afterwards.
-        $path = $this->newPath($upload->channel, $upload->extension);
+        $path = $this->newPath($disk, $upload->channel, $upload->extension);
 
         try {
-            [$size, $head] = $this->remote(function () use ($disk, $upload, $path) {
-                $disk->copy($upload->path, $path);
-
-                return [$disk->size($path), $this->head($disk, $path)];
-            });
+            $this->store->duplicate($disk, $upload->path, $path);
+            $size = $this->store->size($disk, $path);
+            $head = $this->store->head($disk, $path);
 
             if ($size !== $upload->size || ! UploadRules::matches($upload->extension, $head)) {
                 $this->reject($upload, $this->wrongType($upload->extension));
             }
 
-            $attachment = DB::transaction(function () use ($upload, $path, $size, $head) {
-                $attachment = $this->record($upload->channel_id, $upload->user_id, self::R2, $path, $upload->original_name, $upload->extension, $size, $head);
+            $attachment = DB::transaction(function () use ($upload, $disk, $path, $size, $head) {
+                $attachment = $this->record($upload->channel_id, $upload->user_id, $disk, $path, $upload->original_name, $upload->extension, $size, $head);
                 $upload->update(['attachment_id' => $attachment->id]);
 
                 return $attachment;
             });
         } catch (Throwable $exception) {
-            $this->erase(self::R2, $path);
+            $this->store->eraseOrRemember($disk, $path);
 
             throw $exception;
         }
 
         // Left to `sweep` when this fails.
-        $this->erase(self::R2, $upload->path);
+        $this->store->erase($upload->disk, $upload->path);
 
         return $attachment;
     }
@@ -419,7 +299,7 @@ class ChatFiles
     /** The row stays for `sweep`: its link can still put something there. */
     private function reject(AttachmentUpload $upload, string $message): never
     {
-        $this->erase(self::R2, $upload->path);
+        $this->store->erase($upload->disk, $upload->path);
         UploadRules::refuse($message);
     }
 
@@ -442,25 +322,10 @@ class ChatFiles
         ]);
     }
 
-    private function avatarPath(User $user, string $extension): string
+    /** Files on this server keep the folders the backup knows. */
+    private function newPath(string $disk, Channel $channel, string $extension): string
     {
-        return 'avatars/'.$user->id.'/'.Str::uuid()->toString().'.'.$extension;
-    }
-
-    private function newPath(Channel $channel, string $extension): string
-    {
-        return 'chats/'.$channel->id.'/'.Str::uuid()->toString().'.'.$extension;
-    }
-
-    private function head(FilesystemAdapter $disk, string $path): string
-    {
-        $stream = $disk->readStream($path);
-
-        try {
-            return (string) stream_get_contents($stream, UploadRules::HEAD_BYTES);
-        } finally {
-            fclose($stream);
-        }
+        return FileStore::newPath($disk === FileStore::LOCAL ? 'attachments/'.$channel->workspace_id.'/'.$channel->id : 'chats/'.$channel->id, $extension);
     }
 
     private function cleanName(string $name): string
@@ -471,38 +336,5 @@ class ChatFiles
     private function wrongType(string $extension): string
     {
         return 'That file is not a real .'.$extension.' file.';
-    }
-
-    private function disk(string $name): FilesystemAdapter
-    {
-        return Storage::disk($name);
-    }
-
-    /** R2 being away is "try again", not a broken page. */
-    private function remote(Closure $work): mixed
-    {
-        try {
-            return $work();
-        } catch (Throwable $exception) {
-            $this->note($exception);
-            abort(503, 'File storage is not answering. Try again in a moment.');
-        }
-    }
-
-    /** Only the kind of failure: an S3 error can quote the request, key id included. */
-    private function note(Throwable $exception, ?string $path = null): void
-    {
-        $aws = $exception;
-
-        while ($aws && ! $aws instanceof AwsException) {
-            $aws = $aws->getPrevious();
-        }
-
-        Log::warning('Chat file storage failed.', array_filter([
-            'error' => class_basename($exception),
-            'code' => $aws?->getAwsErrorCode(),
-            'status' => $aws?->getStatusCode(),
-            'path' => $path,
-        ]));
     }
 }

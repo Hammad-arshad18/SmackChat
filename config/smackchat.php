@@ -16,6 +16,9 @@ return [
     // records to be destroyed after a fixed number of days.
     'attendance_retention_days' => (int) env('SMACKCHAT_ATTENDANCE_RETENTION_DAYS', 0),
 
+    // Where a company's own R2 bucket is reached. Only change it to test against another S3 server.
+    'r2_endpoint' => env('SMACKCHAT_R2_ENDPOINT', 'https://{account}.r2.cloudflarestorage.com'),
+
     // Files in chat. This is the allowlist: what is not here is refused. `mime` is
     // what a file is stored and served as; `contents` is what its bytes must turn
     // out to be (App\Support\UploadRules), whatever it is called.

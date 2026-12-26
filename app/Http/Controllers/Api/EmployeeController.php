@@ -11,11 +11,10 @@ use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\FileStore;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /** Employee details, photo and documents, for the people the owner lets handle them. Everyone keeps part of their own. */
@@ -110,7 +109,7 @@ class EmployeeController extends ApiController
         $this->requireEditor($request, $user);
         $this->employee($request, $user);
         $this->requireOwnAccount($request, $user);
-        $this->storeAvatar($request, $user);
+        $this->storeAvatar($request, $user, $this->workspace($request));
         $audit->record('employee.photo_changed', $this->workspace($request), $request->user(), ['member_id' => $user->id], $user, $request);
         $ably->announce($this->workspace($request)->id, 'member.changed');
 
@@ -129,7 +128,7 @@ class EmployeeController extends ApiController
         return $this->present($request, $user);
     }
 
-    public function storeDocument(Request $request, string $workspace, User $user, AuditLogger $audit)
+    public function storeDocument(Request $request, string $workspace, User $user, AuditLogger $audit, FileStore $files)
     {
         // Handing in their own is all it is: opening and deleting need the permission.
         $categories = $this->addableCategories($request, $user);
@@ -149,43 +148,50 @@ class EmployeeController extends ApiController
         $model = $this->workspace($request);
         $file = $data['file'];
         $extension = strtolower($file->getClientOriginalExtension());
-        $document = EmployeeDocument::query()->create([
+        $document = new EmployeeDocument([
             'workspace_id' => $model->id,
             'user_id' => $user->id,
             'uploaded_by' => $request->user()->id,
             'name' => $data['name'],
             'category' => $data['category'],
             'expires_on' => $data['expires_on'] ?? null,
-            'path' => $file->storeAs('employees/'.$model->id.'/'.$user->id, Str::uuid()->toString().'.'.$extension, 'local'),
             'original_name' => mb_substr($file->getClientOriginalName(), -180),
             'extension' => $extension,
             'size' => $file->getSize(),
         ]);
+        $document->disk = $files->diskFor($model);
+        $document->path = FileStore::newPath($document->folder(), $extension);
+        $files->keep($document->disk, $document->path, $file, $document->mime(), fn () => $document->save());
         $this->recordDocument($request, $audit, 'employee.document_added', $document);
 
         return response()->json(['document' => $document->present()], 201);
     }
 
-    public function showDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit)
+    public function showDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
     {
         $this->ownDocument($request, $user, $document);
-        abort_unless(Storage::disk('local')->exists($document->path), 404);
+        abort_unless($files->exists($document->disk, $document->path), 404);
         $this->recordDocument($request, $audit, 'employee.document_opened', $document);
 
         // Not kept by the browser, so it cannot be opened again once access is taken away.
-        return Storage::disk('local')->response($document->path, $document->original_name, [
-            'Content-Type' => EmployeeDocument::TYPES[$document->extension] ?? 'application/octet-stream',
-            'X-Content-Type-Options' => 'nosniff',
+        return $files->response($document->disk, $document->path, $document->original_name, [
+            'Content-Type' => $document->mime(),
             'Cache-Control' => 'private, no-store',
         ], $document->opensInBrowser() ? 'inline' : 'attachment');
     }
 
-    public function destroyDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit)
+    public function destroyDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
     {
         $this->ownDocument($request, $user, $document);
+
+        // The file first: without its row nobody would know that a passport is still stored.
+        // The loop runs again only when it was moved to another bucket at the same moment.
+        for ($copy = $document; $copy; $copy = $copy->fresh()) {
+            abort_unless($files->erase($copy->disk, $copy->path), 503, 'That document could not be deleted. Try again in a moment.');
+            EmployeeDocument::query()->whereKey($copy->id)->where('path', $copy->path)->delete();
+        }
+
         $this->recordDocument($request, $audit, 'employee.document_removed', $document);
-        $document->delete();
-        Storage::disk('local')->delete($document->path);
 
         return response()->json(['ok' => true]);
     }

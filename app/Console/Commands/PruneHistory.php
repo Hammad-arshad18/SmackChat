@@ -9,6 +9,8 @@ use App\Models\AuditEvent;
 use App\Models\Message;
 use App\Models\RegistrationChallenge;
 use App\Services\ChatFiles;
+use App\Services\FileMover;
+use App\Services\FileStore;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 
@@ -18,7 +20,7 @@ class PruneHistory extends Command
 
     protected $description = 'Delete chat history older than 90 days for workspaces that have not kept the forever archive';
 
-    public function handle(ChatFiles $chatFiles): int
+    public function handle(ChatFiles $chatFiles, FileStore $store, FileMover $mover): int
     {
         $cutoff = now()->subDays(config('smackchat.retention_days'));
         $standard = fn ($query) => $query->where('plan', 'standard');
@@ -65,12 +67,12 @@ class PruneHistory extends Command
 
         $this->info('Pruned '.$roots.' conversations, '.$replies.' older replies, and '.$files.' attachment files.');
 
-        $this->pruneHousekeeping($chatFiles);
+        $this->pruneHousekeeping($chatFiles, $store, $mover);
 
         return self::SUCCESS;
     }
 
-    private function pruneHousekeeping(ChatFiles $chatFiles): void
+    private function pruneHousekeeping(ChatFiles $chatFiles, FileStore $store, FileMover $mover): void
     {
         $challenges = RegistrationChallenge::query()
             ->where('expires_at', '<', now()->subDay())
@@ -91,7 +93,8 @@ class PruneHistory extends Command
         }
 
         $uploads = $chatFiles->sweep();
-        $unused = $chatFiles->sweepUnused();
+        $unused = $chatFiles->sweepUnused() + $store->sweep();
+        $mover->forgetFormerBuckets();
 
         $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$unused.' unused files, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
     }

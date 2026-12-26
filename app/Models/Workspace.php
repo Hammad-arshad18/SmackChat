@@ -13,6 +13,7 @@ class Workspace extends Model
         'name',
         'slug',
         'logo_path',
+        'logo_disk',
         'owner_id',
         'timezone',
         'ably_key',

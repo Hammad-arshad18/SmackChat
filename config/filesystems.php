@@ -60,8 +60,9 @@ return [
             'report' => false,
         ],
 
-        // Cloudflare R2, private. Chat files go here once the keys are set; until
-        // then they stay on the local disk (App\Services\ChatFiles).
+        // This server's own R2 bucket, private: its backups, and chat files and photos from before
+        // every company had its own. A company's bucket is set in Settings and takes everything
+        // but the keys, the bucket and the endpoint from here (App\Models\StorageBucket).
         'r2' => [
             'driver' => 's3',
             'key' => env('R2_ACCESS_KEY_ID'),

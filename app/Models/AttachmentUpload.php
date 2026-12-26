@@ -13,6 +13,7 @@ class AttachmentUpload extends Model
         'channel_id',
         'user_id',
         'attachment_id',
+        'disk',
         'path',
         'original_name',
         'extension',

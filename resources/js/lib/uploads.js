@@ -1,9 +1,9 @@
 import axios from 'axios';
 
 /**
- * Sends one chat file. With R2 set up it goes straight there with a short-lived
- * link and this server only checks it afterwards; otherwise it goes through
- * this server.
+ * Sends one chat file. When browsers can reach the company's bucket it goes
+ * straight there with a short-lived link and this server only checks it
+ * afterwards; otherwise it goes through this server.
  *
  * Only the upload to R2 is tried again by itself, waiting longer each time.
  * Anything this server refuses waits for the person to press Retry.
@@ -67,16 +67,25 @@ async function put(link, file, { onProgress, signal, send, wait }) {
  * not send the file twice, and `discardFile` knows what to delete.
  */
 export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause }) {
-    if (!direct) {
+    const throughServer = async () => {
         const form = new FormData();
         form.append('file', file);
         const { data } = await api.post(path, form, { signal, onUploadProgress: (event) => onProgress(percent(event)) });
 
         return data.attachment;
-    }
+    };
+
+    if (!direct && !job.sent) return throughServer();
 
     if (!job.sent) {
-        const { data: link } = await api.post(`${path}/uploads`, { name: file.name, size: file.size }, { signal });
+        let link;
+        try {
+            ({ data: link } = await api.post(`${path}/uploads`, { name: file.name, size: file.size }, { signal }));
+        } catch (error) {
+            // The owner disconnected or changed the bucket after this page was loaded.
+            if (error?.response?.status === 409) return throughServer();
+            throw error;
+        }
         job.upload = link.upload;
         await put(link, file, { onProgress, signal, send, wait });
         job.sent = link.upload;

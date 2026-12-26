@@ -19,6 +19,11 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 - Delete clears `ciphertext` and sets `deleted_at`; the row stays so threads keep their shape. The message's files are deleted from storage.
 - Push and mail run in `defer()` after the response. Nothing is queued.
 
+## Files
+
+- Keep, read and delete files with `FileStore` only, on `diskFor($workspace)`. `keep()` stores the file and then runs your closure that writes the row. A test fails on `Storage::` anywhere else.
+- A new kind of file needs a `disk` column, an entry in `FileMover::kinds()` and `held()`, and its place in `AuthController::destroy`.
+
 ## Ids in URLs
 
 - `OpaqueId::encode` / `decode` give the stable `v1.` token. Anything that reaches the address bar or a notification link uses it. `decode` returns null for a raw number, so a numeric id never resolves.

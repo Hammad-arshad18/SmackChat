@@ -17,11 +17,13 @@ use App\Models\LeaveRequest;
 use App\Models\Message;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
+use App\Models\StorageBucket;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\ChatFiles;
+use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
@@ -33,7 +35,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password as PasswordBroker;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
@@ -317,7 +318,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, ChatFiles $chatFiles)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -346,17 +347,25 @@ class AuthController extends ApiController
         $documents = EmployeeDocument::query()
             ->where('user_id', $user->id)
             ->orWhereIn('workspace_id', $ownedAlone->modelKeys())
-            ->pluck('path');
+            ->get(['disk', 'path']);
         $theirs = fn ($query) => $query
             ->where('user_id', $user->id)
             ->orWhereHas('channel', fn ($channels) => $channels->whereIn('workspace_id', $ownedAlone->modelKeys()));
         $files = $theirs(Attachment::query())->get(['disk', 'path'])
-            ->map(fn (Attachment $file) => [$file->disk, $file->path])
-            ->concat($theirs(AttachmentUpload::query())->pluck('path')->map(fn (string $path) => [ChatFiles::R2, $path]))
-            ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: 'local', $user->avatar_path]))
+            ->toBase()
+            ->concat($theirs(AttachmentUpload::query())->get(['disk', 'path']))
+            ->concat($documents)
+            ->map(fn ($file) => [$file->disk, $file->path])
+            ->concat($ownedAlone->where('logo_path', '!=', null)->map(fn (Workspace $workspace) => [$workspace->logo_disk, $workspace->logo_path]))
+            ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        DB::transaction(function () use ($user, $ownedAlone): void {
+        DB::transaction(function () use ($user, $ownedAlone, $files, $store): void {
+            // There may be thousands, more than one request can delete. What it does not get to goes at night,
+            // and the keys of the company's bucket are kept until then.
+            $store->rememberToDelete($files);
+            StorageBucket::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->update(['active' => false]);
+
             foreach ($ownedAlone as $workspace) {
                 $workspace->delete();
             }
@@ -366,12 +375,7 @@ class AuthController extends ApiController
             $user->delete();
         });
 
-        Storage::disk('local')->delete($documents->all());
-        defer(function () use ($files, $chatFiles): void {
-            foreach ($files as [$disk, $path]) {
-                $chatFiles->erase($disk, $path);
-            }
-        });
+        defer(fn () => $store->sweep());
 
         $audit->record('account.deleted', null, null, [
             'email' => $user->email,
@@ -423,7 +427,7 @@ class AuthController extends ApiController
     public function updateAvatar(Request $request, AblyPublisher $ably)
     {
         $user = $request->user();
-        $this->storeAvatar($request, $user);
+        $this->storeAvatar($request, $user, $user->currentWorkspace);
         $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
 
         return response()->json([
