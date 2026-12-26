@@ -5,7 +5,7 @@ The shared agent docs are the source of truth. They are imported here so they ar
 @AGENTS.md
 @Rules.md
 
-`Memory.md` holds longer background on the same topics (seed people, key handling, huddles). Read it when a task touches those. `PRODUCTION.md` is the launch checklist. `README.md` is stale on encryption; do not use it for behavior.
+`Memory.md` holds longer background on the same topics (seed people, key handling, huddles). Read it when a task touches those. `PRODUCTION.md` is the launch checklist. `README.md` is an overview; do not use it for behavior.
 
 When a rule changes, edit `AGENTS.md` or `Rules.md`, not this file. Keep this file to what only Claude Code needs.
 

@@ -2,7 +2,7 @@
 
 Office chat for one company workspace. Laravel 12 API, Vue 3, Vite, PrimeVue, MySQL, Sanctum. Ably for live messages. Hostinger deploy via `deploy.sh` and `.github/workflows/ci-cd.yml`.
 
-`README.md` is stale. It says message text is only encrypted at rest. User-written messages are end to end. Use this file, not the README, for behavior.
+`README.md` is the overview for people new to the project. This file is the source of truth for behavior; when they differ, this one is right. User-written messages are end to end encrypted.
 
 Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 

@@ -1,6 +1,6 @@
 # SmackChat
 
-Laravel 12 + Vue 3 + Vite + PrimeVue office app. MySQL, Sanctum, Ably, Web Push. SPA from Laravel. API in `routes/api.php`. Do not scan `vendor/` or `node_modules/`. `README.md` is wrong about encryption: user messages are end to end, not only encrypted at rest.
+Laravel 12 + Vue 3 + Vite + PrimeVue office app. MySQL, Sanctum, Ably, Web Push. SPA from Laravel. API in `routes/api.php`. Do not scan `vendor/` or `node_modules/`. User messages are end to end encrypted, not only at rest.
 
 ## Product
 
