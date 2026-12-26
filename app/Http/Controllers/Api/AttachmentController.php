@@ -93,7 +93,6 @@ class AttachmentController extends ApiController
     public function show(Request $request, string $attachment, FileStore $store)
     {
         [$model] = $this->attachment($request, $attachment);
-        abort_unless($store->exists($model->disk, $model->path), 404);
 
         $etag = '"'.sha1($model->id.'|'.$model->path.'|'.$model->updated_at).'"';
 

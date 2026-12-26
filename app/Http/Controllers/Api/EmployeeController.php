@@ -170,14 +170,17 @@ class EmployeeController extends ApiController
     public function showDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
     {
         $this->ownDocument($request, $user, $document);
-        abort_unless($files->exists($document->disk, $document->path), 404);
-        $this->recordDocument($request, $audit, 'employee.document_opened', $document);
 
         // Not kept by the browser, so it cannot be opened again once access is taken away.
-        return $files->response($document->disk, $document->path, $document->original_name, [
+        $response = $files->response($document->disk, $document->path, $document->original_name, [
             'Content-Type' => $document->mime(),
             'Cache-Control' => 'private, no-store',
         ], $document->opensInBrowser() ? 'inline' : 'attachment');
+
+        // Before anything is sent: nobody reads a document without it being written down.
+        $this->recordDocument($request, $audit, 'employee.document_opened', $document);
+
+        return $response;
     }
 
     public function destroyDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
