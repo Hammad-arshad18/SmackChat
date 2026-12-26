@@ -22,6 +22,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Never put an ID, passport or visa number, an address, or a document in a log, a list, a notification, or a URL.
 - A new detail is locked for the person it is about. Add it to `OWN_FIELDS` only when the company does not depend on it.
 - A new detail goes in `EmployeeRecord::FIELDS`, the rules in `EmployeeController`, and `lib/employees.js` together. Encrypt it if it identifies someone.
+- A passport, ID or visa is read in the browser. Do not send the file or its text to an outside service, and do not log the text.
+- Do not mark a value read from a document as `sure` without a check digit or a second source. A wrong number that looks confirmed is worse than none.
 - One workspace must not change the account of someone who is also in another.
 
 ## Leave

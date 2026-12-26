@@ -131,13 +131,15 @@ class EmployeeController extends ApiController
 
     public function storeDocument(Request $request, string $workspace, User $user, AuditLogger $audit)
     {
-        $this->requirePermission($request, Permissions::EMPLOYEES_DOCUMENTS);
+        // Handing in their own is all it is: opening and deleting need the permission.
+        $categories = $this->addableCategories($request, $user);
+        abort_if($categories === [], 403, 'You can only add your own ID, passport or visa.');
         $this->employee($request, $user);
         $this->requireUpload($request);
         $data = $request->validate([
             'file' => ['required', 'file', 'max:'.self::MAX_KILOBYTES, 'extensions:'.implode(',', array_keys(EmployeeDocument::TYPES))],
             'name' => ['required', 'string', 'max:120'],
-            'category' => ['required', Rule::in(EmployeeDocument::CATEGORIES)],
+            'category' => ['required', Rule::in($categories)],
             'expires_on' => ['nullable', 'date_format:Y-m-d'],
         ], [
             'file.extensions' => 'Use a PDF, photo, Word or Excel file.',
@@ -221,6 +223,8 @@ class EmployeeController extends ApiController
                 // Which of the details: all of them, or for their own only some.
                 'fields' => $this->editableFields($request, $user),
                 'documents' => $seesDocuments,
+                // Which kinds of document they may add, also when they cannot see any.
+                'add_documents' => $this->addableCategories($request, $user),
             ],
         ]);
     }
@@ -289,6 +293,16 @@ class EmployeeController extends ApiController
         return match (true) {
             $this->membership($request)->allows(Permissions::EMPLOYEES_EDIT) => EmployeeRecord::FIELDS,
             $this->mayEdit($request, $user) => EmployeeRecord::OWN_FIELDS,
+            default => [],
+        };
+    }
+
+    /** @return list<string> */
+    private function addableCategories(Request $request, User $user): array
+    {
+        return match (true) {
+            $this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS) => EmployeeDocument::CATEGORIES,
+            $user->id === $request->user()->id => EmployeeDocument::OWN_CATEGORIES,
             default => [],
         };
     }

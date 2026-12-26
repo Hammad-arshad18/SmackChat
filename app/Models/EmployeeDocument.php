@@ -10,6 +10,9 @@ class EmployeeDocument extends Model
 {
     public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'other'];
 
+    /** The papers people hold and renew themselves, so they may hand in a copy of their own. */
+    public const OWN_CATEGORIES = ['national_id', 'passport', 'visa'];
+
     /** What may be uploaded, and the type it is served as. The upload's own claim is never used. */
     public const TYPES = [
         'pdf' => 'application/pdf',

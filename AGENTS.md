@@ -132,6 +132,9 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - Name, job title and photo are on the account, so they can be changed only when the person is in this workspace alone (`can.edit_account`). The sign-in email is never changed here.
 - Everyone reads their own details, without documents, and has them in `/me/export`. They also change their name, job title, photo and `EmployeeRecord::OWN_FIELDS` (contact, emergency contact, gender, marital status, nationality, and ID, passport and visa numbers with their expiry dates). The rest (work terms, legal name, date of birth) needs `employees.edit`; a request with one of those is a 403. `can.fields` lists what the viewer may change, and the page follows it.
 - Documents: files in `storage/app/private/employees/{workspace}/{user}`, plain like attachments, up to 10 MB, types in `EmployeeDocument::TYPES`. They are served by that list, never by the upload's own type, with `no-store`, and each opening is logged.
+- Anyone may add a copy of their own passport, ID or visa (`EmployeeDocument::OWN_CATEGORIES`), without `employees.documents`. They cannot see, open or delete it afterwards. `can.add_documents` lists the categories the viewer may add for this person.
+- "Fill in from a document" (`DocumentScan.vue`) reads a passport, ID or visa on the device and puts the details in the form; nothing is saved until the person saves. The file goes to the server only when "Keep a copy" is on. Tesseract and its data (some 7 MB, once) and PDF.js come from the build, not from a CDN.
+- `lib/identity.js` turns the text into details: the machine-readable rows of ICAO 9303 first (any country), printed English labels second. A number is `sure` only when it and both dates pass their check digits; everything else is shown with "Check this". `lib/scanPage.js` is how a page is looked at (straighten, turn, read the rows once more), `lib/scan.js` opens the files.
 - Removing someone from the workspace hides their record and keeps it; it is back if they rejoin. Deleting the account deletes the record and the files.
 
 ## Attendance
@@ -195,6 +198,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
 | Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
+| Reading documents | `DocumentScan.vue`, `resources/js/lib/scan.js`, `scanPage.js`, `identity.js` |
 | Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
 | Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
