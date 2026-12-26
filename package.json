@@ -18,6 +18,7 @@
     "dependencies": {
         "@huggingface/transformers": "^4.3.2",
         "@primeuix/themes": "^2.0.3",
+        "@tesseract.js-data/eng": "^1.0.0",
         "@tiptap/extension-link": "^3.34.0",
         "@tiptap/extension-mention": "^3.34.0",
         "@tiptap/extension-placeholder": "^3.34.0",
@@ -28,9 +29,12 @@
         "@tiptap/vue-3": "^3.34.0",
         "ably": "^2.30.0",
         "dynaura": "^0.2.2",
+        "pdfjs-dist": "^6.5.438",
         "pinia": "^4.1.0",
         "primeicons": "^8.0.2",
         "primevue": "^5.0.4",
+        "tesseract.js": "^7.0.0",
+        "tesseract.js-core": "^7.0.0",
         "vue": "^3.5.45",
         "vue-router": "^4.6.4"
     }

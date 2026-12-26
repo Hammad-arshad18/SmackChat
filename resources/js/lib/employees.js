@@ -82,6 +82,14 @@ export function shortDay(date) {
     return date ? new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${date}T12:00:00`)) : '';
 }
 
+/** A field's value in words. `people` has the managers to choose from. */
+export function shownValue(field, value, people = []) {
+    if (field.type === 'date') return shortDay(value);
+    if (field.type === 'person') return labelOf(people, value);
+
+    return field.options ? labelOf(field.options, value) : value || '';
+}
+
 /** How close a date is: a warning from 60 days before, and an alarm once it has passed. */
 export function expiryOf(date) {
     if (!date) return null;

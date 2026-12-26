@@ -75,7 +75,7 @@ class EmployeeRecordsTest extends TestCase
         $this->actingAs($this->hr);
 
         $this->getJson($this->url($this->worker))->assertOk()
-            ->assertJsonPath('can', ['edit' => false, 'edit_account' => false, 'fields' => [], 'documents' => false])
+            ->assertJsonPath('can', ['edit' => false, 'edit_account' => false, 'fields' => [], 'documents' => false, 'add_documents' => []])
             ->assertJsonCount(0, 'documents');
         $this->getJson($this->url())->assertOk()->assertJsonPath('employees.0.documents', null);
         $this->putJson($this->url($this->worker), ['department' => 'Sales'])->assertForbidden();
@@ -115,7 +115,7 @@ class EmployeeRecordsTest extends TestCase
         $saved = $this->putJson($this->url($this->worker), ['title' => 'Engineer', ...$own])->assertOk()
             ->assertJsonPath('employee.title', 'Engineer')
             ->assertJsonPath('employee.legal_name', 'Grace Brewster Hopper')
-            ->assertJsonPath('can', ['edit' => false, 'edit_account' => true, 'fields' => EmployeeRecord::OWN_FIELDS, 'documents' => false]);
+            ->assertJsonPath('can', ['edit' => false, 'edit_account' => true, 'fields' => EmployeeRecord::OWN_FIELDS, 'documents' => false, 'add_documents' => EmployeeDocument::OWN_CATEGORIES]);
         $this->assertSame($own, array_intersect_key($saved->json('employee'), $own));
         $this->assertSame(['title', ...array_keys($own)], AuditEvent::query()->where('actor_id', $this->worker->id)->where('action', 'employee.updated')->sole()->metadata['fields']);
         $this->assertStringNotContainsString('P-SECRET', AuditEvent::query()->get()->toJson().json_encode(DB::table('employee_records')->get()));
@@ -215,6 +215,28 @@ class EmployeeRecordsTest extends TestCase
             ['employee.document_added', 'employee.document_opened', 'employee.document_removed'],
             AuditEvent::query()->where('action', 'like', 'employee.document%')->orderBy('id')->pluck('action')->all(),
         );
+    }
+
+    public function test_people_hand_in_their_own_papers_but_do_not_open_or_delete_them(): void
+    {
+        foreach (EmployeeDocument::OWN_CATEGORIES as $category) {
+            $this->upload($this->worker, ['category' => $category])->assertCreated();
+        }
+        $this->upload($this->worker, ['category' => 'contract'])->assertUnprocessable();
+        $this->assertSame(3, EmployeeDocument::query()->where('user_id', $this->worker->id)->where('uploaded_by', $this->worker->id)->count());
+
+        $id = EmployeeDocument::query()->firstOrFail()->id;
+        $this->getJson($this->url($this->worker))->assertOk()->assertJsonCount(0, 'documents');
+        $this->getJson($this->url($this->worker, "documents/{$id}"))->assertForbidden();
+        $this->deleteJson($this->url($this->worker, "documents/{$id}"))->assertForbidden();
+
+        // Not for anyone else, also not with access to the details alone.
+        $this->give(Permissions::EMPLOYEES_EDIT);
+        $this->upload($this->hr, ['category' => 'passport'])->assertForbidden();
+        $this->getJson($this->url($this->worker))->assertJsonPath('can.add_documents', []);
+
+        $this->actingAs($this->admin)->getJson($this->url($this->worker))->assertJsonCount(3, 'documents')->assertJsonPath('can.add_documents', EmployeeDocument::CATEGORIES);
+        $this->assertSame(3, AuditEvent::query()->where('action', 'employee.document_added')->where('actor_id', $this->worker->id)->count());
     }
 
     public function test_only_safe_document_types_are_taken_and_office_files_are_downloaded(): void

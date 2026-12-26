@@ -6017,13 +6017,29 @@ kbd {
 }
 
 .person-joined {
+    min-width: 0;
+    overflow: hidden;
     color: var(--muted);
     font-size: 0.64rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .person-foot > div {
     display: flex;
+    flex: none;
+    align-items: center;
     gap: 0;
+}
+
+/* As tall as the round buttons of the other cards, so every card in a row ends on one line. */
+.person-mine.p-button {
+    padding: 4px 11px;
+    margin-right: 2px;
+    background: var(--surface);
+    color: var(--primary);
+    font-size: 0.72rem;
+    white-space: nowrap;
 }
 
 .invites-panel,
@@ -6205,6 +6221,181 @@ kbd {
     font-size: 0.82rem;
 }
 
+.scan-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 14px;
+    padding: 14px 16px;
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+    background: color-mix(in srgb, var(--primary) 4%, var(--surface));
+}
+
+.scan-start .setting-copy {
+    flex: 1 1 14rem;
+}
+
+.employee-fields .filled :is(.p-inputtext, .p-select, .p-textarea) {
+    border-color: var(--primary);
+}
+
+.filled-note {
+    color: var(--primary);
+    font-size: 0.7rem;
+}
+
+.scan-drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 28px 16px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+
+.scan-drop:is(:hover, .over) {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
+
+.scan-drop:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.scan-drop.small {
+    flex-direction: row;
+    padding: 10px 16px;
+}
+
+.scan-drop i {
+    color: var(--primary);
+    font-size: 1.3rem;
+}
+
+.scan-drop.small i {
+    font-size: 0.8rem;
+}
+
+.scan-drop span {
+    display: grid;
+    gap: 3px;
+}
+
+.scan-drop strong {
+    font-size: 0.86rem;
+    font-weight: 650;
+}
+
+.scan-drop.small strong {
+    font-size: 0.78rem;
+}
+
+.scan-drop small {
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.scan-files,
+.scan-found ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.scan-files li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 8px 0;
+}
+
+.scan-files li > .p-button {
+    grid-column: -2;
+}
+
+.scan-files li + li,
+.scan-found li + li {
+    border-top: 1px solid var(--line);
+}
+
+.scan-files .setting-copy strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .scan-files li {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .scan-files li > .p-select {
+        grid-row: 2;
+        grid-column: 2;
+        justify-self: start;
+    }
+}
+
+.scan-found {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.scan-found h3 {
+    margin: 0 0 4px;
+    font-size: 0.8rem;
+    font-weight: 650;
+}
+
+.scan-found li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+}
+
+.scan-found li label {
+    display: grid;
+    flex: 1;
+    gap: 1px;
+    min-width: 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.scan-found li strong {
+    font-size: 0.86rem;
+    font-weight: 600;
+}
+
+.scan-found li small {
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.scan-locked {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.scan-locked i {
+    font-size: 0.7rem;
+}
+
 .employee-form {
     display: grid;
     gap: 16px;
@@ -6217,6 +6408,7 @@ kbd {
 .employee-fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+    align-items: start;
     gap: 16px 20px;
 }
 

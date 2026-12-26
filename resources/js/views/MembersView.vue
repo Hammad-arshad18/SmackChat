@@ -9,7 +9,7 @@ import { awayLabel } from '@/lib/leave';
 import { PERMISSION_GROUPS, permissionLabel, togglePermission } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { formatFullDay, timeAgo } from '@/time';
+import { formatFullDay, isoDate, timeAgo } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
@@ -369,7 +369,7 @@ function revoke(invite) {
                     </p>
 
                     <div class="person-foot">
-                        <span class="person-joined">Joined {{ person.joined_at ? formatFullDay(person.joined_at) : 'recently' }}</span>
+                        <span class="person-joined">Joined {{ person.joined_at ? shortDay(isoDate(new Date(person.joined_at))) : 'recently' }}</span>
                         <div>
                             <Button
                                 v-if="person.id !== auth.user.id"
@@ -381,7 +381,7 @@ function revoke(invite) {
                                 v-tooltip.top="'Message'"
                                 @click="startDm(person)"
                             />
-                            <Button v-else label="My details" icon="pi pi-pencil" text size="small" @click="openRecord(person)" />
+                            <Button v-else label="My details" icon="pi pi-id-card" severity="secondary" outlined rounded size="small" class="person-mine" @click="openRecord(person)" />
                             <Button icon="pi pi-ellipsis-h" text rounded size="small" aria-label="Person details" @click="openPerson(person)" />
                         </div>
                     </div>

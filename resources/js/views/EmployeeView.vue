@@ -4,7 +4,9 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay } from '@/lib/employees';
+import DocumentScan from '@/components/DocumentScan.vue';
+import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay, shownValue } from '@/lib/employees';
+import { NUMBER_FIELD } from '@/lib/identity';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -27,6 +29,9 @@ const photoInput = ref(null);
 const fileInput = ref(null);
 const form = reactive({});
 const uploadOpen = ref(false);
+const scanOpen = ref(false);
+/** What a document filled in and nobody has saved yet. */
+const filled = ref(new Set());
 const upload = reactive({ file: null, name: '', category: 'other', expires_on: '', busy: false });
 
 /* The address holds a token, never the person's number. */
@@ -37,6 +42,8 @@ const managers = computed(() => office.members.filter((member) => member.id !== 
 const editable = (field) => Boolean(field.account ? can.value.edit_account : can.value.fields?.includes(field.key));
 /** On their own page, what a person cannot change says so. */
 const locked = (field) => isMe.value && !editable(field);
+/** Someone who may change the numbers can have them read from the paper. */
+const canScan = computed(() => Object.values(NUMBER_FIELD).some((key) => can.value.fields?.includes(key)));
 const changes = computed(() => {
     if (!employee.value) return {};
 
@@ -68,8 +75,10 @@ async function load() {
     try {
         const { data } = await api.get(base.value);
         const typed = dirty.value && employee.value?.user_id === data.employee.user_id ? { ...changes.value } : {};
+        const scanned = new Set([...filled.value].filter((key) => key in typed));
         apply(data);
         Object.assign(form, typed);
+        filled.value = scanned;
         failed.value = '';
     } catch (error) {
         employee.value = null;
@@ -81,6 +90,7 @@ function apply(data) {
     employee.value = data.employee;
     documents.value = data.documents;
     can.value = data.can;
+    filled.value = new Set();
     EMPLOYEE_FIELDS.forEach((field) => { form[field.key] = data.employee[field.key] ?? (field.options || field.type === 'person' ? null : ''); });
 }
 
@@ -102,6 +112,25 @@ async function save() {
     } finally {
         saving.value = false;
     }
+}
+
+/** From the document into the form. The person looks it over and saves like anything typed. */
+function fillIn(values, copies) {
+    const keys = Object.keys(values);
+    Object.assign(form, values);
+    filled.value = new Set([...filled.value, ...keys]);
+    const kept = copies ? `${copies === 1 ? 'The copy is' : 'The copies are'} in Documents.` : '';
+    toast.add({
+        severity: 'success',
+        summary: keys.length ? `${keys.length} ${keys.length === 1 ? 'detail' : 'details'} filled in` : 'Copy kept',
+        detail: [keys.length ? 'Check them, then save.' : '', kept].filter(Boolean).join(' '),
+        life: 4500,
+    });
+}
+
+/** Someone who cannot see documents does not see the copy they handed in either. */
+function documentAdded(document) {
+    if (can.value.documents) documents.value = [document, ...documents.value];
 }
 
 async function changePhoto(request) {
@@ -186,14 +215,6 @@ function removeDocument(item) {
     });
 }
 
-function shown(field) {
-    const value = employee.value[field.key];
-    if (field.type === 'date') return shortDay(value);
-    if (field.type === 'person') return labelOf(managers.value, value);
-
-    return field.options ? labelOf(field.options, value) : value;
-}
-
 function fileSize(bytes) {
     return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 }
@@ -241,17 +262,27 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
             <p v-if="can.edit && !can.edit_account" class="fine">{{ employee.name }} is also in another workspace, so only they can change their name, title, and photo.</p>
             <p v-else-if="!can.edit && isMe" class="fine">Keep your own details up to date here. The ones with a lock are changed by the people who look after employee details, so ask them if one is wrong.</p>
 
+            <section v-if="canScan" class="panel scan-start">
+                <span class="dialog-icon"><i class="pi pi-id-card" /></span>
+                <div class="setting-copy">
+                    <strong>Fill in from a document</strong>
+                    <small>Add a photo or PDF of a passport, ID or visa, and the details fill in by themselves.</small>
+                </div>
+                <Button label="Add document" icon="pi pi-camera" size="small" @click="scanOpen = true" />
+            </section>
+
             <form class="employee-form" @submit.prevent="save">
                 <section v-for="section in EMPLOYEE_SECTIONS" :key="section.title" class="panel settings-card">
                     <h2>{{ section.title }}</h2>
                     <div class="employee-fields">
-                        <div v-for="field in section.fields" :key="field.key" class="field" :class="{ wide: field.type === 'long' }">
+                        <div v-for="field in section.fields" :key="field.key" class="field" :class="{ wide: field.type === 'long', filled: filled.has(field.key) }">
                             <span class="employee-label">
                                 <component :is="editable(field) ? 'label' : 'span'" :for="editable(field) ? `employee-${field.key}` : undefined">{{ field.label }}</component>
                                 <i v-if="locked(field)" class="pi pi-lock" role="img" aria-label="Locked" v-tooltip.top="'Only the people who look after employee details can change this'" />
-                                <Tag v-if="field.expires && expiryOf(employee[field.key])" :value="expiryOf(employee[field.key]).label" :severity="expiryOf(employee[field.key]).severity" />
+                                <span v-if="filled.has(field.key)" class="filled-note">From document</span>
+                                <Tag v-else-if="field.expires && expiryOf(employee[field.key])" :value="expiryOf(employee[field.key]).label" :severity="expiryOf(employee[field.key]).severity" />
                             </span>
-                            <strong v-if="!editable(field)" class="employee-value">{{ shown(field) || '—' }}</strong>
+                            <strong v-if="!editable(field)" class="employee-value">{{ shownValue(field, employee[field.key], managers) || '—' }}</strong>
                             <Select
                                 v-else-if="field.options || field.type === 'person'"
                                 v-model="form[field.key]"
@@ -283,7 +314,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                 <header class="settings-card-head">
                     <div>
                         <h2>Documents</h2>
-                        <p>PDF, photo, Word or Excel, up to 10 MB each. Only admins and people given document access see them, and each opening is logged.</p>
+                        <p>PDF, photo, Word or Excel, up to 10 MB each. Only admins and people given document access see them, and each opening is logged. People can add their own passport, ID and visa.</p>
                     </div>
                     <input ref="fileInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" aria-label="Document" hidden @change="pickFile">
                     <Button label="Upload" icon="pi pi-upload" size="small" @click="fileInput?.click()" />
@@ -303,6 +334,18 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                 <p v-else class="fine">No documents yet. Add a contract, passport copy, or visa.</p>
             </section>
         </template>
+
+        <DocumentScan
+            v-if="employee && canScan"
+            v-model:visible="scanOpen"
+            :base="base"
+            :current="form"
+            :fields="can.fields"
+            :categories="can.add_documents"
+            :sees-documents="can.documents"
+            @fill="fillIn"
+            @added="documentAdded"
+        />
 
         <Dialog v-model:visible="uploadOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Add a document">
             <form class="form-stack" @submit.prevent="sendDocument">
