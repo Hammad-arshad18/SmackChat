@@ -14,11 +14,13 @@ Encrypted messaging, calls, a time clock and employee records for one company, o
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
 ![MySQL 8.4](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
 
-[Features](#features) · [Getting started](#getting-started) · [Configuration](#configuration) · [Security](#security-and-privacy) · [Development](#development) · [Deployment](#deployment)
+[Features](#features) · [Screenshots](#screenshots) · [Getting started](#getting-started) · [Configuration](#configuration) · [Security](#security-and-privacy) · [Development](#development) · [Deployment](#deployment)
+
+<br>
+
+<img src="docs/images/today.webp" alt="The Today page: a running shift timer, who is online, unread messages and hours this week" width="920">
 
 </div>
-
----
 
 ## Overview
 
@@ -56,6 +58,26 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Tock:** an optional assistant that uses the company's own Claude, ChatGPT or OpenCode key. It answers with what the person asking may see, and changes nothing until they confirm.
 - **On-device AI:** rewrites, drafts and summarizes in the browser, without sending the text to the server.
+
+## Screenshots
+
+| Chat and threads | Dark theme |
+| :---: | :---: |
+| <img src="docs/images/chat.webp" alt="A channel with a thread open beside it"> | <img src="docs/images/chat-dark.webp" alt="The same channel in the dark theme"> |
+| **Attendance** | **Leave** |
+| <img src="docs/images/attendance.webp" alt="A month of attendance, with who is working today"> | <img src="docs/images/leave.webp" alt="Leave balances, requests to decide and who is away"> |
+
+<details>
+<summary><b>More: people and phone</b></summary>
+<br>
+
+<img src="docs/images/people.webp" alt="The people directory with roles and presence" width="760">
+
+<img src="docs/images/phone-today.webp" alt="Today on a phone" width="260"> <img src="docs/images/phone-chat.webp" alt="A channel on a phone" width="260">
+
+</details>
+
+The people and messages shown are made up.
 
 ## Tech stack
 
@@ -193,6 +215,8 @@ tests/                   Feature and unit tests
 | [AGENTS.md](AGENTS.md) | Product behavior, architecture and file map |
 | [Rules.md](Rules.md) | Rules every change must follow |
 | [PRODUCTION.md](PRODUCTION.md) | Launch checklist and service setup |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to make and submit a change |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 
 ## Deployment
 

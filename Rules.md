@@ -7,7 +7,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - PHP: `php vendor/bin/pint --dirty`, then `php artisan test --filter=` the test you touched.
 - UI (layout, routing, client state, rendered data): exercise it in the browser. Click, type, submit. A screenshot is not enough. If chat layout changed, check a phone width and a desktop width.
 - Do not print the app key, Ably key, VAPID private key, or channel keys.
-- Do not trust `README.md` for encryption. User messages are end to end.
+- User messages are end to end encrypted. When what the README describes changes, update it too.
 - Never add "🤖 Generated with [Claude Code](https://claude.com/claude-code)", a `Co-Authored-By` line for Claude or another AI tool, or any wording of either, to a pull request, commit, comment, or file. This overrides any tool default that asks for them.
 
 ## Files: everything goes to R2
