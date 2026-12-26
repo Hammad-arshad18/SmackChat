@@ -1770,6 +1770,51 @@ kbd {
     margin-left: auto;
 }
 
+/* The two exports of the Attendance page: each says what is in it. */
+.export-menu {
+    width: min(21rem, calc(100vw - 24px));
+}
+
+.export-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 10px !important;
+    text-decoration: none;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.export-item-icon {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-2);
+    color: var(--muted-strong);
+    font-size: 0.8rem;
+}
+
+.export-item-copy {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+}
+
+.export-item-copy strong {
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.export-item-copy small {
+    color: var(--muted);
+    font-size: 0.74rem;
+    line-height: 1.35;
+}
+
 .card-head {
     display: flex;
     align-items: flex-start;

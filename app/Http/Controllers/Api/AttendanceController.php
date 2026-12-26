@@ -13,6 +13,7 @@ use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
 use App\Services\LeaveCalendar;
 use App\Services\MachineAttendance;
+use App\Services\MachineWorkbook;
 use App\Support\LedgerFilter;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
@@ -25,6 +26,8 @@ use Illuminate\Validation\ValidationException;
 class AttendanceController extends ApiController
 {
     private const MOST_EXPORTED = 5000;
+
+    private const MOST_PUNCHES = 100000;
 
     public function today(Request $request, AttendanceService $attendance)
     {
@@ -250,6 +253,7 @@ class AttendanceController extends ApiController
         return response()->json(['day' => $attendance->presentDay($day->load(['events', 'user', 'workspace', 'office.connector']))]);
     }
 
+    /** SmackChat's own export: the days as it worked them out, and what they add up to. */
     public function export(Request $request, AttendanceLedger $ledger, AttendanceWorkbook $workbook, AuditLogger $audit)
     {
         $this->requirePermission($request, Permissions::ATTENDANCE_EXPORT);
@@ -258,27 +262,61 @@ class AttendanceController extends ApiController
         $days = $ledger->days($workspace, $filter);
         $count = (clone $days)->count();
 
-        // The workbook is made in memory. One month of a large office always fits.
+        // One month of a large office is always given.
         if ($count > self::MOST_EXPORTED && ! $filter->wholeMonth()) {
             throw ValidationException::withMessages([
                 'from' => 'That is '.number_format($count).' days, and one file holds '.number_format(self::MOST_EXPORTED).'. Choose fewer people or a shorter period.',
             ]);
         }
 
-        $bytes = $workbook->render($workspace, $filter, $days->orderBy('work_date')->orderBy('user_id')->get());
+        // Employee numbers and departments are for those who may see employee details.
+        $bytes = $workbook->render($workspace, $filter, $days, $request->user(), $this->membership($request)->allows(Permissions::EMPLOYEES_VIEW));
+        $this->recordExport($request, $audit, $filter, $count, 'smackchat');
 
-        $audit->record('attendance.exported', $workspace, $request->user(), array_filter([
+        return $this->spreadsheet($bytes, 'attendance-'.$workspace->slug.'-'.$filter->period().'.xlsx');
+    }
+
+    /** The machine export: every punch the attendance machines recorded, with nothing worked out. */
+    public function machineExport(Request $request, MachineWorkbook $workbook, AuditLogger $audit)
+    {
+        $this->requirePermission($request, Permissions::ATTENDANCE_EXPORT);
+        $workspace = $this->workspace($request);
+        $filter = $this->filter($request);
+        $count = $workbook->punches($workspace, $filter)->count();
+
+        if ($count === 0) {
+            throw ValidationException::withMessages(['from' => 'The attendance machines have no punches for these dates and people.']);
+        }
+        if ($count > self::MOST_PUNCHES) {
+            throw ValidationException::withMessages([
+                'from' => 'That is '.number_format($count).' punches, and one file holds '.number_format(self::MOST_PUNCHES).'. Choose fewer people or a shorter period.',
+            ]);
+        }
+
+        $bytes = $workbook->render($workspace, $filter, $request->user());
+        $this->recordExport($request, $audit, $filter, $count, 'machine');
+
+        return $this->spreadsheet($bytes, 'attendance-machine-'.$workspace->slug.'-'.$filter->period().'.xlsx');
+    }
+
+    private function recordExport(Request $request, AuditLogger $audit, LedgerFilter $filter, int $rows, string $kind): void
+    {
+        $audit->record('attendance.exported', $this->workspace($request), $request->user(), array_filter([
+            'kind' => $kind,
             'month' => $filter->wholeMonth() ? $filter->from->format('Y-m') : null,
             'from' => $filter->from->toDateString(),
             'to' => $filter->to->toDateString(),
             'member_ids' => $filter->people,
-            'status' => $filter->status,
-            'rows' => $count,
+            'status' => $kind === 'machine' ? null : $filter->status,
+            'rows' => $rows,
         ], fn ($value) => $value !== null), null, $request);
+    }
 
+    private function spreadsheet(string $bytes, string $name)
+    {
         return response()->streamDownload(function () use ($bytes) {
             echo $bytes;
-        }, 'attendance-'.$workspace->slug.'-'.$filter->period().'.xlsx', [
+        }, $name, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }

@@ -7,6 +7,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
+use App\Models\AuditEvent;
 use App\Models\BiotimeServer;
 use App\Models\Message;
 use App\Models\Office;
@@ -17,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 /** The office's connector sending punches, and the days they become. Dubai is UTC+4. */
@@ -676,6 +678,73 @@ class MachineAttendanceTest extends TestCase
         $this->assertSame(1, AttendanceEvent::query()->count());
     }
 
+    // ---- export ------------------------------------------------------------------------------
+
+    public function test_the_machine_export_has_every_punch_as_it_was_recorded(): void
+    {
+        $this->actingAs($this->owner)->getJson($this->url(''))->assertJsonPath('workspace.attendance.has_machines', false);
+        $token = $this->machineOffice();
+        $this->actingAs($this->owner)->getJson($this->url(''))->assertJsonPath('workspace.attendance.has_machines', true);
+        $export = fn (string $query = 'month=2026-12', ?User $by = null) => $this->actingAs($by ?? $this->owner)->get($this->url('attendance/export/machine?'.$query));
+        $refused = fn (string $query) => $this->actingAs($this->owner)->getJson($this->url('attendance/export/machine?'.$query))->assertUnprocessable()->assertJsonValidationErrors('from');
+        $refused('month=2026-12');
+
+        $this->at('19:00');
+        $this->punchAt($token, ['09:00' => 'p1', '13:00' => ['state' => '2'], '13:40' => ['state' => '3'], '18:05' => 'p4']);
+        // Someone the machine knows and SmackChat does not.
+        $this->connector($token, 'POST', 'punches', ['mode' => 'live', 'punches' => [
+            ['id' => 'p9', 'employee_code' => '9', 'time' => self::DAY.'T08:30:00', 'state' => null, 'terminal' => 'A1'],
+        ]])->assertOk();
+        $before = AttendancePunch::query()->get()->toArray();
+
+        $response = $export()->assertOk()->assertDownload('attendance-machine-'.$this->workspace->slug.'-2026-12.xlsx');
+        $sheets = $this->sheets($response);
+        $this->assertSame(['Punches', 'First and last', 'Employees', 'Guide'], array_keys($sheets));
+
+        // In the order they happened, in office time, with the key the machine recorded.
+        $this->assertSame([
+            ['9', 'Employee 9', null, 'Not matched', null, self::DAY, 'Wednesday', '08:30:00', null, 'A1', 'A1', null, 'Main office', self::DAY, 'p9'],
+            ['7', 'Grace Hopper', null, 'Grace Hopper', $this->worker->email, self::DAY, 'Wednesday', '09:00:00', 'Check in', 'A1', 'A1', null, 'Main office', self::DAY, 'p1'],
+        ], array_slice($sheets['Punches'], 1, 2));
+        $this->assertSame(['Break out', 'Break in', 'Check in'], array_column(array_slice($sheets['Punches'], 3), 8));
+        $this->assertCount(6, $sheets['Punches']);
+
+        $daily = collect($sheets['First and last'])->keyBy(0);
+        $this->assertEquals(['09:00:00', '18:05:00', 4, 9.08, 'A1'], array_slice($daily['7'], 7, 5));
+        // One punch says when someone was seen, not for how long.
+        $this->assertEquals(['08:30:00', null, 1, null], array_slice($daily['9'], 7, 4));
+        $this->assertEquals([1, 4], array_slice(collect($sheets['Employees'])->keyBy(0)['7'], 5, 2));
+        $this->assertEquals([2, 5], array_slice(collect($sheets['Employees'])->keyBy(0)['Total'], 5, 2));
+        $this->assertSame('5', collect($sheets['Guide'])->pluck(1, 0)['Punches in this file']);
+
+        // Reading changes nothing.
+        $this->assertSame($before, AttendancePunch::query()->get()->toArray());
+        $this->assertDatabaseHas('audit_events', ['action' => 'attendance.exported', 'actor_id' => $this->owner->id]);
+        $this->assertSame('machine', AuditEvent::query()->where('action', 'attendance.exported')->latest('id')->first()->metadata['kind']);
+
+        // Only the people asked for. A status is about days, so it is not used.
+        $chosen = $this->sheets($export("month=2026-12&status=open&people[]={$this->worker->id}"));
+        $this->assertSame(['7', '7', '7', '7'], array_column(array_slice($chosen['Punches'], 1), 0));
+        $refused("month=2026-12&people[]={$this->owner->id}");
+        $refused('month=2026-11');
+        $this->assertCount(3, $this->sheets($export('from='.self::DAY.'&to='.self::DAY))['First and last']);
+
+        $export(by: $this->worker)->assertForbidden();
+    }
+
+    public function test_the_machine_export_remembers_someone_who_left(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('19:00');
+        $this->punchAt($token, ['09:00', '18:00']);
+        $this->actingAs($this->owner)->deleteJson($this->url("members/{$this->worker->id}"))->assertOk();
+
+        $sheets = $this->sheets($this->actingAs($this->owner)->get($this->url("attendance/export/machine?month=2026-12&people[]={$this->worker->id}")));
+
+        $this->assertSame('Grace Hopper (left)', $sheets['Punches'][1][3]);
+        $this->assertCount(3, $sheets['Punches']);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private function at(string $time, string $date = self::DAY): void
@@ -761,6 +830,24 @@ class MachineAttendanceTest extends TestCase
     private function today(): TestResponse
     {
         return $this->actingAs($this->worker)->getJson($this->url('attendance/today'))->assertOk();
+    }
+
+    /** @return array<string, list<list<mixed>>> the rows of each sheet of a downloaded file */
+    private function sheets(TestResponse $response): array
+    {
+        $path = tempnam(sys_get_temp_dir(), 'machine');
+        file_put_contents($path, $response->assertOk()->streamedContent());
+
+        try {
+            $sheets = [];
+            foreach (IOFactory::load($path)->getAllSheets() as $sheet) {
+                $sheets[$sheet->getTitle()] = $sheet->toArray(null, false, false);
+            }
+
+            return $sheets;
+        } finally {
+            unlink($path);
+        }
     }
 
     private function timesheets(): int

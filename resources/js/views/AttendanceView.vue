@@ -48,6 +48,15 @@ const touches = ref([]);
 
 const manager = computed(() => office.can('attendance.view'));
 const canExport = computed(() => office.can('attendance.export'));
+/** An office here has a connector, so there are machine punches to export beside SmackChat's own days. */
+const hasMachines = computed(() => Boolean(office.workspace?.attendance?.has_machines));
+const exportMenu = ref(null);
+/** Which export is being made, so a second click does not start another. */
+const exporting = ref('');
+const exportItems = [
+    { label: 'SmackChat export', detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
+    { label: 'Machine export', detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') },
+];
 const canCorrect = computed(() => office.can('attendance.correct'));
 const people = computed(() => (manager.value ? [...office.members, ...former.value.map((person) => ({ ...person, former: true }))] : []));
 const everyone = computed(() => scope.value === EVERYONE);
@@ -251,29 +260,39 @@ function thisMonth() {
     month.value = currentMonth();
 }
 
-/** What is on the screen: the ledger's filters, or this month for whoever is chosen. */
-async function download() {
+/**
+ * What is on the screen: the ledger's filters, or this month for whoever is chosen.
+ * `machine` is the machines' own punches for the same dates and people.
+ */
+async function download(kind = 'smackchat') {
+    if (exporting.value) return;
     const onLedger = tab.value === 'ledger' && ledger.value;
     if (onLedger && !ledger.value.ready()) return;
-    const params = onLedger
+    const machine = kind === 'machine';
+    const { status, ...chosen } = onLedger
         ? ledger.value.params()
         : { month: month.value, ...(everyone.value || tab.value === 'team' ? {} : { people: [scope.value] }) };
+    // A status is about a day, and a punch has none.
+    const params = machine || !status ? chosen : { ...chosen, status };
 
+    exporting.value = kind;
     try {
-        const response = await api.get(`/workspaces/${office.slug}/attendance/export`, {
+        const response = await api.get(`/workspaces/${office.slug}/attendance/export${machine ? '/machine' : ''}`, {
             params,
             responseType: 'blob',
         });
         const url = URL.createObjectURL(response.data);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `attendance-${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
+        link.download = `attendance-${machine ? 'machine-' : ''}${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
         link.click();
         URL.revokeObjectURL(url);
     } catch (error) {
         // The answer was asked for as a file, so the reason comes as one too.
         const reason = await error?.response?.data?.text?.().then(JSON.parse).catch(() => null);
-        toast.add({ severity: 'error', summary: 'Export', detail: reason?.message || errorText(error), life: 5000 });
+        toast.add({ severity: 'error', summary: machine ? 'Machine export' : 'Export', detail: reason?.message || errorText(error), life: 6000 });
+    } finally {
+        exporting.value = '';
     }
 }
 
@@ -456,7 +475,32 @@ function pickDay(cell) {
                     <button type="button" class="month-label" @click="thisMonth">{{ formatMonth(month) }}</button>
                     <Button icon="pi pi-chevron-right" text rounded aria-label="Next month" @click="moveMonth(1)" />
                 </div>
-                <Button v-if="canExport" label="Export Excel" icon="pi pi-download" severity="secondary" outlined @click="download" />
+                <template v-if="canExport">
+                    <template v-if="hasMachines">
+                        <Button
+                            label="Export"
+                            :icon="exporting ? 'pi pi-spin pi-spinner' : 'pi pi-download'"
+                            severity="secondary"
+                            outlined
+                            :disabled="Boolean(exporting)"
+                            aria-haspopup="true"
+                            aria-controls="attendance-export-menu"
+                            @click="exportMenu.toggle($event)"
+                        />
+                        <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup class="export-menu">
+                            <template #item="{ item, props }">
+                                <a class="export-item" v-bind="props.action">
+                                    <span class="export-item-icon"><i :class="item.icon" /></span>
+                                    <span class="export-item-copy">
+                                        <strong>{{ item.label }}</strong>
+                                        <small>{{ item.detail }}</small>
+                                    </span>
+                                </a>
+                            </template>
+                        </Menu>
+                    </template>
+                    <Button v-else label="Export Excel" icon="pi pi-download" severity="secondary" outlined :loading="Boolean(exporting)" @click="download()" />
+                </template>
             </div>
         </header>
 

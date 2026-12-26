@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\AttendanceDay;
+use App\Models\EmployeeRecord;
+use App\Models\Holiday;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
@@ -10,6 +12,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\WorkspaceProvisioner;
+use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -167,6 +170,96 @@ class AttendanceLedgerTest extends TestCase
         $this->assertDatabaseHas('audit_events', ['action' => 'attendance.exported', 'actor_id' => $this->owner->id]);
     }
 
+    public function test_the_export_says_how_each_day_and_each_person_went(): void
+    {
+        $this->travelTo('2026-12-10 08:00:00');
+        WorkspaceMember::query()->where('workspace_id', $this->workspace->id)->update(['created_at' => '2026-10-01 00:00:00']);
+        Holiday::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Founders day', 'observed_on' => '2026-11-05']);
+        // Twenty minutes after nine in Dubai, and half an hour before five.
+        $this->day($this->amal, '2026-11-02', 430, ['check_in_at' => '2026-11-02 05:20:00', 'check_out_at' => '2026-11-02 12:30:00']);
+        $this->day($this->amal, '2026-11-03', 0, ['missing_checkout' => true, 'check_out_at' => null]);
+        $this->leave($this->amal, '2026-11-04');
+        $monday = $this->day($this->bilal, '2026-11-02', 480);
+        $monday->allEvents()->createMany([
+            ['type' => 'check_in', 'happened_at' => '2026-11-02 05:00:00'],
+            ['type' => 'check_out', 'happened_at' => '2026-11-02 13:00:00', 'source' => 'machine'],
+        ]);
+        $this->day($this->bilal, '2026-11-07', 120);
+
+        $file = $this->export('month=2026-11', 'attendance-'.$this->workspace->slug.'-2026-11.xlsx');
+        $this->assertSame(['Summary', 'Attendance', 'Calendar', 'Timeline', 'Leave', 'Absences', 'Guide'], $file->getSheetNames());
+        $sheet = fn (string $name) => $file->getSheetByName($name)->toArray(null, false, false);
+
+        $days = collect($sheet('Attendance'))->keyBy(fn (array $row) => $row[1].' '.$row[2]);
+        $this->assertSame(['Expected (hours)', 'Difference (hours)', 'Late by (minutes)', 'Left early by (minutes)', 'Breaks taken', 'Day', 'Leave', 'Needs attention'], array_slice($sheet('Attendance')[0], 14, 8));
+        // Expected, the difference, late by, left early by.
+        $this->assertEquals([8, -0.83, 20, 30], array_slice($days[$this->amal->email.' 2026-11-02'], 14, 4));
+        $this->assertSame('Working day', $days[$this->amal->email.' 2026-11-02'][19]);
+        // Nobody knows when they left, so nothing is held against them.
+        $this->assertSame([null, null, null], array_slice($days[$this->amal->email.' 2026-11-03'], 15, 3));
+        $this->assertSame('Missing check-out', $days[$this->amal->email.' 2026-11-03'][21]);
+        // A Saturday: nothing was expected, and nobody is late.
+        $this->assertEquals([0, 2, null, null], array_slice($days[$this->bilal->email.' 2026-11-07'], 14, 4));
+        $this->assertSame('Day off', $days[$this->bilal->email.' 2026-11-07'][19]);
+
+        $summary = collect($sheet('Summary'))->keyBy(1);
+        $this->assertSame(['Days present', 'Days absent', 'Late arrivals', 'Late (hours)', 'Left early', 'Left early (hours)', 'Missing check-outs'], array_slice($summary['Email'], 7, 7));
+        // Twenty working days: two worked and one on leave.
+        $this->assertEquals([2, 17, 1, 0.33, 1, 0.5, 1], array_slice($summary[$this->amal->email], 7, 7));
+        // Regular, overtime, breaks, and an average day.
+        $this->assertEquals([2, 19, 0, 0, 0, 0, 0, 8, 2, 0, 8], array_slice($summary[$this->bilal->email], 7, 11));
+        $this->assertEquals(56, collect($sheet('Summary'))->firstWhere(0, 'Total')[8]);
+
+        $calendar = collect($sheet('Calendar'))->keyBy(0);
+        $this->assertSame("Mon\n2", $calendar['Employee'][2]);
+        // Sunday, worked, no check-out, leave, the holiday, absent, Saturday.
+        $this->assertEquals([null, 7.2, '?', 'L', 'H', 'A', null], array_slice($calendar['Amal'], 1, 7));
+        // Worked hours, present, absent, leave.
+        $this->assertEquals([7.17, 2, 17, 1], array_slice($calendar['Amal'], 31, 4));
+
+        $this->assertSame([
+            ['bilal', $this->bilal->email, '2026-11-02', '2026-11-02 09:00:00', 'Check in', 'SmackChat', null],
+            ['bilal', $this->bilal->email, '2026-11-02', '2026-11-02 17:00:00', 'Check out', 'Attendance machine', null],
+        ], array_slice($sheet('Timeline'), 1));
+        $this->assertSame([['Amal', $this->amal->email, '2026-11-04', 'Wednesday', 'Annual', 'Full day', 'Paid']], array_slice($sheet('Leave'), 1));
+        $this->assertCount(57, $sheet('Absences'));
+        $this->assertContains([$this->amal->name, $this->amal->email, '2026-11-06', 'Friday', 'The whole day'], $sheet('Absences'));
+        $guide = collect($sheet('Guide'))->pluck(1, 0);
+        $this->assertSame('5 Nov Founders day', $guide['Holidays in these dates']);
+        $this->assertStringContainsString('Asia/Dubai', $guide['Time zone']);
+    }
+
+    public function test_the_export_leaves_out_what_does_not_fit(): void
+    {
+        $this->day($this->amal, '2026-11-02', 480);
+
+        // The days of one status say nothing about a whole period.
+        $this->assertSame(['Attendance', 'Timeline', 'Guide'], $this->export('month=2026-11&status=completed', 'attendance-'.$this->workspace->slug.'-2026-11.xlsx')->getSheetNames());
+        // A calendar of four months is too wide to read.
+        $this->assertSame(
+            ['Summary', 'Attendance', 'Timeline', 'Leave', 'Absences', 'Guide'],
+            $this->export('from=2026-09-01&to=2026-12-31', 'attendance-'.$this->workspace->slug.'-2026-09-01_2026-12-31.xlsx')->getSheetNames(),
+        );
+    }
+
+    public function test_employee_numbers_are_exported_only_for_those_who_see_employee_details(): void
+    {
+        $this->day($this->amal, '2026-11-02', 480);
+        EmployeeRecord::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->amal->id, 'employee_number' => 'E-7', 'department' => 'Design']);
+        $name = 'attendance-'.$this->workspace->slug.'-2026-11.xlsx';
+        $text = fn (Spreadsheet $file) => json_encode(array_map(fn ($sheet) => $sheet->toArray(null, false, false), $file->getAllSheets()));
+
+        $file = $this->export('month=2026-11', $name);
+        $this->assertSame(['E-7', 'Design'], array_slice($file->getSheetByName('Attendance')->toArray(null, false, false)[1], 25, 2));
+        $this->assertSame(['E-7', 'Design'], array_slice(collect($file->getSheetByName('Summary')->toArray(null, false, false))->keyBy(1)[$this->amal->email], 20, 2));
+
+        WorkspaceMember::query()->where('user_id', $this->bilal->id)->firstOrFail()->update(['permissions' => [Permissions::ATTENDANCE_EXPORT]]);
+        $file = $this->export('month=2026-11', $name, $this->bilal);
+        $this->assertSame('Job title', collect($file->getSheetByName('Attendance')->toArray(null, false, false)[0])->filter()->last());
+        $this->assertStringNotContainsString('E-7', $text($file));
+        $this->assertStringNotContainsString('Design', $text($file));
+    }
+
     private function day(User $person, string $date, int $minutes, array $with = []): AttendanceDay
     {
         return AttendanceDay::query()->create([
@@ -207,9 +300,9 @@ class AttendanceLedgerTest extends TestCase
         return $this->ask($path, $viewer)->assertOk();
     }
 
-    private function export(string $query, string $name): Spreadsheet
+    private function export(string $query, string $name, ?User $viewer = null): Spreadsheet
     {
-        $response = $this->actingAs($this->owner)->get("/api/workspaces/{$this->workspace->slug}/attendance/export?{$query}")->assertOk()->assertDownload($name);
+        $response = $this->actingAs($viewer ?? $this->owner)->get("/api/workspaces/{$this->workspace->slug}/attendance/export?{$query}")->assertOk()->assertDownload($name);
         $path = tempnam(sys_get_temp_dir(), 'ledger');
         file_put_contents($path, $response->streamedContent());
 

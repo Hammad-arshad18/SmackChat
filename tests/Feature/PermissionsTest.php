@@ -109,6 +109,7 @@ class PermissionsTest extends TestCase
         $this->actingAs($this->hr)->getJson($this->url('attendance'))->assertOk()->assertJsonPath('rows.0.user_id', $this->worker->id);
         $this->actingAs($this->hr)->getJson($this->url('attendance/floor'))->assertOk()->assertJsonPath('rows.0.user_id', $this->worker->id);
         $this->actingAs($this->hr)->getJson($this->url('attendance/export'))->assertForbidden();
+        $this->actingAs($this->hr)->getJson($this->url('attendance/export/machine'))->assertForbidden();
         $this->actingAs($this->hr)->putJson($this->url("attendance/days/{$day['id']}"), $times)->assertForbidden();
         $this->actingAs($this->hr)->postJson($this->url("attendance/days/{$day['id']}/review"), ['use' => 'app'])->assertForbidden();
 
