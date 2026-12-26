@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AssistantSetting;
 use App\Models\AttendanceIdentity;
 use App\Models\Invitation;
 use App\Models\User;
@@ -74,6 +75,8 @@ class MemberController extends ApiController
                 'permissions' => $viewer->effectivePermissions(),
             ],
             'leave_to_decide' => $leave->waitingFor($workspace, $request->user())->count(),
+            // Here as well, so an open tab learns that it was turned on or off.
+            'assistant' => AssistantSetting::for($workspace)->status(),
         ]);
     }
 

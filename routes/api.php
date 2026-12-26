@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AssistantController;
+use App\Http\Controllers\Api\AssistantSettingsController;
 use App\Http\Controllers\Api\AttachmentController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuditController;
@@ -97,6 +99,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/storage/browser-check', [StorageSettingsController::class, 'startBrowserCheck'])->middleware('throttle:uploads');
         Route::put('/storage/browser-check', [StorageSettingsController::class, 'finishBrowserCheck'])->middleware('throttle:uploads');
 
+        Route::get('/assistant/settings', [AssistantSettingsController::class, 'show']);
+        Route::put('/assistant/settings', [AssistantSettingsController::class, 'update'])->middleware('throttle:assistant');
+        Route::delete('/assistant/settings/keys/{provider}', [AssistantSettingsController::class, 'destroyKey'])->middleware('throttle:assistant');
+        Route::get('/assistant', [AssistantController::class, 'index']);
+        Route::post('/assistant/messages', [AssistantController::class, 'store'])->middleware('throttle:assistant');
+        Route::get('/assistant/conversations/{conversation}', [AssistantController::class, 'show']);
+        Route::delete('/assistant/conversations/{conversation}', [AssistantController::class, 'destroy'])->middleware('throttle:presence');
+        Route::post('/assistant/actions/{action}/confirm', [AssistantController::class, 'confirm'])->middleware('throttle:presence');
+        Route::post('/assistant/actions/{action}/cancel', [AssistantController::class, 'cancel'])->middleware('throttle:presence');
+        Route::post('/assistant/actions/{action}/result', [AssistantController::class, 'result'])->middleware('throttle:messages');
+
         Route::get('/calls/active', [CallController::class, 'active']);
         Route::post('/calls', [CallController::class, 'store'])->middleware('throttle:calls');
         Route::get('/calls/{call}', [CallController::class, 'show'])->whereNumber('call');
@@ -151,6 +164,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/holidays/{holiday}', [ScheduleController::class, 'destroyHoliday']);
 
         Route::get('/leave', [LeaveController::class, 'index']);
+        Route::get('/leave/balances', [LeaveController::class, 'balances']);
         Route::post('/leave/preview', [LeaveController::class, 'preview'])->middleware('throttle:messages');
         Route::post('/leave/requests', [LeaveController::class, 'store'])->middleware('throttle:presence');
         Route::post('/leave/requests/{leaveRequest}/decide', [LeaveController::class, 'decide'])->whereNumber('leaveRequest')->middleware('throttle:presence');

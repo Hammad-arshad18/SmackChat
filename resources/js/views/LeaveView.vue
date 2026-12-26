@@ -225,7 +225,7 @@ function cancel(row) {
             </section>
         </template>
 
-        <LeaveRequestDialog v-model:visible="asking" :types="data?.types || []" :approver="data?.approver" @sent="load(true)" />
+        <LeaveRequestDialog v-model:visible="asking" :types="data?.types || []" :balances="data?.balances" :approver="data?.approver" @sent="load(true)" />
         <LeaveDecisionDialog v-model:request="deciding" @decided="load(true)" />
     </div>
 </template>

@@ -23,7 +23,8 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Realtime key: the owner can put the workspace's own Ably key in Settings. It is encrypted at rest, never shown again, and minted into short-lived tokens. Without a workspace or server key the app polls.
 - Storage: the owner connects the company's own Cloudflare R2 bucket in Settings → Storage, and every file of the company goes there. See "Files".
 - Push (VAPID) and a PWA (`public/manifest.webmanifest`, `public/sw.js`). Theme: light, dark, system.
-- On-device AI (`ai.js`, `agent.js`): Chrome Gemini Nano first, otherwise the Transformers.js worker. Rewrite, draft, and summarize run locally. Ask AI can run up to three actions on the device — draft, reply, rewrite, summarize, search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No AI request reaches the API. Models download once into `transformers-cache`; when one cannot start (memory/GPU), the next candidate runs in a fresh worker and the choice is remembered. Phones run WASM only: iPhone/iPad and Android under 6 GB get SmolLM2 135M (q8, ~140 MB), larger Android gets 360M first. A model that crashed the visible tab is recorded (`smack.ai.localAttempt` → `smack.ai.localBlocked`) and skipped; deleting the model in Settings clears that. A silent worker is stopped by a watchdog, and an idle or backgrounded phone worker is terminated to free memory.
+- Tock, the assistant (`AssistantView`, `AssistantFloat`): the company's chatbot, turned on by the owner or an admin with the company's own API key. It answers through Claude, ChatGPT or OpenCode, so what is asked leaves SmackChat. See "Assistant". It is not the on-device AI below.
+- On-device AI (`ai.js`, `agent.js`): Chrome Gemini Nano first, otherwise the Transformers.js worker. Rewrite, draft, and summarize run locally. Ask AI can run up to three actions on the device — draft, reply, rewrite, summarize, search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No request of the on-device AI reaches the API. Models download once into `transformers-cache`; when one cannot start (memory/GPU), the next candidate runs in a fresh worker and the choice is remembered. Phones run WASM only: iPhone/iPad and Android under 6 GB get SmolLM2 135M (q8, ~140 MB), larger Android gets 360M first. A model that crashed the visible tab is recorded (`smack.ai.localAttempt` → `smack.ai.localBlocked`) and skipped; deleting the model in Settings clears that. A silent worker is stopped by a watchdog, and an idle or backgrounded phone worker is terminated to free memory.
 
 ## Pages
 
@@ -39,6 +40,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
+| `/w/:slug/assistant/:conversation?` | `AssistantView.vue`, while the assistant is on (`assistant` in the router, enforced in `Shell.vue`) |
 | `/w/:slug/settings` | `SettingsView.vue` |
 | `/w/:slug/billing` | `BillingView.vue`, owners and admins only (`managersOnly` in the router, enforced in `Shell.vue`) |
 
@@ -64,7 +66,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
 - Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
 - An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
-- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
 - The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
 - When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
@@ -131,6 +133,7 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - `workspace_members.permissions` (JSON) holds only what was given. Owners and admins have all of them without it. `PUT /members/{user}/permissions` replaces the list; owner only, members only, written to the audit log.
 - `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`. A role change clears the list, so an old set never comes back.
 - `leave.manage` opens leave types and quotas. It does not choose approvers (owner and admins do) and does not show other people's requests.
+- The assistant's settings are for the owner and admins (`requireManager`) and are not a permission: they decide where the company's data goes and what it pays.
 - Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
 - Someone given `people.invite` can invite members only and never sees an admin's invite: its link would make them an admin. Someone given `people.remove` cannot remove anyone who has extra access.
 - `GET /workspaces/{slug}` returns the viewer's own `permissions`; `GET /members` returns them as `viewer`, which the client polls so a change reaches an open tab. Other people's `permissions` are sent to owners and admins only.
@@ -189,10 +192,30 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - Approver: the person's own, else the workspace's, else the owner. It is looked up each time, so a request never waits on someone who left. The owner can always decide, and is the only one who can decide their own.
 - `leave_days` has one row per approved day. Attendance never stores leave: `LeaveCalendar` is asked each time, so approving old leave or cancelling needs no repair. A full day makes the day off (work is overtime); half a day halves `standard_day_minutes`. The month endpoint sends `leave` beside `rows`, because a day off has no attendance row.
 - A holiday added later gives the day back on `working` types, or covers an unpaid day of the same request. Removing a holiday or changing the working week does not charge anyone.
+- Everyone sees what they have left on the Leave page, on Today and in the request form (`GET /leave/balances`, `available_days` of `POST /leave/preview`). Always their own: neither takes a person.
 - Cancelling returns the days to the balance. It does not turn another request's unpaid days into paid ones: cancel and approve that one again.
 - The person can cancel until the leave starts; after that whoever decides can.
 - Everyone sees who is away, the type and the dates. The reason and the note are for the person, their approver, the owner and admins. Whether a day was paid is also shown to people given `attendance.view` or `attendance.export`, who do the payroll. Reason and note are encrypted, and never in the audit log or a push; a push does not name the type either.
 - Leaving the workspace cancels what has not started and keeps the past. Leave is never pruned: carry-over depends on it.
+
+## Assistant
+
+A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are in `Rules.md`.
+
+- People see the name Tock: `ASSISTANT` in `resources/js/lib/assistant.js` and `smackchat.assistant.name`, changed together. Code, addresses, tables and the audit log say `assistant`.
+- Its mark is `TockMark.vue`: our logo's bubble turned around, with the marks of the clock for eyes, which become its hands while it is thinking. In one colour, where an icon class goes, it is `tock-icon`.
+- The floating button (`AssistantFloat.vue`, in `Shell.vue`) brings the same conversation to every page but its own. Each person turns it on in Settings → Tock (`preferences.assistantButton`, off at first, on this device) and can drag it or move it with the arrow keys (`assistantSpot`). The page and the panel both show `AssistantChat.vue`.
+- Settings → Tock (`AssistantSettingsController`): on or off, provider, model, messages per person each day, and one API key for each provider. A key is tried (`ChatProvider::check`) before it is saved, stored encrypted and never returned. The models and addresses are the list in `config/smackchat.php` → `assistant`; nothing else can be chosen.
+- `AssistantSetting::status()` is what everyone may know. It is in `GET /workspaces/{slug}` and in `GET /members`, which every tab polls, so turning it on or off reaches an open tab.
+- `POST /assistant/messages` (`text`, `conversation`) answers with lines of JSON while the model writes: `start`, `text`, `step`, `action`, then `done` or `error`. A `ping` every two seconds of silence is how the server finds out that the person left. Errors before that are normal JSON answers. One answer at a time for each person (409), and the daily limit is a 429. `AnswerWriter` is the loop: ask, look up, ask again, with a limit on rounds, lookups, suggestions and time (`max_*` in the config). A provider's stream is read through `WatchedStream`, or neither Stop nor the time limit works while a model thinks.
+- Nothing is queued: the request stays open while the model writes. When a server in front holds the answer back, it arrives in one piece and still works.
+- `Toolbox` is the whole list of what a model can ask for. `get_`, `find_` and `list_` tools read (`Lookups`): they call the controller behind the same page as the person who asks, so its permission checks apply, and pass on named fields only. `suggest_` tools (`Suggestions`) make a card (`assistant_actions`) and change nothing.
+- Most tools are for everyone. `needs` in `Toolbox` limits the rest: a permission (`attendance.view`, `leave.manage` for leave types and quotas), or `decides` for the owner and whoever approves someone's leave. Suggestions are for one's own work (clock, leave, status, messages, channels), for deciding on leave, and for leave types and quotas.
+- A suggestion is confirmed once, within 30 minutes, by its own person: `POST …/actions/{action}/confirm`, then the client carries it out with the normal API (`resources/js/assistantActions.js`), then `…/result` says how it went, for the card and the next answer. The confirmation is in the audit log, by type only. A chat message is sealed in the browser like any other.
+- A person's conversations are theirs alone, the owner included. They are encrypted at rest, in `/me/export`, and deleted with the account or 90 days after the last message, on every plan. `assistant_usage` counts messages and tokens apart from them, so deleting a chat gives nothing back.
+- Each provider is one class behind `ChatProvider`. What a model thought is sent back only within one answer. Later questions carry the text of the conversation and what became of the suggestions, not what was looked up: the model looks again. Claude Opus asks for `fallbacks`, so Anthropic can let another Claude model answer when Opus declines.
+- The model writes Markdown. `lib/markdown.js` turns it into objects and `AssistantText.vue` draws them: no `v-html`, no pictures, links to the web and email only.
+- To try it without a real provider, point `SMACKCHAT_ASSISTANT_*_URL` at a server of your own.
 
 ## File map
 
@@ -222,9 +245,10 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
 | Mobile | `MobileAuthController`, `Concerns/SignsPeopleIn`, `NativePushController`, `NativePushNotifier` |
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
+| Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

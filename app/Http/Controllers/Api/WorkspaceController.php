@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AssistantSetting;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
@@ -76,6 +77,7 @@ class WorkspaceController extends ApiController
                 'location_allowed_ips' => array_values($workspace->location_allowed_ips ?? []),
                 'plan_activated_at' => optional($workspace->plan_activated_at)?->toIso8601String(),
                 'realtime' => $ably->status($workspace),
+                'assistant' => AssistantSetting::for($workspace)->status(),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

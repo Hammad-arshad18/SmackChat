@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { searchMessages } from '@/e2e';
+import { ASSISTANT } from '@/lib/assistant';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -215,6 +216,12 @@ const actionItems = computed(() => {
             keywords: ['directory', 'team', 'members'],
             command: run(() => go(`/w/${office.slug}/members`)),
         },
+        ...(office.workspace?.assistant?.enabled ? [{
+            label: ASSISTANT,
+            icon: 'tock-icon',
+            keywords: ['assistant', 'ai', 'chatbot', 'bot', 'ask', 'help'],
+            command: run(() => go(`/w/${office.slug}/assistant`)),
+        }] : []),
         {
             label: 'Settings',
             icon: 'pi pi-sliders-h',

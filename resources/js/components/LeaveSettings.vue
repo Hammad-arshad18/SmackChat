@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { COUNTING, daysLabel } from '@/lib/leave';
@@ -42,7 +42,13 @@ const rows = computed(() => {
 });
 const years = computed(() => [...new Set([type.first_year, data.value.year - 1, data.value.year, data.value.year + 1])].filter(Boolean).sort().map((value) => ({ value, label: String(value) })));
 
-onMounted(load);
+// Tock or a colleague changed something. Not in the middle of a change made here.
+const quiet = () => { if (!busy.value) load(); };
+onMounted(() => {
+    window.addEventListener('smack-leave', quiet);
+    load();
+});
+onBeforeUnmount(() => window.removeEventListener('smack-leave', quiet));
 
 const url = (path) => `/workspaces/${office.slug}/${path}`;
 
@@ -51,7 +57,7 @@ async function load() {
         data.value = (await api.get(url('leave/settings'))).data;
         failed.value = '';
     } catch (error) {
-        failed.value = errorText(error);
+        if (!data.value) failed.value = errorText(error);
     }
 }
 

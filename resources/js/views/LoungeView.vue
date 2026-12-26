@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import ShiftWidget from '@/components/ShiftWidget.vue';
-import { awayLabel } from '@/lib/leave';
+import { awayLabel, leftLabel } from '@/lib/leave';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
@@ -29,6 +29,8 @@ const router = useRouter();
 const toast = useToast();
 const loading = ref(true);
 const schedule = ref(null);
+/** This person's own leave this year: what is left of each type. */
+const balances = ref([]);
 const now = ref(Date.now());
 let tick;
 
@@ -212,13 +214,20 @@ async function loadSchedule() {
     schedule.value = data.schedule;
 }
 
-// Approved leave takes hours off this week's target.
-const leaveChanged = () => loadSchedule().catch(() => {});
+async function loadBalances() {
+    const { data } = await api.get(`/workspaces/${office.slug}/leave/balances`);
+    balances.value = data.balances;
+}
+
+const share = (row) => Math.max(0, Math.min(100, (row.remaining / (row.quota + row.carried || 1)) * 100));
+
+// Approved leave takes hours off this week's target, and days off the balance.
+const leaveChanged = () => Promise.all([loadSchedule(), loadBalances()]).catch(() => {});
 
 onMounted(async () => {
     window.addEventListener('smack-leave', leaveChanged);
     try {
-        await Promise.all([office.loadMonth(currentMonth()), loadSchedule()]);
+        await Promise.all([office.loadMonth(currentMonth()), loadSchedule(), loadBalances()]);
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Today', detail: errorText(error), life: 3000 });
     } finally {
@@ -393,6 +402,24 @@ async function startDm(person) {
                     <Button label="People" icon="pi pi-users" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/members`)" />
                     <Button label="Schedule" icon="pi pi-calendar" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/hours`)" />
                 </div>
+            </section>
+
+            <section v-if="balances.length" class="bento-card leave-card">
+                <header class="card-head">
+                    <div>
+                        <p class="card-kicker">Your leave</p>
+                        <h2>What you have left this year</h2>
+                    </div>
+                    <RouterLink :to="`/w/${office.slug}/leave`" class="text-link">Ask for leave <i class="pi pi-arrow-right" /></RouterLink>
+                </header>
+                <ul class="leave-left">
+                    <li v-for="row in balances" :key="row.type_id">
+                        <span>{{ row.name }}</span>
+                        <strong>{{ leftLabel(row) }}</strong>
+                        <span v-if="row.remaining !== null" class="leave-bar" aria-hidden="true"><span :style="{ width: `${share(row)}%` }" /></span>
+                        <small>{{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} waiting for an answer</template></small>
+                    </li>
+                </ul>
             </section>
         </div>
     </div>

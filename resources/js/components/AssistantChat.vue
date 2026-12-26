@@ -1,0 +1,235 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { errorText } from '@/api';
+import AssistantSlip from '@/components/AssistantSlip.vue';
+import AssistantText from '@/components/AssistantText.vue';
+import TockMark from '@/components/TockMark.vue';
+import { ASSISTANT } from '@/lib/assistant';
+import { createPoll } from '@/lib/poll';
+import { useAssistantStore } from '@/stores/assistant';
+import { useAuthStore } from '@/stores/auth';
+import { useOfficeStore } from '@/stores/office';
+import { greeting } from '@/time';
+import { useToast } from '@/toast';
+
+/**
+ * One conversation and the field under it. The page and the floating panel both show this, with the
+ * same conversation from the store, so what was begun in one goes on in the other.
+ */
+defineProps({
+    compact: { type: Boolean, default: false },
+});
+
+/** The conversation that was asked for is not there any more. */
+const emit = defineEmits(['gone']);
+
+const LONGEST = 8000;
+// Phone keyboards have no Shift key. There, Enter is a new line, as in the chats.
+const touch = window.matchMedia?.('(pointer: coarse)').matches;
+
+const office = useOfficeStore();
+const auth = useAuthStore();
+const assistant = useAssistantStore();
+const toast = useToast();
+
+const problem = ref('');
+const loading = ref(false);
+const scroller = ref(null);
+const inner = ref(null);
+const field = ref(null);
+const atEnd = ref(true);
+
+const setup = computed(() => office.workspace.assistant || {});
+const firstName = computed(() => auth.user.name.split(' ')[0]);
+const empty = computed(() => !assistant.messages.length && !loading.value);
+const usedUp = computed(() => assistant.leftToday === 0);
+const canSend = computed(() => Boolean(assistant.draft.trim()) && !loading.value && !assistant.writing && !assistant.writtenElsewhere && !usedUp.value);
+const ideas = computed(() => [
+    { icon: 'pi pi-stopwatch', title: 'My hours this month', text: 'How many hours have I worked this month, and is there any overtime?' },
+    { icon: 'pi pi-calendar-minus', title: 'Plan some leave', text: 'How many leave days do I have left, and who else is away soon?' },
+    office.can('attendance.view')
+        ? { icon: 'pi pi-users', title: 'Who is in today', text: 'Who is in today, who is on leave, and who has not checked in?' }
+        : { icon: 'pi pi-calendar', title: 'Next holidays', text: 'Which holidays are coming up, and which days is the office open this week?' },
+    { icon: 'pi pi-send', title: 'Write a message', text: 'Help me write a short message to #general that I will be out this afternoon.' },
+]);
+
+// An answer that another tab is waiting for, or that was being written when this page was reloaded.
+const poll = createPoll(() => assistant.refresh(), ({ hidden }) => (hidden || !assistant.writtenElsewhere ? null : 3000));
+watch(() => assistant.writtenElsewhere, () => poll.retime());
+
+let resize = null;
+
+onMounted(() => {
+    assistant.enter(office.slug);
+    poll.start();
+    resize = new ResizeObserver(() => { if (atEnd.value) toEnd(); });
+    resize.observe(inner.value);
+    assistant.loadList().catch(fail);
+});
+
+onUnmounted(() => {
+    poll.stop();
+    resize?.disconnect();
+});
+
+/** Shows a conversation, or an empty one. An answer that is on its way to an empty one stays. */
+async function show(conversation = null) {
+    problem.value = '';
+    atEnd.value = true;
+    if (!conversation) {
+        if (!assistant.writingHere) assistant.startNew();
+        return;
+    }
+
+    loading.value = assistant.ref !== conversation;
+    try {
+        await assistant.open(conversation);
+    } catch (error) {
+        if (assistant.ref !== conversation) return;
+        if (error?.response?.status === 404) {
+            assistant.startNew();
+            emit('gone');
+            toast.add({ severity: 'warn', summary: ASSISTANT, detail: 'That chat is no longer there.', life: 3200 });
+        } else {
+            fail(error);
+        }
+    } finally {
+        loading.value = false;
+        poll.retime();
+        nextTick(toEnd);
+    }
+}
+
+function fail(error) {
+    problem.value = errorText(error, `Could not reach ${ASSISTANT}.`);
+}
+
+/** Not on a touch screen: the keyboard would cover half of what was opened. */
+function focus() {
+    nextTick(() => { if (!touch) field.value?.focus(); });
+}
+
+defineExpose({ show, focus });
+
+async function send(text = assistant.draft) {
+    const question = text.trim();
+    // While a chat loads, what is asked would be lost under it.
+    if (!question || loading.value || assistant.writing || assistant.writtenElsewhere || usedUp.value) return;
+
+    problem.value = '';
+    assistant.draft = '';
+    atEnd.value = true;
+    nextTick(toEnd);
+    try {
+        await assistant.ask(question);
+    } catch (error) {
+        // Not taken: what they wrote is theirs to send again.
+        if (!assistant.draft) assistant.draft = question;
+        problem.value = error.message;
+        const status = error.cause?.response?.status;
+        if (status === 429) assistant.loadList().catch(() => {});
+        // Turned off meanwhile: this takes the page out of the menu.
+        if (status === 403) office.refreshMembers().catch(() => {});
+    }
+}
+
+function onEnter(event) {
+    if (touch || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (canSend.value) send();
+}
+
+/** The question an answer that failed was for. */
+function retry(index) {
+    const question = assistant.messages[index - 1];
+    if (question?.role === 'user') send(question.text);
+}
+
+async function copy(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        toast.add({ severity: 'success', summary: 'Copied', life: 1600 });
+    } catch {
+        toast.add({ severity: 'warn', summary: 'Could not copy', life: 2600 });
+    }
+}
+
+function onScroll() {
+    const box = scroller.value;
+    // The last scroll can arrive after the page is gone.
+    if (!box) return;
+    atEnd.value = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+}
+
+function toEnd() {
+    if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
+}
+</script>
+
+<template>
+    <div class="assistant-chat" :class="{ compact }">
+        <div ref="scroller" class="assistant-scroll" @scroll.passive="onScroll">
+            <div ref="inner" class="assistant-talk" :aria-busy="assistant.writingHere || loading">
+                <div v-if="loading" class="assistant-loading" aria-label="Loading"><Skeleton width="46%" height="2.4rem" /><Skeleton height="6rem" /></div>
+
+                <div v-else-if="empty" class="assistant-welcome">
+                    <TockMark :size="compact ? 52 : 68" />
+                    <h1 class="display-title">{{ greeting() }}, {{ firstName }}.</h1>
+                    <p>I'm {{ ASSISTANT }}. Ask me about your hours, leave, people or schedule, or hand me a small job. You confirm every change before it happens.</p>
+                    <ul>
+                        <li v-for="idea in ideas" :key="idea.title">
+                            <button type="button" :disabled="Boolean(assistant.writing) || usedUp" @click="send(idea.text)">
+                                <i :class="idea.icon" aria-hidden="true" />
+                                <strong>{{ idea.title }}</strong>
+                                <span>{{ idea.text }}</span>
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+
+                <template v-for="(message, index) in assistant.messages" v-else :key="message.id">
+                    <div v-if="message.role === 'user'" class="assistant-asked"><span class="sr-only">You asked: </span>{{ message.text }}</div>
+                    <article v-else class="assistant-answer" aria-label="Answer">
+                        <ul v-if="message.steps.length" class="assistant-steps" aria-label="Looked up for this answer">
+                            <li v-for="step in message.steps" :key="step"><i class="pi pi-check" aria-hidden="true" />{{ step }}</li>
+                        </ul>
+                        <AssistantText v-if="message.text" :text="message.text" />
+                        <p v-if="message.status === 'writing'" class="assistant-thinking"><TockMark :size="26" thinking />{{ message.text ? 'Working on it' : 'Thinking' }}</p>
+                        <AssistantSlip v-for="action in message.actions" :key="action.ref" :action="action" />
+                        <p v-if="message.status === 'stopped'" class="fine">You stopped this answer.</p>
+                        <div v-if="message.status === 'failed'" class="assistant-failed" role="alert">
+                            <span>{{ message.problem || 'This answer was not finished.' }}</span>
+                            <Button v-if="index === assistant.messages.length - 1" label="Try again" icon="pi pi-refresh" size="small" severity="secondary" outlined :disabled="usedUp" @click="retry(index)" />
+                        </div>
+                        <button v-if="message.text && message.status !== 'writing'" type="button" class="icon-btn ghost tiny assistant-copy" aria-label="Copy answer" v-tooltip.top="'Copy'" @click="copy(message.text)"><i class="pi pi-copy" /></button>
+                    </article>
+                </template>
+                <span class="sr-only" role="status">{{ assistant.writingHere ? `${ASSISTANT} is answering.` : assistant.messages.length ? 'The answer is ready.' : '' }}</span>
+            </div>
+        </div>
+
+        <div class="assistant-dock composer-dock">
+            <p v-if="assistant.writing && !assistant.writingHere" class="assistant-problem calm">Your last question is still being answered. Wait for it, or stop it to ask something here.</p>
+            <p v-if="problem" class="assistant-problem" role="alert">{{ problem }}</p>
+            <form class="assistant-field" @submit.prevent="send()">
+                <textarea
+                    ref="field"
+                    v-model="assistant.draft"
+                    rows="1"
+                    :maxlength="LONGEST"
+                    :placeholder="usedUp ? 'That was your last message for today' : `Ask ${ASSISTANT} anything`"
+                    :disabled="usedUp"
+                    :aria-label="`Message to ${ASSISTANT}`"
+                    aria-describedby="assistant-privacy"
+                    @keydown.enter="onEnter"
+                />
+                <Button v-if="assistant.writing" type="button" icon="pi pi-stop" rounded severity="secondary" aria-label="Stop" v-tooltip.top="'Stop'" @click="assistant.stop()" />
+                <Button v-else type="submit" icon="pi pi-arrow-up" rounded aria-label="Send" :disabled="!canSend" />
+            </form>
+            <p id="assistant-privacy" class="assistant-privacy">
+                <span>{{ setup.provider }} {{ setup.model }}. What you write here and what is looked up for it goes to {{ setup.company }}. {{ ASSISTANT }} cannot read your SmackChat messages.</span>
+                <span v-if="assistant.leftToday !== null && assistant.leftToday <= 10" class="assistant-left">{{ assistant.leftToday }} left today</span>
+            </p>
+        </div>
+    </div>
+</template>

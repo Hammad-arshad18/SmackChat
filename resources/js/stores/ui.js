@@ -34,6 +34,9 @@ export const useUiStore = defineStore('ui', {
                 messageSounds: Boolean(saved.messageSounds),
                 desktopNotifications: Boolean(saved.desktopNotifications),
                 ringtone: savedRingtone(saved.ringtone),
+                // Tock's button on every page, and where it was left.
+                assistantButton: Boolean(saved.assistantButton),
+                assistantSpot: saved.assistantSpot || null,
             },
         };
     },

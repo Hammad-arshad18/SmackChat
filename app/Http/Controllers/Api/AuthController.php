@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\KeepsAvatars;
 use App\Http\Controllers\Api\Concerns\SignsPeopleIn;
 use App\Mail\RegistrationCodeMail;
+use App\Models\AssistantAction;
+use App\Models\AssistantConversation;
+use App\Models\AssistantMessage;
 use App\Models\Attachment;
 use App\Models\AttachmentUpload;
 use App\Models\AttendanceDay;
@@ -305,6 +308,21 @@ class AuthController extends ApiController
                     'reason' => $leave->reason,
                     'note' => $leave->note,
                     'days' => $leave->days->map(fn (LeaveDay $day) => ['date' => $day->date->toDateString(), 'days' => $day->units / 2, 'paid' => $day->paid_units / 2]),
+                ]),
+            'assistant_conversations' => AssistantConversation::query()
+                ->with('messages.actions')
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AssistantConversation $conversation) => [
+                    'workspace_id' => $conversation->workspace_id,
+                    'title' => $conversation->title,
+                    'messages' => $conversation->messages->map(fn (AssistantMessage $message) => [
+                        'role' => $message->role,
+                        'text' => $message->body,
+                        'suggestions' => $message->actions->map(fn (AssistantAction $action) => ['title' => $action->details['title'], 'status' => $action->currentStatus()]),
+                        'created_at' => $message->created_at?->toIso8601String(),
+                    ]),
                 ]),
             'push_subscriptions' => PushSubscription::query()->where('user_id', $user->id)->count(),
         ];

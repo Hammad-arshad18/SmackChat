@@ -7,6 +7,7 @@ import { stopOutbox } from '@/outbox';
 import { createPoll } from '@/lib/poll';
 import { isViewingMessage } from '@/push';
 import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
+import { useAssistantStore } from '@/stores/assistant';
 import { useAuthStore } from '@/stores/auth';
 
 let channelRefreshTimer = null;
@@ -292,7 +293,7 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'attendance.changed') {
                 queueFloorRefresh(this);
             }
-            if (event === 'member.joined' || event === 'member.changed') {
+            if (['member.joined', 'member.changed', 'assistant.changed'].includes(event)) {
                 queueMemberRefresh(this);
             }
             if (event === 'leave.changed') {
@@ -320,6 +321,10 @@ export const useOfficeStore = defineStore('office', {
             this.members = data.members;
             this.invitations = data.invitations;
             this.leaveToDecide = data.leave_to_decide;
+            // An owner or admin turned it on or off, or chose another model.
+            if (this.workspace && JSON.stringify(this.workspace.assistant) !== JSON.stringify(data.assistant)) {
+                this.workspace = { ...this.workspace, assistant: data.assistant };
+            }
             await this.applyAccess(data.viewer);
         },
         /** The owner may change someone's access while their tab is open. */
@@ -393,7 +398,8 @@ export const useOfficeStore = defineStore('office', {
                 window.dispatchEvent(new CustomEvent('smack-message', { detail: posted }));
             }
 
-            await Promise.all([this.refreshChannels(), this.refreshFloor()]);
+            // The punch is made. A list that did not load is no reason to say that it failed.
+            await Promise.all([this.refreshChannels().catch(() => {}), this.refreshFloor()]);
 
             return data;
         },
@@ -404,6 +410,7 @@ export const useOfficeStore = defineStore('office', {
             stopRealtime();
             forgetConversations();
             stopOutbox();
+            useAssistantStore().reset();
             this.workspace = null;
             this.channels = [];
             this.members = [];

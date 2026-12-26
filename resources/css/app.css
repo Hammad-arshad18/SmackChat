@@ -433,7 +433,14 @@ select:-webkit-autofill {
    App shell
    -------------------------------------------------------------------------- */
 
+/* The app is one screen: its pages scroll inside it, the document never does. Hidden labels and the
+   inputs behind switches are `position: absolute`. In a scroll area that is not positioned they are laid
+   out against the document instead, and one far down a long page made all of it scroll into nothing.
+   Whatever escapes a page stops here. `clip`, not only `hidden`: focus can still scroll a hidden box. */
 .app-shell {
+    position: relative;
+    overflow: hidden;
+    overflow: clip;
     height: 100dvh;
     max-width: 100%;
     min-width: 0;
@@ -441,6 +448,15 @@ select:-webkit-autofill {
     gap: 10px;
     padding: 10px;
     background: var(--canvas);
+}
+
+/* So that what is hidden in a scroll area scrolls along with it. */
+.page,
+.nav-scroll,
+.thread-scroll,
+.assistant-rail,
+.assistant-scroll {
+    position: relative;
 }
 
 .app-sidebar {
@@ -11594,4 +11610,1104 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
         min-width: 0;
         max-width: none;
     }
+}
+
+/* --------------------------------------------------------------------------
+   Assistant
+   The person's questions sit in a bubble; answers are plain text on the page.
+   What it suggests is a slip to sign, torn off below its details.
+   -------------------------------------------------------------------------- */
+
+.assistant {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+}
+
+.assistant-rail {
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 12px;
+    border-right: 1px solid var(--line);
+    background: var(--surface-2);
+    scrollbar-width: thin;
+}
+
+.assistant-main {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.assistant-chat {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.assistant-bar {
+    display: none;
+    justify-content: space-between;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--line);
+}
+
+.assistant-bar .p-button.p-button-text,
+.assistant-history > .p-button.p-button-outlined {
+    color: var(--muted-strong);
+}
+
+.assistant-history {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+.assistant-history.in-popover {
+    width: min(320px, 78vw);
+    max-height: 60dvh;
+    overflow: auto;
+}
+
+.assistant-history > .fine {
+    padding: 0 6px;
+}
+
+.assistant-history ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.assistant-history li {
+    display: flex;
+    align-items: center;
+    border-radius: var(--radius-sm);
+}
+
+.assistant-history li:hover {
+    background: var(--surface-3);
+}
+
+.assistant-history li.is-active {
+    background: var(--primary-soft);
+}
+
+.assistant-past {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+    padding: 8px 4px 8px 10px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.assistant-past span {
+    overflow: hidden;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.assistant-past small {
+    color: var(--muted);
+    font-size: 0.68rem;
+}
+
+.assistant .icon-btn.ghost,
+.assistant-history .icon-btn.ghost {
+    flex: none;
+    color: var(--muted);
+}
+
+.assistant .icon-btn.ghost:hover,
+.assistant-history .icon-btn.ghost:hover {
+    background: var(--surface-4);
+    color: var(--ink);
+}
+
+/* On a mouse the bin shows for the row under it. On a touch screen it is always there. */
+@media (hover: hover) {
+    .assistant-history li .icon-btn {
+        opacity: 0;
+    }
+
+    .assistant-history li:hover .icon-btn,
+    .assistant-history li .icon-btn:focus-visible {
+        opacity: 1;
+    }
+}
+
+.assistant-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.assistant-talk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 22px;
+    max-width: 772px;
+    min-height: 100%;
+    margin: 0 auto;
+    padding: 28px 26px 32px;
+}
+
+.assistant-loading {
+    display: grid;
+    gap: 18px;
+}
+
+.assistant-loading > :first-child {
+    justify-self: end;
+}
+
+.assistant-welcome {
+    align-self: center;
+    padding: 4dvh 0;
+}
+
+.assistant-welcome > .display-title {
+    margin-top: 16px;
+}
+
+.assistant-welcome > p {
+    max-width: 52ch;
+    margin: 10px 0 26px;
+    color: var(--muted-strong);
+    font-size: 0.95rem;
+    line-height: 1.55;
+}
+
+.assistant-welcome ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.assistant-welcome button {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-content: start;
+    gap: 3px 10px;
+    width: 100%;
+    height: 100%;
+    padding: 15px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.assistant-welcome button:hover:not(:disabled) {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+}
+
+.assistant-welcome button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.assistant-welcome button i {
+    margin-top: 2px;
+    color: var(--primary);
+    font-size: 0.95rem;
+}
+
+.assistant-welcome button strong {
+    color: var(--ink);
+    font-size: 0.88rem;
+}
+
+.assistant-welcome button span {
+    grid-column: 2;
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.assistant-asked {
+    justify-self: end;
+    max-width: min(560px, 88%);
+    padding: 10px 15px 11px;
+    border-radius: 18px 18px 5px;
+    background: var(--primary-soft);
+    color: var(--ink);
+    font-size: 0.92rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.assistant-answer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 12px;
+    min-width: 0;
+}
+
+.assistant-answer > .assistant-text,
+.assistant-failed {
+    width: 100%;
+}
+
+.assistant-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.assistant-steps li {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.assistant-steps i {
+    color: var(--primary);
+    font-size: 0.62rem;
+}
+
+.assistant-text {
+    color: var(--text);
+    font-size: 0.94rem;
+    line-height: 1.62;
+    overflow-wrap: anywhere;
+}
+
+.assistant-text > * {
+    margin: 0 0 0.8em;
+}
+
+.assistant-text > :last-child {
+    margin-bottom: 0;
+}
+
+.assistant-text :is(h3, h4, h5, h6) {
+    margin-top: 1.2em;
+    color: var(--ink);
+    font-size: 1.02rem;
+    letter-spacing: -0.015em;
+}
+
+.assistant-text > :first-child {
+    margin-top: 0;
+}
+
+.assistant-text :is(ul, ol) {
+    padding-left: 1.4em;
+}
+
+.assistant-text li {
+    margin: 0.28em 0;
+}
+
+.assistant-text li > :is(ul, ol, p) {
+    margin: 0.28em 0;
+}
+
+.assistant-text li::marker {
+    color: var(--muted);
+}
+
+.assistant-text strong {
+    color: var(--ink);
+}
+
+.assistant-text a {
+    color: var(--primary-strong);
+}
+
+.assistant-text code {
+    padding: 0.12em 0.36em;
+    border-radius: 6px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.86em;
+}
+
+.assistant-text pre {
+    overflow-x: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    line-height: 1.5;
+    overflow-wrap: normal;
+}
+
+.assistant-text pre code {
+    padding: 0;
+    background: none;
+}
+
+.assistant-text blockquote {
+    padding-left: 14px;
+    border-left: 3px solid var(--line-strong);
+    color: var(--muted-strong);
+}
+
+.assistant-text hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+/* A wide table scrolls by itself: the page does not. */
+.assistant-table {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.assistant-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.assistant-table :is(th, td) {
+    padding: 8px 13px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: normal;
+}
+
+.assistant-table th {
+    background: var(--surface-2);
+    color: var(--muted-strong);
+    font-size: 0.76rem;
+    white-space: nowrap;
+}
+
+.assistant-table tr:last-child td {
+    border-bottom: 0;
+}
+
+.assistant-thinking {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.assistant-failed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 0.84rem;
+}
+
+.assistant-copy {
+    margin: -6px 0 0 -6px;
+}
+
+.slip {
+    position: relative;
+    width: min(100%, 460px);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.slip header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px 0;
+}
+
+.slip header i {
+    color: var(--primary);
+}
+
+.slip h3 {
+    color: var(--ink);
+    font-size: 1rem;
+}
+
+.slip dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    margin: 0;
+    padding: 12px 18px 16px;
+}
+
+.slip dl > div {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    gap: 12px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.slip dt {
+    color: var(--muted);
+}
+
+.slip dd {
+    margin: 0;
+    color: var(--ink);
+    font-weight: 550;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.slip footer {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    min-height: 50px;
+    padding: 9px 12px 9px 18px;
+    border-top: 1.5px dashed var(--line-strong);
+}
+
+/* The notches at both ends of the tear line. */
+.slip footer::before,
+.slip footer::after {
+    content: "";
+    position: absolute;
+    top: -8px;
+    width: 8px;
+    height: 14px;
+    border: 1px solid var(--line-strong);
+    background: var(--assistant-page, var(--surface));
+}
+
+.slip footer::before {
+    left: -1px;
+    border-left: 0;
+    border-radius: 0 14px 14px 0;
+}
+
+.slip footer::after {
+    right: -1px;
+    border-right: 0;
+    border-radius: 14px 0 0 14px;
+}
+
+.slip footer small {
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.slip-buttons {
+    display: inline-flex;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.slip-outcome {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--muted-strong);
+    font-size: 0.82rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.slip-outcome i {
+    font-size: 0.75rem;
+}
+
+.slip.is-done .slip-outcome i {
+    color: var(--success);
+}
+
+.slip:is(.is-failed, .is-confirmed) .slip-outcome i,
+.slip-problem {
+    color: var(--danger);
+}
+
+.slip:is(.is-cancelled, .is-expired) {
+    box-shadow: none;
+}
+
+.slip:is(.is-cancelled, .is-expired) :is(header, dl) {
+    opacity: 0.6;
+}
+
+.slip-problem {
+    padding: 0 18px 12px;
+    font-size: 0.8rem;
+}
+
+.assistant-dock > * {
+    max-width: 720px;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+.assistant-field {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 7px 7px 7px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: 24px;
+    background: var(--surface);
+    transition: border-color 0.16s ease;
+}
+
+.assistant-field:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.assistant-field textarea {
+    flex: 1;
+    min-width: 0;
+    max-height: 32dvh;
+    padding: 8px 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.94rem;
+    line-height: 1.45;
+    resize: none;
+    field-sizing: content;
+}
+
+.assistant-field textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+.assistant-field .p-button {
+    flex: none;
+    width: 38px;
+    height: 38px;
+}
+
+.assistant-problem {
+    margin-bottom: 8px;
+    color: var(--danger);
+    font-size: 0.82rem;
+}
+
+.assistant-problem.calm {
+    color: var(--muted-strong);
+}
+
+.assistant-privacy {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 8px;
+    padding: 0 6px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    line-height: 1.45;
+}
+
+.assistant-left {
+    flex: none;
+    color: var(--muted-strong);
+    font-weight: 650;
+}
+
+/* Settings → AI assistant */
+
+.assistant-setup {
+    gap: 20px;
+}
+
+.assistant-setup fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.assistant-setup legend {
+    margin-bottom: 7px;
+    padding: 0;
+    color: var(--muted-strong);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.assistant-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.assistant-options.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.assistant-option {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-content: start;
+    gap: 2px 9px;
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.assistant-option:hover {
+    border-color: var(--primary);
+}
+
+.assistant-option.chosen {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+}
+
+.assistant-option:has(input:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--primary) 65%, transparent);
+    outline-offset: 2px;
+}
+
+.assistant-option input {
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--primary);
+}
+
+.assistant-option strong {
+    color: var(--ink);
+    font-size: 0.88rem;
+}
+
+.assistant-option small {
+    grid-column: 2;
+    color: var(--muted-strong);
+    font-size: 0.74rem;
+    line-height: 1.4;
+}
+
+.assistant-setup .field a {
+    color: var(--primary-strong);
+}
+
+.assistant-limit .p-inputnumber {
+    width: 9rem;
+}
+
+.assistant-limit .p-inputnumber-input {
+    width: 100%;
+}
+
+.assistant-rules {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.assistant-rules li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 11px;
+    color: var(--muted-strong);
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+
+.assistant-rules i {
+    margin-top: 3px;
+    color: var(--primary);
+}
+
+.assistant-rules strong {
+    color: var(--ink);
+}
+
+@container settings (max-width: 560px) {
+    .assistant-options,
+    .assistant-options.three {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 1080px) {
+    .assistant {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .assistant-rail {
+        display: none;
+    }
+
+    .assistant-bar {
+        display: flex;
+    }
+}
+
+@media (max-width: 640px) {
+    .assistant-talk {
+        padding: 20px 16px 24px;
+    }
+
+    .assistant-welcome ul {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .assistant-welcome button span {
+        display: none;
+    }
+
+    /* Smaller text makes an iPhone zoom in on the field. */
+    .assistant-field textarea {
+        font-size: 16px;
+    }
+
+    .slip dl > div {
+        grid-template-columns: 84px minmax(0, 1fr);
+    }
+}
+
+.assistant-text a small {
+    color: var(--muted);
+    font-size: 0.8em;
+}
+
+/* --------------------------------------------------------------------------
+   Tock
+   The assistant's mark (TockMark.vue), its icon in one colour, and the button
+   and panel that bring it to every page (AssistantFloat.vue).
+   -------------------------------------------------------------------------- */
+
+.tock-mark {
+    flex: none;
+    display: block;
+    overflow: visible;
+}
+
+.tock-bubble { fill: #ee6240; }
+.tock-slice { fill: #f6b73c; }
+
+.tock-face,
+.tock-hands {
+    fill: none;
+    stroke: #17181c;
+    stroke-linecap: round;
+    transition: opacity 0.2s ease;
+}
+
+.tock-hands {
+    opacity: 0;
+}
+
+.tock-hands circle {
+    fill: #0e7c66;
+    stroke: none;
+}
+
+.tock-eyes {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.tock-minutes,
+.tock-hours {
+    transform-origin: 24px 22.5px;
+}
+
+.tock-mark.thinking .tock-face { opacity: 0; }
+.tock-mark.thinking .tock-hands { opacity: 1; }
+.tock-mark.thinking .tock-minutes { animation: tockTurn 1.5s linear infinite; }
+.tock-mark.thinking .tock-hours { animation: tockTurn 9s linear infinite; }
+
+@keyframes tockTurn {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes tockBlink {
+    50% { transform: scaleY(0.12); }
+}
+
+/* Takes the size and the colour of the text around it, like the other icons. */
+.tock-icon {
+    display: inline-block;
+    width: 1.16em;
+    height: 1.16em;
+    flex: none;
+    vertical-align: -0.16em;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%20fill='none'%20stroke='%23000'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20stroke-width='4.2'%20d='M29.6%2040.2A18%2018%200%201%201%2040.4%2030.6L42.6%2043.4Z'/%3E%3Cpath%20stroke-width='4.6'%20d='M18%2018.5v5M29.6%2018.5v5'/%3E%3Cpath%20stroke-width='3.6'%20d='M18%2030.2c3.2%202.6%208.4%202.6%2011.6%200'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%20fill='none'%20stroke='%23000'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20stroke-width='4.2'%20d='M29.6%2040.2A18%2018%200%201%201%2040.4%2030.6L42.6%2043.4Z'/%3E%3Cpath%20stroke-width='4.6'%20d='M18%2018.5v5M29.6%2018.5v5'/%3E%3Cpath%20stroke-width='3.6'%20d='M18%2030.2c3.2%202.6%208.4%202.6%2011.6%200'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.tock-button {
+    --tock-edge: 18px;
+    position: fixed;
+    z-index: 60;
+    bottom: calc(var(--tock-bottom) + env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    filter: drop-shadow(0 2px 3px rgba(23, 24, 28, 0.22)) drop-shadow(0 10px 18px rgba(23, 24, 28, 0.24));
+    transition: transform 0.18s ease;
+}
+
+.tock-button.right { right: calc(var(--tock-edge) + env(safe-area-inset-right)); }
+.tock-button.left { left: calc(var(--tock-edge) + env(safe-area-inset-left)); }
+
+.tock-button:hover {
+    transform: scale(1.07);
+}
+
+.tock-button:hover .tock-eyes {
+    animation: tockBlink 0.26s ease 0.1s 1;
+}
+
+.tock-button.dragging {
+    cursor: grabbing;
+    transform: scale(1.1);
+}
+
+.tock-button:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.tock-unseen {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 15px;
+    height: 15px;
+    border: 3px solid var(--canvas);
+    border-radius: 50%;
+    background: var(--primary);
+}
+
+.tock-panel {
+    position: fixed;
+    z-index: 60;
+    bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    width: 410px;
+    height: min(660px, calc(100dvh - 40px));
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--canvas);
+    box-shadow: var(--shadow-lift);
+}
+
+.tock-panel.right { right: 20px; }
+.tock-panel.left { left: 20px; }
+
+.tock-panel > header {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 8px 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+}
+
+.tock-panel > header strong {
+    flex: 1;
+    margin-left: 9px;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.08rem;
+    letter-spacing: -0.02em;
+}
+
+.tock-panel > header .p-button {
+    color: var(--muted-strong);
+}
+
+.assistant-chat.compact .assistant-talk {
+    gap: 18px;
+    padding: 20px 18px 24px;
+}
+
+.assistant-chat.compact .assistant-welcome {
+    padding: 0;
+}
+
+.assistant-chat.compact .display-title {
+    margin-top: 12px;
+    font-size: 1.5rem;
+}
+
+.assistant-chat.compact .assistant-welcome > p {
+    margin: 6px 0 18px;
+    font-size: 0.86rem;
+}
+
+.assistant-chat.compact .assistant-welcome ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+}
+
+.assistant-chat.compact .assistant-welcome button {
+    padding: 11px 13px;
+}
+
+.assistant-chat.compact .assistant-welcome button span {
+    display: none;
+}
+
+.assistant-chat.compact .assistant-text,
+.assistant-chat.compact .assistant-asked {
+    font-size: 0.88rem;
+}
+
+.assistant-chat.compact .slip dl > div {
+    grid-template-columns: 84px minmax(0, 1fr);
+}
+
+.assistant-chat.compact .assistant-dock {
+    padding: 10px 12px 12px;
+}
+
+.settings-card-head.tock-intro {
+    justify-content: flex-start;
+    gap: 16px;
+}
+
+/* On the left it stands beside the menu, not on it. */
+@media (min-width: 1081px) {
+    .tock-button.left { left: 344px; }
+    .tock-panel.left { left: 340px; }
+}
+
+/* A call has the lower right corner. */
+body:has(.call-dock) .tock-button.right {
+    bottom: max(calc(var(--tock-bottom) + env(safe-area-inset-bottom)), calc(var(--call-dock-h, 0px) + 36px));
+}
+
+@media (max-width: 640px) {
+    .tock-button {
+        --tock-edge: 12px;
+    }
+
+    .tock-panel,
+    .tock-panel.left,
+    .tock-panel.right {
+        inset: 0;
+        width: 100%;
+        height: 100dvh;
+        border: 0;
+        border-radius: 0;
+        z-index: 80;
+    }
+
+    .tock-panel > header {
+        padding-top: calc(8px + env(safe-area-inset-top));
+    }
+
+    .assistant-chat.compact .assistant-dock {
+        padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+}
+
+/* Today: what someone has left of each kind of leave. */
+.leave-card {
+    grid-column: 1 / -1;
+}
+
+.leave-left {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 18px 28px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.leave-left li {
+    display: grid;
+    align-content: start;
+    gap: 5px;
+    min-width: 0;
+    max-width: 340px;
+}
+
+.leave-left li > span:first-child,
+.leave-left small {
+    color: var(--muted-strong);
+    font-size: 0.76rem;
+}
+
+.leave-left strong {
+    color: var(--ink);
+    font-size: 1rem;
+    letter-spacing: -0.015em;
+}
+
+.leave-bar {
+    height: 6px;
+    margin: 2px 0;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--surface-4);
+}
+
+.leave-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--primary);
 }

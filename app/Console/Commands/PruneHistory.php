@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Models\AssistantConversation;
+use App\Models\AssistantUsage;
 use App\Models\Attachment;
 use App\Models\AttendanceDay;
 use App\Models\AttendancePunch;
@@ -92,11 +94,17 @@ class PruneHistory extends Command
             AttendancePunch::query()->where('work_date', '<', now()->subDays($attendanceDays)->toDateString())->delete();
         }
 
+        // Whatever the plan: these are notes to an outside service, not the company's records.
+        $talks = AssistantConversation::query()
+            ->where('updated_at', '<', now()->subDays(config('smackchat.assistant.retention_days')))
+            ->delete();
+        AssistantUsage::query()->where('day', '<', now()->subYear()->toDateString())->delete();
+
         $uploads = $chatFiles->sweep();
         $unused = $chatFiles->sweepUnused() + $store->sweep();
         $mover->forgetFormerBuckets();
 
-        $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$unused.' unused files, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows.');
+        $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$unused.' unused files, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows, '.$talks.' assistant conversations.');
     }
 
     /**

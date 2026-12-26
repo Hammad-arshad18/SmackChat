@@ -27,6 +27,16 @@ export function leaveDates(start, end, half = null) {
     return start === end ? formatDay(start) : `${formatDay(start)} to ${formatDay(end)}`;
 }
 
+/** What someone has left of a type, from their balances. */
+export function leftLabel(row) {
+    if (row.remaining === null) return 'No limit';
+    // A type with no days of its own, such as unpaid leave.
+    if (!row.quota && !row.carried && row.remaining === 0) return 'No paid days';
+    if (row.remaining < 0) return `Nothing left, ${daysLabel(-row.remaining)} over`;
+
+    return `${row.remaining} of ${daysLabel(row.quota + row.carried)} left`;
+}
+
 /** "3 days paid, 1 day unpaid" */
 export function payLabel(paid, unpaid) {
     return [paid ? `${daysLabel(paid)} paid` : '', unpaid ? `${daysLabel(unpaid)} unpaid` : ''].filter(Boolean).join(', ');

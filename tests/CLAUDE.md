@@ -22,7 +22,10 @@ php artisan test --filter=test_name_or_class
 - `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.
 - `Feature/CompanyStorageTest.php`: connecting a bucket, that every kind of file goes to it, moving older files, and backups.
 - `Feature/RealtimeEventsTest.php`: what is announced through Ably, and that it carries nothing.
+- `Feature/AssistantTest.php`: the assistant's settings, what each person's assistant may see, that no tool changes anything, and suggestions. Use `Tests\Support\ScriptedModel` for the model.
+- `Feature/AssistantProvidersTest.php`: what is sent to each AI provider and read from its stream.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
+- `Unit/AppFrameTest.php`: that the styles keep the app to one screen.
 - `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).
 
 Add to the file that already covers the area. Name tests as a sentence: `test_only_sender_or_admin_can_delete_a_message`.

@@ -76,6 +76,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('messages', fn (Request $request) => Limit::perMinute(120)->by($byUser($request)));
         RateLimiter::for('attachments', fn (Request $request) => Limit::perMinute(180)->by($byUser($request)));
         RateLimiter::for('uploads', fn (Request $request) => Limit::perMinute(20)->by($byUser($request)));
+        // Each one is a request to an AI provider that the company pays for.
+        RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(15)->by($byUser($request)));
         RateLimiter::for('search', fn (Request $request) => Limit::perMinute(60)->by($byUser($request)));
         RateLimiter::for('exports', fn (Request $request) => Limit::perMinute(5)->by($byUser($request)));
         // Clicks a person makes: punch, new channel or DM, invite, schedule.
