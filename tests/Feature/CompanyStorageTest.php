@@ -467,13 +467,34 @@ class CompanyStorageTest extends TestCase
         $this->artisan('smackchat:backup --skip-files')->assertSuccessful();
         $this->assertCount(1, $here());
 
-        // The next one takes it along, and only as many as asked for are kept.
+        // The next one takes it along, and only the newest is kept.
         Storage::swap($storage);
         $this->travel(1)->days();
-        $this->artisan('smackchat:backup --skip-files --keep=2')->assertSuccessful();
+        $this->artisan('smackchat:backup --skip-files')->assertSuccessful();
         $this->assertSame([], $here());
-        $this->assertCount(2, Storage::disk('r2')->files('backups'));
-        Storage::disk('r2')->assertMissing($stored[0]);
+        $this->assertSame(
+            ['backups/smackchat-'.now()->format('Ymd-His').'.sql.gz'],
+            Storage::disk('r2')->files('backups')
+        );
+    }
+
+    public function test_a_failed_backup_leaves_the_last_one_alone(): void
+    {
+        config(['filesystems.disks.r2.key' => 'server-key', 'filesystems.disks.r2.secret' => 'server-secret']);
+        $this->artisan('smackchat:backup --skip-files')->assertSuccessful();
+        $stored = Storage::disk('r2')->files('backups');
+        $this->assertCount(1, $stored);
+
+        $this->travel(1)->days();
+        DB::listen(function ($query) {
+            if (str_contains($query->sql, 'from "users"')) {
+                throw new RuntimeException('The database went away.');
+            }
+        });
+        $this->artisan('smackchat:backup --skip-files')->assertFailed();
+
+        $this->assertSame($stored, Storage::disk('r2')->files('backups'));
+        $this->assertSame([], glob(storage_path('app/backups').'/{,.}*.sql*', GLOB_BRACE));
     }
 
     /** The rule itself: a new feature that stores a file anywhere else fails here. */

@@ -24,6 +24,9 @@ business decisions that cannot live in the repository. Work top to bottom.
    It also decrypts the R2 keys of every company: without it no file in their
    buckets opens until each owner enters the keys again.
    The backup does not contain files kept in a company's bucket, only their names.
+   Only the newest is kept: each night's, and the one before each deploy, replaces
+   the last. To go back to a day before that, copy it somewhere else in time, or
+   give `--keep=` in `routes/console.php` and `deploy.sh`.
 5. **Scheduler** — add one cron entry:
    `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`.
    Without it, history pruning, audit retention, and backups never run, and
