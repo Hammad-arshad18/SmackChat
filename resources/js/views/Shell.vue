@@ -745,11 +745,11 @@ function openNotifications(event) {
             <form class="form-stack" @submit.prevent="createWorkspace">
                 <p class="form-label">Open a new workspace</p>
                 <FloatLabel variant="on">
-                    <InputText id="workspace-name" v-model="workspaceForm.name" fluid />
+                    <InputText id="workspace-name" v-model="workspaceForm.name" maxlength="80" fluid />
                     <label for="workspace-name">Company or team name</label>
                 </FloatLabel>
                 <Select v-model="workspaceForm.timezone" :options="zones" filter fluid />
-                <Button label="Create workspace" icon="pi pi-plus" :loading="busy" />
+                <Button type="submit" label="Create workspace" icon="pi pi-plus" :loading="busy" :disabled="!workspaceForm.name.trim() || busy" />
             </form>
         </Dialog>
 
