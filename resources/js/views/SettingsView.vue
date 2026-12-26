@@ -32,6 +32,7 @@ const confirm = useConfirm();
 const pageEl = ref(null);
 const busy = ref(false);
 const avatarBusy = ref(false);
+const receiptsBusy = ref(false);
 const avatarInput = ref(null);
 const logoBusy = ref(false);
 const logoInput = ref(null);
@@ -424,6 +425,18 @@ async function applyStatus(preset) {
     await saveProfile();
 }
 
+/** Applies right away: a switch about privacy must not wait for Save. */
+async function setReadReceipts(on) {
+    receiptsBusy.value = true;
+    try {
+        await auth.updateProfile({ read_receipts: on });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Read receipts', detail: errorText(error), life: 3500 });
+    } finally {
+        receiptsBusy.value = false;
+    }
+}
+
 function chooseRingtone(tone) {
     ui.setPreference('ringtone', tone);
     previewRingtone(tone);
@@ -592,6 +605,16 @@ async function deleteAccount() {
                             <div class="setting-control wide status-fields">
                                 <InputText v-model="form.status_emoji" class="status-emoji" maxlength="4" placeholder="🎯" aria-label="Status emoji" />
                                 <InputText id="set-status" v-model="form.status_text" placeholder="What are you up to?" fluid />
+                            </div>
+                        </div>
+
+                        <div class="setting">
+                            <div class="setting-copy">
+                                <label id="set-receipts" for="set-receipts-input">Read receipts</label>
+                                <small>Let people see which of their messages you have seen. While this is off, you cannot see theirs either. Applies right away.</small>
+                            </div>
+                            <div class="setting-control">
+                                <ToggleSwitch input-id="set-receipts-input" aria-labelledby="set-receipts" :model-value="auth.user.read_receipts" :disabled="receiptsBusy" @update:model-value="setReadReceipts" />
                             </div>
                         </div>
 

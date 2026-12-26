@@ -138,6 +138,10 @@ class OfficeController extends ApiController
         $model = $this->workspace($request);
         $data = $request->validate(['office_id' => ['required', 'integer', Rule::exists('offices', 'id')->where('workspace_id', $model->id)]]);
         $member = WorkspaceMember::query()->where('workspace_id', $model->id)->where('user_id', $user->id)->firstOrFail();
+        if ($model->location_restricted && $model->location_guards_login && $model->offices()->find($data['office_id'])->machineOnly()) {
+            // People there can sign in from anywhere, and who has to be at the office is the owner's to say.
+            abort_unless($this->membership($request)->role === WorkspaceMember::OWNER, 403, 'Only the workspace owner can move someone to a machine-only office while signing in needs the office.');
+        }
         $member->update($data);
         $audit->record('member.office_changed', $model, $request->user(), ['member_id' => $user->id, 'office_id' => $data['office_id']], $user, $request);
         $ably->announce($model->id, 'member.changed');

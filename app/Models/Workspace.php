@@ -100,7 +100,12 @@ class Workspace extends Model
 
         return $officeId
             ? $this->offices()->find($officeId)
-            : $this->offices()->orderBy('id')->first();
+            : $this->firstOffice();
+    }
+
+    public function firstOffice(): ?Office
+    {
+        return $this->offices()->orderBy('id')->first();
     }
 
     public function invitations(): HasMany

@@ -9,6 +9,7 @@ use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
 use App\Services\MessageCipher;
+use App\Services\ReadReceipts;
 use App\Support\Permissions;
 use App\Support\RichText;
 use Illuminate\Http\Request;
@@ -281,12 +282,14 @@ class ChannelController extends ApiController
         return response()->json(['ok' => true, 'read' => $channels->count()]);
     }
 
-    public function markRead(Request $request, string $workspace, string $channel, ChannelAccess $access)
+    public function markRead(Request $request, string $workspace, string $channel, ChannelAccess $access, ReadReceipts $receipts)
     {
+        $data = $request->validate(['message_id' => ['nullable', 'integer', 'min:1']]);
         $model = $access->find($this->workspace($request), $channel);
         $access->assertCanView($model, $request->user());
         $access->addMember($model, $request->user());
         $model->members()->updateExistingPivot($request->user()->id, ['last_read_at' => now()]);
+        $receipts->seen($model, $request->user(), isset($data['message_id']) ? (int) $data['message_id'] : null);
 
         return response()->json(['ok' => true]);
     }

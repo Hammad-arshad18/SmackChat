@@ -34,7 +34,9 @@ const person = computed(() => office.members.find((member) => member.ref === rou
 const base = computed(() => `/workspaces/${office.slug}/employees/${person.value?.id}`);
 const isMe = computed(() => person.value?.id === auth.user?.id);
 const managers = computed(() => office.members.filter((member) => member.id !== person.value?.id).map((member) => ({ value: member.id, label: member.name })));
-const editable = (field) => Boolean(field.account ? can.value.edit_account : can.value.edit);
+const editable = (field) => Boolean(field.account ? can.value.edit_account : can.value.fields?.includes(field.key));
+/** On their own page, what a person cannot change says so. */
+const locked = (field) => isMe.value && !editable(field);
 const changes = computed(() => {
     if (!employee.value) return {};
 
@@ -237,7 +239,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                 </div>
             </header>
             <p v-if="can.edit && !can.edit_account" class="fine">{{ employee.name }} is also in another workspace, so only they can change their name, title, and photo.</p>
-            <p v-else-if="!can.edit && isMe" class="fine">These are the details your workspace keeps about you. Ask the person who looks after them if something is wrong.</p>
+            <p v-else-if="!can.edit && isMe" class="fine">Keep your own details up to date here. The ones with a lock are changed by the people who look after employee details, so ask them if one is wrong.</p>
 
             <form class="employee-form" @submit.prevent="save">
                 <section v-for="section in EMPLOYEE_SECTIONS" :key="section.title" class="panel settings-card">
@@ -246,6 +248,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                         <div v-for="field in section.fields" :key="field.key" class="field" :class="{ wide: field.type === 'long' }">
                             <span class="employee-label">
                                 <component :is="editable(field) ? 'label' : 'span'" :for="editable(field) ? `employee-${field.key}` : undefined">{{ field.label }}</component>
+                                <i v-if="locked(field)" class="pi pi-lock" role="img" aria-label="Locked" v-tooltip.top="'Only the people who look after employee details can change this'" />
                                 <Tag v-if="field.expires && expiryOf(employee[field.key])" :value="expiryOf(employee[field.key]).label" :severity="expiryOf(employee[field.key]).severity" />
                             </span>
                             <strong v-if="!editable(field)" class="employee-value">{{ shown(field) || '—' }}</strong>
@@ -269,7 +272,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     </div>
                 </section>
 
-                <div v-if="can.edit && dirty" class="panel employee-save">
+                <div v-if="dirty" class="panel employee-save">
                     <span>You have unsaved changes.</span>
                     <Button label="Discard" text severity="secondary" type="button" :disabled="saving" @click="apply({ employee, documents, can })" />
                     <Button type="submit" label="Save details" icon="pi pi-check" :loading="saving" :disabled="!formReady" />

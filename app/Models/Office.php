@@ -52,6 +52,12 @@ class Office extends Model
         return $this->hasMany(AttendanceTerminal::class);
     }
 
+    /** People here punch at the machine and never in the app, so the app has no reason to ask where they are. */
+    public function machineOnly(): bool
+    {
+        return $this->attendance_type === self::MACHINE;
+    }
+
     /** Whether the machine's punches make the day on this date. */
     public function usesMachineOn(string $date): bool
     {

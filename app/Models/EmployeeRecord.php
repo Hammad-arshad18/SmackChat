@@ -36,6 +36,19 @@ class EmployeeRecord extends Model
         ...self::DATES,
     ];
 
+    /**
+     * What people keep up to date themselves, ID and visa included: they hold the papers and renew
+     * them. The rest is what the company agreed with them, their legal name and date of birth, and
+     * stays with whoever looks after employee details. A new field is locked until it is added here.
+     */
+    public const OWN_FIELDS = [
+        'gender', 'marital_status', 'nationality',
+        'phone', 'personal_email', 'address',
+        'emergency_name', 'emergency_relation', 'emergency_phone',
+        'national_id', 'passport_number', 'visa_number',
+        'national_id_expires_on', 'passport_expires_on', 'visa_expires_on',
+    ];
+
     protected $fillable = ['workspace_id', 'user_id', ...self::FIELDS];
 
     protected function casts(): array

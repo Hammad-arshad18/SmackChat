@@ -32,6 +32,12 @@ class AblyPublisher
         $this->send($workspaceId, $this->messageChannel($workspaceId, $channelId), 'call', $payload);
     }
 
+    /** How far one person has read a direct message. */
+    public function publishRead(int $workspaceId, int $channelId, array $payload): void
+    {
+        $this->send($workspaceId, $this->messageChannel($workspaceId, $channelId), 'read', $payload);
+    }
+
     public function publishShift(int $workspaceId, int $userId, array $day): void
     {
         $this->send($workspaceId, $this->shiftChannel($workspaceId, $userId), 'shift', ['day' => $day]);

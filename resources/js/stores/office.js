@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import api from '@/api';
-import { deliverMessage, forgetConversations, keepConversations } from '@/conversations';
+import { deliverMessage, deliverRead, forgetConversations, keepConversations } from '@/conversations';
 import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
 import { sendFromPlace } from '@/lib/place';
 import { stopOutbox } from '@/outbox';
@@ -117,6 +117,10 @@ export const useOfficeStore = defineStore('office', {
         can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
         /** False when this person's office uses only the attendance machine. */
         punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
+        /** Whether this person's punches can need the position of their device. */
+        needsLocation() {
+            return this.punchesHere && Boolean(this.workspace?.location_restricted) && this.workspace.location_mode !== 'network';
+        },
         isOwner: (state) => state.workspace?.role === 'owner',
         rooms: (state) => state.channels.filter((channel) => channel.type === 'public' || channel.type === 'private'),
         directs: (state) => state.channels.filter((channel) => channel.type === 'dm'),
@@ -281,6 +285,7 @@ export const useOfficeStore = defineStore('office', {
                 (channelId, payload) => {
                     window.dispatchEvent(new CustomEvent('smack-call', { detail: { channelId, ...payload } }));
                 },
+                (channelId, place) => deliverRead(this, useAuthStore().user?.id, channelId, place),
             );
         },
         onOfficeEvent(event) {

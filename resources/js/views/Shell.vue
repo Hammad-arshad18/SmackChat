@@ -151,7 +151,7 @@ async function maybeAskPermissions() {
     }
 
     permissionsAsked = true;
-    if (needsPermissionPrompt()) {
+    if (needsPermissionPrompt({ location: office.needsLocation })) {
         permissionsOpen.value = true;
     }
 }
@@ -380,7 +380,7 @@ async function markAllRead() {
     }
 }
 
-const locationMissing = computed(() => ['prompt', 'denied'].includes(locationState.value));
+const locationMissing = computed(() => office.needsLocation && ['prompt', 'denied'].includes(locationState.value));
 const alertsMissing = computed(() => !pushActive.value);
 const showAlertBanner = computed(() => ready.value && (alertsMissing.value || locationMissing.value));
 const alertBannerText = computed(() => {
@@ -396,15 +396,13 @@ const alertBannerText = computed(() => {
     return pushError.value || 'Turn on alerts so messages reach this phone.';
 });
 const permissionItems = computed(() => [
-    {
+    ...(office.needsLocation ? [{
         key: 'location',
         icon: 'pi pi-map-marker',
         title: 'Location',
-        detail: office.workspace?.location_restricted
-            ? `Check-in, breaks, and checkout need ${placeNeeds(office.workspace.location_mode)}.`
-            : 'Used when this workspace turns on office presence checks.',
+        detail: `Check-in, breaks, and checkout need ${placeNeeds(office.workspace.location_mode)}.`,
         state: locationState.value,
-    },
+    }] : []),
     {
         key: 'notifications',
         icon: 'pi pi-bell',
@@ -437,7 +435,7 @@ async function enableAlerts() {
 async function allowPermissions() {
     permissionsBusy.value = true;
     try {
-        const result = await requestAppPermissions();
+        const result = await requestAppPermissions({ location: office.needsLocation });
         await refreshPermissionState();
 
         if (result.notification.ok) {
@@ -449,9 +447,9 @@ async function allowPermissions() {
 
         if (result.location.ok && result.notification.ok) {
             permissionsOpen.value = false;
-            toast.add({ severity: 'success', summary: 'Access ready', detail: 'Location and alerts are enabled.', life: 2800 });
+            toast.add({ severity: 'success', summary: 'Access ready', detail: office.needsLocation ? 'Location and alerts are enabled.' : 'Alerts are enabled.', life: 2800 });
         } else if (result.notification.ok) {
-            permissionsOpen.value = needsPermissionPrompt();
+            permissionsOpen.value = needsPermissionPrompt({ location: office.needsLocation });
             toast.add({
                 severity: locationNote ? 'warn' : 'success',
                 summary: 'Alerts are on',
@@ -459,7 +457,7 @@ async function allowPermissions() {
                 life: 4000,
             });
         } else if (result.location.ok) {
-            permissionsOpen.value = needsPermissionPrompt();
+            permissionsOpen.value = needsPermissionPrompt({ location: office.needsLocation });
             if (result.notification.message) {
                 toast.add({
                     severity: 'warn',
@@ -769,7 +767,7 @@ function openNotifications(event) {
                     <span class="dialog-icon"><i class="pi pi-shield" /></span>
                     <div>
                         <strong>Allow SmackChat access</strong>
-                        <small>Location for attendance and alerts for new messages.</small>
+                        <small>{{ office.needsLocation ? 'Location for attendance and alerts for new messages.' : 'Alerts for new messages.' }}</small>
                     </div>
                 </div>
             </template>

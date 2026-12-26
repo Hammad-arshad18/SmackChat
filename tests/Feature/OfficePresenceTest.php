@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Invitation;
+use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\WorkspaceProvisioner;
@@ -263,6 +264,84 @@ class OfficePresenceTest extends TestCase
         $this->signIn($this->worker, self::HOME_IP, self::HOME)->assertOk();
         $this->signOut();
         $this->signIn($this->worker, self::OFFICE_IP)->assertOk();
+    }
+
+    public function test_an_office_that_punches_only_at_the_machine_never_asks_for_the_place(): void
+    {
+        $this->guard(['location_mode' => 'location', 'location_guards_login' => true]);
+        $first = $this->workspace->firstOffice();
+        $first->update(['attendance_type' => Office::MACHINE]);
+        $this->signOut();
+
+        // Nobody has placed the worker, so they are in the first office.
+        $this->signIn($this->worker, self::HOME_IP)->assertOk();
+        $this->signOut();
+        $this->fromIp(self::HOME_IP)->postJson('/api/mobile/login', [
+            'email' => $this->worker->email, 'password' => 'password', 'device_name' => 'Pixel',
+        ])->assertOk();
+
+        // The buttons work in an office with both, so there the rule stays.
+        $first->update(['attendance_type' => Office::BOTH]);
+        $this->signIn($this->worker, self::HOME_IP)->assertStatus(422)->assertJsonValidationErrors(['location']);
+
+        // It is the person's own office that counts.
+        $first->update(['attendance_type' => Office::MACHINE]);
+        $app = $this->workspace->offices()->create(['name' => 'Second office']);
+        $this->workspace->members()->updateExistingPivot($this->worker->id, ['office_id' => $app->id]);
+        $this->signIn($this->worker, self::HOME_IP)->assertStatus(422)->assertJsonValidationErrors(['location']);
+    }
+
+    public function test_a_machine_office_does_not_excuse_someone_from_another_guarded_one(): void
+    {
+        $this->guard(['location_mode' => 'network', 'location_guards_login' => true]);
+        $other = app(WorkspaceProvisioner::class)->create(User::factory()->create(), 'Second office', 'UTC');
+        app(WorkspaceProvisioner::class)->admit($other, $this->worker, 'member');
+        $other->forceFill(['location_restricted' => true, 'location_mode' => 'network', 'location_guards_login' => true, 'location_allowed_ips' => [self::HOME_IP]])->save();
+        $other->firstOffice()->update(['attendance_type' => Office::MACHINE]);
+        $this->signOut();
+
+        $this->signIn($this->worker, '192.0.2.30')->assertStatus(422)->assertJsonValidationErrors(['network']);
+        $this->signIn($this->worker, self::OFFICE_IP)->assertOk();
+        $this->signOut();
+        // Being at either of them still does.
+        $this->signIn($this->worker, self::HOME_IP)->assertOk();
+    }
+
+    public function test_only_the_owner_can_excuse_someone_by_moving_them_to_a_machine_office(): void
+    {
+        $admin = User::factory()->create();
+        app(WorkspaceProvisioner::class)->admit($this->workspace, $admin, 'admin');
+        $machine = $this->workspace->offices()->create(['name' => 'Factory', 'attendance_type' => Office::MACHINE]);
+        $app = $this->workspace->firstOffice();
+        $move = fn (User $as, Office $to) => $this->actingAs($as, 'sanctum')
+            ->putJson($this->url("members/{$this->worker->id}/office"), ['office_id' => $to->id]);
+
+        $move($admin, $machine)->assertOk();
+        $move($admin, $app)->assertOk();
+
+        $this->guard(['location_mode' => 'network', 'location_guards_login' => true]);
+        $move($admin, $machine)->assertForbidden();
+        $move($admin, $app)->assertOk();
+        $move($this->owner, $machine)->assertOk();
+    }
+
+    public function test_a_new_account_joins_a_machine_office_from_anywhere(): void
+    {
+        $this->guard(['location_mode' => 'location', 'location_guards_login' => true]);
+        $this->workspace->firstOffice()->update(['attendance_type' => Office::MACHINE]);
+        $this->signOut();
+        $invitation = Invitation::query()->forceCreate([
+            'workspace_id' => $this->workspace->id,
+            'email' => 'new@northwind.test',
+            'role' => 'member',
+            'token' => Str::random(48),
+            'invited_by' => $this->owner->id,
+            'expires_at' => now()->addDays(14),
+        ]);
+
+        $this->fromIp(self::HOME_IP)->postJson("/api/invitations/{$invitation->token}/accept", [
+            'name' => 'New Person', 'password' => 'password', 'password_confirmation' => 'password',
+        ])->assertSuccessful();
     }
 
     public function test_a_password_reset_away_from_the_office_does_not_sign_in(): void

@@ -41,6 +41,12 @@ export function deliverMessage(office, userId, payload, options) {
     if (channel) opened.get(key(userId, office.slug, channel.slug))?.receive(payload, options);
 }
 
+/** Someone read further in a direct message. */
+export function deliverRead(office, userId, channelId, place) {
+    const channel = office.channels.find((item) => item.id === channelId);
+    if (channel) opened.get(key(userId, office.slug, channel.slug))?.receiveRead(place);
+}
+
 /** Lets go of the conversations of this workspace the person can no longer open. */
 export function keepConversations(office, userId) {
     const allowed = new Set(office.channels.map((channel) => key(userId, office.slug, channel.slug)));

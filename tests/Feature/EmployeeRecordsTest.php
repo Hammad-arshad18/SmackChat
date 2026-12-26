@@ -75,7 +75,7 @@ class EmployeeRecordsTest extends TestCase
         $this->actingAs($this->hr);
 
         $this->getJson($this->url($this->worker))->assertOk()
-            ->assertJsonPath('can', ['edit' => false, 'edit_account' => false, 'documents' => false])
+            ->assertJsonPath('can', ['edit' => false, 'edit_account' => false, 'fields' => [], 'documents' => false])
             ->assertJsonCount(0, 'documents');
         $this->getJson($this->url())->assertOk()->assertJsonPath('employees.0.documents', null);
         $this->putJson($this->url($this->worker), ['department' => 'Sales'])->assertForbidden();
@@ -95,8 +95,41 @@ class EmployeeRecordsTest extends TestCase
         $this->getJson($this->url())->assertForbidden();
         $this->getJson($this->url($this->hr))->assertForbidden();
         $this->getJson($this->url($this->worker))->assertOk()->assertJsonPath('employee.national_id', '784-1990')->assertJsonCount(0, 'documents');
-        $this->putJson($this->url($this->worker), ['national_id' => '1'])->assertForbidden();
         $this->getJson('/api/me/export')->assertOk()->assertJsonPath('employee_details.0.national_id', '784-1990');
+    }
+
+    public function test_everyone_keeps_part_of_their_own_details_and_the_important_ones_are_locked(): void
+    {
+        $this->actingAs($this->admin)->putJson($this->url($this->worker), ['legal_name' => 'Grace Brewster Hopper', 'national_id' => '784-1990', 'employee_number' => 'NW-7'])
+            ->assertOk()->assertJsonPath('can.fields', EmployeeRecord::FIELDS);
+        $this->actingAs($this->worker);
+
+        $own = [
+            'gender' => 'female', 'marital_status' => 'married', 'nationality' => 'American',
+            'phone' => '+971 50 000 0000', 'personal_email' => 'grace@home.test', 'address' => 'Marina 1',
+            'emergency_name' => 'Vincent', 'emergency_relation' => 'Husband', 'emergency_phone' => '+971 50 111 1111',
+            'national_id' => '784-2026', 'passport_number' => 'P-SECRET', 'visa_number' => 'V-1',
+            'national_id_expires_on' => '2028-01-31', 'passport_expires_on' => '2036-01-31', 'visa_expires_on' => '2028-02-29',
+        ];
+        $this->assertSame(EmployeeRecord::OWN_FIELDS, array_keys($own));
+        $saved = $this->putJson($this->url($this->worker), ['title' => 'Engineer', ...$own])->assertOk()
+            ->assertJsonPath('employee.title', 'Engineer')
+            ->assertJsonPath('employee.legal_name', 'Grace Brewster Hopper')
+            ->assertJsonPath('can', ['edit' => false, 'edit_account' => true, 'fields' => EmployeeRecord::OWN_FIELDS, 'documents' => false]);
+        $this->assertSame($own, array_intersect_key($saved->json('employee'), $own));
+        $this->assertSame(['title', ...array_keys($own)], AuditEvent::query()->where('actor_id', $this->worker->id)->where('action', 'employee.updated')->sole()->metadata['fields']);
+        $this->assertStringNotContainsString('P-SECRET', AuditEvent::query()->get()->toJson().json_encode(DB::table('employee_records')->get()));
+        $this->postJson($this->url($this->worker, 'photo'), ['avatar' => UploadedFile::fake()->image('me.png')])->assertOk();
+
+        // One locked detail refuses the whole request, even to empty it.
+        foreach (array_diff(EmployeeRecord::FIELDS, EmployeeRecord::OWN_FIELDS) as $field) {
+            $this->putJson($this->url($this->worker), [$field => null, 'phone' => '1'])->assertForbidden();
+        }
+        $this->getJson($this->url($this->worker))->assertJsonPath('employee.employee_number', 'NW-7')->assertJsonPath('employee.phone', $own['phone']);
+
+        // Only their own.
+        $this->putJson($this->url($this->hr), ['phone' => '1'])->assertForbidden();
+        $this->postJson($this->url($this->hr, 'photo'), ['avatar' => UploadedFile::fake()->image('x.png')])->assertForbidden();
     }
 
     public function test_private_numbers_are_encrypted_and_never_in_the_directory_or_the_audit_log(): void
