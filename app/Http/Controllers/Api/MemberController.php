@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Models\AssistantSetting;
 use App\Models\Invitation;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
@@ -12,8 +13,10 @@ use App\Services\BiotimeCommands;
 use App\Services\FileMover;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
+use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -147,6 +150,127 @@ class MemberController extends ApiController
                 'expires_at' => $invitation->expires_at->toIso8601String(),
             ],
         ], 201);
+    }
+
+    /**
+     * People in the other workspaces this owner owns who are not here yet, each with the role
+     * and extra access they have there, so adding them can start from that.
+     */
+    public function elsewhere(Request $request)
+    {
+        $this->requireOwner($request);
+        $workspace = $this->workspace($request);
+        $owned = $this->ownedBesides($request);
+        $here = $workspace->members()->pluck('users.id');
+
+        $people = WorkspaceMember::query()
+            ->whereIn('workspace_id', $owned->keys())
+            ->whereNotIn('user_id', $here)
+            ->with('user')
+            ->get()
+            ->groupBy('user_id')
+            ->map(fn ($memberships) => [
+                'id' => $memberships->first()->user->id,
+                'name' => $memberships->first()->user->name,
+                'email' => $memberships->first()->user->email,
+                'title' => $memberships->first()->user->title,
+                'avatar_color' => $memberships->first()->user->avatar_color,
+                'avatar_url' => $memberships->first()->user->avatarUrl(),
+                'in' => $memberships->map(fn (WorkspaceMember $membership) => [
+                    'workspace' => $owned[$membership->workspace_id]->name,
+                    'slug' => $owned[$membership->workspace_id]->slug,
+                    'role' => $membership->role,
+                    'permissions' => $membership->grantedPermissions(),
+                ])->sortBy('workspace')->values(),
+            ])
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        return response()->json(['people' => $people]);
+    }
+
+    /**
+     * Add someone from another workspace of the same owner. They keep their account and are in
+     * at once: no invite and no second sign-in.
+     */
+    public function add(Request $request, WorkspaceProvisioner $provisioner, AuditLogger $audit, AblyPublisher $ably)
+    {
+        $this->requireOwner($request);
+        $workspace = $this->workspace($request);
+        $data = $request->validate([
+            'user_id' => ['required', 'integer'],
+            'role' => ['required', Rule::in([WorkspaceMember::ADMIN, WorkspaceMember::MEMBER])],
+            'permissions' => ['sometimes', 'array'],
+            'permissions.*' => ['string', Rule::in(Permissions::ALL)],
+        ]);
+
+        // Only someone the owner already has in a workspace of their own. Anyone else needs an invite.
+        $known = WorkspaceMember::query()
+            ->whereIn('workspace_id', $this->ownedBesides($request)->keys())
+            ->where('user_id', $data['user_id'])
+            ->exists();
+        abort_unless($known, 404);
+        $person = User::query()->findOrFail($data['user_id']);
+
+        // An admin has every permission, so there is nothing to keep for one.
+        $permissions = $data['role'] === WorkspaceMember::MEMBER ? Permissions::normalize($data['permissions'] ?? []) : [];
+
+        $added = DB::transaction(function () use ($workspace, $person, $data, $permissions, $provisioner) {
+            // Locked, so the same person is not added twice by two clicks.
+            Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+
+            // Admitting someone who is here would change their role.
+            if ($workspace->members()->where('user_id', $person->id)->exists()) {
+                return false;
+            }
+
+            $provisioner->admit($workspace, $person, $data['role']);
+            WorkspaceMember::query()
+                ->where('workspace_id', $workspace->id)
+                ->where('user_id', $person->id)
+                ->firstOrFail()
+                ->update(['permissions' => $permissions ?: null]);
+            // An invite still waiting for them would set the role again when it is opened.
+            $workspace->invitations()->whereRaw('lower(email) = ?', [strtolower($person->email)])->whereNull('accepted_at')->delete();
+
+            return true;
+        });
+
+        if (! $added) {
+            return response()->json(['message' => 'That person is already in this workspace.'], 422);
+        }
+
+        $audit->record('member.added', $workspace, $request->user(), [
+            'member_id' => $person->id,
+            'role' => $data['role'],
+            'permissions' => $permissions,
+        ], $person, $request);
+        // Their devices have no keys for the channels here yet. The people who do hand them over.
+        $ably->announce($workspace->id, 'keys.needed');
+        $ably->announce($workspace->id, 'member.changed');
+
+        return response()->json([
+            'member' => [
+                'id' => $person->id,
+                'name' => $person->name,
+                'role' => $data['role'],
+                'permissions' => $permissions,
+            ],
+        ], 201);
+    }
+
+    /**
+     * The other workspaces the person asking owns, by id.
+     *
+     * @return Collection<int, Workspace>
+     */
+    private function ownedBesides(Request $request): Collection
+    {
+        return $request->user()->workspaces()
+            ->wherePivot('role', WorkspaceMember::OWNER)
+            ->where('workspaces.id', '!=', $this->workspace($request)->id)
+            ->get()
+            ->keyBy('id');
     }
 
     public function updateRole(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)

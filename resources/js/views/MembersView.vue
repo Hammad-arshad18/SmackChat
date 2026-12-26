@@ -4,10 +4,11 @@ import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import AccessSwitches from '@/components/AccessSwitches.vue';
 import MachineAccess from '@/components/MachineAccess.vue';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
 import { awayLabel } from '@/lib/leave';
-import { PERMISSION_GROUPS, permissionLabel, togglePermission } from '@/lib/permissions';
+import { permissionLabel } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { formatFullDay, isoDate, timeAgo } from '@/time';
@@ -34,6 +35,11 @@ const accessChoice = ref([]);
 const leaver = ref(null);
 const blockToo = ref(true);
 const removing = ref('');
+const addOpen = ref(false);
+const addBusy = ref(false);
+const elsewhere = ref([]);
+const elsewhereLoading = ref(false);
+const addForm = ref({ person: null, from: null, role: 'member', permissions: [] });
 
 const roleOptions = [
     { label: 'All roles', value: null },
@@ -95,6 +101,57 @@ const stats = computed(() => ({
     admins: office.members.filter((person) => person.role === 'owner' || person.role === 'admin').length,
     pending: office.invitations.length,
 }));
+/* Adding without an invite is for someone who owns this workspace and another one. */
+const ownsAnother = computed(() => office.isOwner && auth.user.workspaces.some((item) => item.role === 'owner' && item.slug !== office.slug));
+
+async function openAdd() {
+    addForm.value = { person: null, from: null, role: 'member', permissions: [] };
+    elsewhere.value = [];
+    addOpen.value = true;
+    elsewhereLoading.value = true;
+    const slug = office.slug;
+    try {
+        const { data } = await api.get(`/workspaces/${slug}/members/elsewhere`);
+        if (slug === office.slug) elsewhere.value = data.people;
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Add from another workspace', detail: errorText(error), life: 3500 });
+    } finally {
+        elsewhereLoading.value = false;
+    }
+}
+
+/* Start from what they have in the workspace they come from. The owner can change it before adding. */
+function copyAccess(source) {
+    addForm.value.from = source?.slug || null;
+    addForm.value.role = source?.role === 'member' || !source ? 'member' : 'admin';
+    addForm.value.permissions = [...(source?.permissions || [])];
+}
+
+async function addPerson() {
+    const person = addForm.value.person;
+    addBusy.value = true;
+    try {
+        await api.post(`/workspaces/${office.slug}/members`, {
+            user_id: person.id,
+            role: addForm.value.role,
+            permissions: addForm.value.role === 'member' ? addForm.value.permissions : [],
+        });
+        addOpen.value = false;
+        await office.refreshMembers();
+        toast.add({
+            severity: 'success',
+            summary: person.name,
+            detail: `Added. ${office.workspace.name} is now in their workspace list.`,
+            person,
+            life: 4200,
+        });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Add from another workspace', detail: errorText(error), life: 3500 });
+    } finally {
+        addBusy.value = false;
+    }
+}
+
 const roleSeverity = (role) => (role === 'owner' ? 'contrast' : role === 'admin' ? 'warn' : 'secondary');
 
 async function invite() {
@@ -306,6 +363,14 @@ function revoke(invite) {
             </div>
             <div class="page-tools">
                 <Button
+                    v-if="ownsAnother"
+                    label="Add from another workspace"
+                    icon="pi pi-arrow-right-arrow-left"
+                    severity="secondary"
+                    outlined
+                    @click="openAdd"
+                />
+                <Button
                     v-if="office.can('people.invite')"
                     label="Invite people"
                     icon="pi pi-user-plus"
@@ -492,6 +557,74 @@ function revoke(invite) {
             </form>
         </Dialog>
 
+        <Dialog v-model:visible="addOpen" modal :style="{ width: '36rem' }" class="smack-dialog access-dialog">
+            <template #header>
+                <div class="dialog-title">
+                    <span class="dialog-icon"><i class="pi pi-arrow-right-arrow-left" /></span>
+                    <div><strong>Add from another workspace</strong><small>Someone from a workspace you own. Same account, no invite.</small></div>
+                </div>
+            </template>
+            <div class="form-stack">
+                <div class="field">
+                    <label for="add-person">Person</label>
+                    <Select
+                        v-model="addForm.person"
+                        input-id="add-person"
+                        :options="elsewhere"
+                        option-label="name"
+                        :filter-fields="['name', 'email']"
+                        :loading="elsewhereLoading"
+                        :placeholder="elsewhereLoading ? 'Loading…' : 'Choose someone'"
+                        empty-message="Everyone in your other workspaces is already here."
+                        filter
+                        fluid
+                        @update:model-value="copyAccess($event?.in[0])"
+                    >
+                        <template #option="slotProps">
+                            <div class="select-person">
+                                <PersonAvatar :person="slotProps.option" />
+                                <span><strong>{{ slotProps.option.name }}</strong><small>{{ slotProps.option.in.map((item) => item.workspace).join(', ') }}</small></span>
+                            </div>
+                        </template>
+                    </Select>
+                </div>
+                <template v-if="addForm.person">
+                    <div v-if="addForm.person.in.length > 1" class="field">
+                        <label for="add-from">Copy access from</label>
+                        <Select
+                            :model-value="addForm.from"
+                            input-id="add-from"
+                            :options="addForm.person.in"
+                            option-label="workspace"
+                            option-value="slug"
+                            fluid
+                            @update:model-value="copyAccess(addForm.person.in.find((item) => item.slug === $event))"
+                        />
+                    </div>
+                    <div class="field">
+                        <label for="add-role">Role in {{ office.workspace.name }}</label>
+                        <Select v-model="addForm.role" input-id="add-role" :options="inviteRoles" option-label="label" option-value="value" fluid />
+                    </div>
+                    <p class="fine">
+                        This starts from what they have in {{ addForm.person.in.find((item) => item.slug === addForm.from)?.workspace }}. Change it here if this workspace should differ. Later changes in one workspace do not change the other.
+                    </p>
+                </template>
+            </div>
+            <template v-if="addForm.person">
+                <AccessSwitches v-if="addForm.role === 'member'" v-model="addForm.permissions" name="add-access" />
+                <p v-else class="fine">An admin can do everything here except what stays with the owner.</p>
+                <div v-if="office.workspace.location_guards_login" class="settings-note">
+                    <i class="pi pi-exclamation-circle" />
+                    <span>Signing in to {{ office.workspace.name }} is only allowed at the office. Once added, that also applies when they sign in to their account.</span>
+                </div>
+                <p class="fine">They can read messages sent before today once someone who is already here has the app open.</p>
+            </template>
+            <template #footer>
+                <Button label="Cancel" text severity="secondary" @click="addOpen = false" />
+                <Button label="Add to workspace" icon="pi pi-check" :loading="addBusy" :disabled="!addForm.person" @click="addPerson" />
+            </template>
+        </Dialog>
+
         <Dialog v-model:visible="personOpen" modal :style="{ width: '32rem' }" class="smack-dialog">
             <template #header>
                 <div class="dialog-title">
@@ -607,23 +740,7 @@ function revoke(invite) {
                     <div><strong>Extra access for {{ selectedPerson?.name }}</strong><small>They stay a member. Everything here is on top of that.</small></div>
                 </div>
             </template>
-            <section v-for="group in PERMISSION_GROUPS" :key="group.label" class="access-group">
-                <h3>{{ group.label }}</h3>
-                <div v-for="item in group.items" :key="item.key" class="setting">
-                    <div class="setting-copy">
-                        <label :for="`access-${item.key}`">{{ item.label }}</label>
-                        <small :id="`access-help-${item.key}`">{{ item.help }}</small>
-                    </div>
-                    <div class="setting-control">
-                        <ToggleSwitch
-                            :model-value="accessChoice.includes(item.key)"
-                            :input-id="`access-${item.key}`"
-                            :aria-describedby="`access-help-${item.key}`"
-                            @update:model-value="accessChoice = togglePermission(accessChoice, item.key, $event)"
-                        />
-                    </div>
-                </div>
-            </section>
+            <AccessSwitches v-model="accessChoice" />
             <p class="fine">Billing, roles, office tokens, and the office check-in guard stay with the owner.</p>
             <template #footer>
                 <Button label="Cancel" text severity="secondary" @click="accessOpen = false" />
