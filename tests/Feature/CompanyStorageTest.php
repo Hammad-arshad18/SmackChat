@@ -12,9 +12,12 @@ use App\Services\BucketCheck;
 use App\Services\FileMover;
 use App\Services\WorkspaceProvisioner;
 use Aws\Command;
+use Aws\CommandInterface;
 use Aws\Exception\AwsException;
+use Aws\Result;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -117,6 +120,47 @@ class CompanyStorageTest extends TestCase
         $this->deleteJson('/api/me/avatar')->assertOk();
         $this->deleteJson('/api/attachments/'.Attachment::query()->sole()->ref())->assertOk();
         $this->assertSame([], Storage::disk($disk)->allFiles());
+    }
+
+    /** Each request to the bucket is a wait for the person: it says whether the file is there, how big it is, and brings it. */
+    public function test_a_file_is_opened_with_one_request_to_the_bucket(): void
+    {
+        $disk = $this->connected();
+        $this->addEverything();
+        $document = EmployeeDocument::query()->sole();
+        $asked = [];
+        $this->answerFor($disk, function (CommandInterface $command) use (&$asked) {
+            $asked[] = [$command->getName(), $command['Bucket'], $command['Key']];
+
+            return new Result(['Body' => Utils::streamFor($this->pdf()), 'ContentLength' => strlen($this->pdf())]);
+        });
+
+        $opened = $this->actingAs($this->owner, 'sanctum')->get($this->documents($document->id))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Length', (string) strlen($this->pdf()));
+        $this->assertSame($this->pdf(), $opened->streamedContent());
+        $this->assertSame([['GetObject', 'northwind', $document->path]], $asked);
+
+        foreach (['/api/attachments/'.Attachment::query()->sole()->ref(), $this->workspace->fresh()->logoUrl(), $this->owner->fresh()->avatarUrl()] as $address) {
+            $asked = [];
+            $this->get($address)->assertOk();
+            $this->assertCount(1, $asked, $address);
+        }
+    }
+
+    public function test_a_document_that_did_not_open_is_not_logged_as_opened(): void
+    {
+        $disk = $this->connected();
+        $this->addEverything();
+        $address = $this->documents(EmployeeDocument::query()->sole()->id);
+
+        foreach ([['NoSuchKey', 404, 404], ['NoSuchBucket', 404, 503], ['AccessDenied', 403, 503]] as [$code, $status, $answer]) {
+            $this->answerFor($disk, fn (CommandInterface $command) => new AwsException('refused', $command, ['code' => $code, 'response' => new Response($status)]));
+            $this->actingAs($this->owner, 'sanctum')->getJson($address)->assertStatus($answer);
+        }
+
+        $this->assertDatabaseMissing('audit_events', ['action' => 'employee.document_opened']);
     }
 
     public function test_a_document_stays_listed_until_storage_deletes_it(): void
@@ -527,6 +571,14 @@ class CompanyStorageTest extends TestCase
         Storage::fake($disk);
 
         return $disk;
+    }
+
+    /** A real R2 disk whose requests are answered here instead of on the network. */
+    private function answerFor(string $disk, callable $answer): void
+    {
+        config(['filesystems.disks.r2.handler' => fn (CommandInterface $command) => Create::promiseFor($answer($command))
+            ->then(fn ($result) => $result instanceof AwsException ? Create::rejectionFor($result) : $result)]);
+        Storage::forgetDisk($disk);
     }
 
     private function bucketFor(Workspace $workspace): string

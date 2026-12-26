@@ -12,7 +12,6 @@ use App\Support\UploadRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -127,16 +126,14 @@ class ChatFiles
         }
 
         $expires = now()->addMinutes((int) config('smackchat.uploads.url_minutes'));
-        $name = str_replace(['/', '\\'], '-', $attachment->original_name);
 
         return [
             'url' => $this->store->downloadLink($attachment->disk, $attachment->path, $expires, [
                 // From the record, never from what the uploader told R2.
                 'ResponseContentType' => $attachment->mime_type,
-                'ResponseContentDisposition' => HeaderUtils::makeDisposition(
+                'ResponseContentDisposition' => FileStore::disposition(
                     $attachment->opensInBrowser() ? HeaderUtils::DISPOSITION_INLINE : HeaderUtils::DISPOSITION_ATTACHMENT,
-                    $name,
-                    str_replace('%', '-', Str::ascii($name)),
+                    $attachment->original_name,
                 ),
                 'ResponseCacheControl' => 'private, max-age=604800, immutable',
             ]),

@@ -9,12 +9,14 @@ use App\Support\UploadRules;
 use Aws\Exception\AwsException;
 use Closure;
 use DateTimeInterface;
+use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -156,13 +158,37 @@ class FileStore
     }
 
     /**
-     * The file through this server.
+     * The file through this server, or a 404 when it is not there. Do not ask `exists` first: from a bucket
+     * the file, its size and whether it is there all come with one request, and each request is a wait.
      *
-     * @param  array<string, string>  $headers
+     * @param  array<string, string>  $headers  with the Content-Type
      */
-    public function response(string $disk, string $path, ?string $name, array $headers = [], string $disposition = 'inline'): StreamedResponse
+    public function response(string $disk, string $path, ?string $name, array $headers, string $disposition = HeaderUtils::DISPOSITION_INLINE): StreamedResponse
     {
-        return $this->remote(fn () => $this->disk($disk)->response($path, $name, ['X-Content-Type-Options' => 'nosniff', ...$headers], $disposition));
+        // Opened before the answer begins: what goes wrong here can still be a 404 or a 503.
+        $file = $this->gone($disk) ? null : $this->remote(fn () => $this->open($disk, $path));
+        abort_unless($file, 404);
+        [$stream, $size] = $file;
+
+        return new StreamedResponse(function () use ($stream) {
+            fpassthru($stream);
+            fclose($stream);
+        }, 200, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Length' => (string) $size,
+            'Content-Disposition' => self::disposition($disposition, $name ?? basename($path)),
+            ...$headers,
+        ]);
+    }
+
+    /** The header that names a file, whatever characters the person used. */
+    public static function disposition(string $disposition, string $name): string
+    {
+        return HeaderUtils::makeDisposition(
+            $disposition,
+            str_replace(['/', '\\'], '-', $name),
+            str_replace(['/', '\\', '%'], '-', Str::ascii($name)),
+        );
     }
 
     /**
@@ -172,19 +198,28 @@ class FileStore
      */
     public function image(string $disk, string $path, array $headers = []): StreamedResponse
     {
-        abort_unless($this->exists($disk, $path), 404);
+        $type = $this->namedImageType($disk, $path);
 
-        return $this->response($disk, $path, null, ['Content-Type' => $this->imageType($disk, $path), ...$headers]);
+        if ($type === null) {
+            abort_unless($this->exists($disk, $path), 404);
+            $type = $this->imageType($disk, $path);
+        }
+
+        return $this->response($disk, $path, null, ['Content-Type' => $type, ...$headers]);
     }
 
     public function imageType(string $disk, string $path): string
     {
+        return $this->namedImageType($disk, $path)
+            ?? ($this->remote(fn () => $this->disk($disk)->mimeType($path)) ?: 'application/octet-stream');
+    }
+
+    /** A name in a bucket ends in what the file is. An old one on this server may end in anything: null, so look. */
+    private function namedImageType(string $disk, string $path): ?string
+    {
         $extension = pathinfo($path, PATHINFO_EXTENSION);
 
-        // A name in a bucket ends in what the file is. An old one on this server may end in anything, so look.
-        return $disk !== self::LOCAL && in_array($extension, self::IMAGE_TYPES, true)
-            ? UploadRules::mime($extension)
-            : ($this->remote(fn () => $this->disk($disk)->mimeType($path)) ?: 'application/octet-stream');
+        return $disk !== self::LOCAL && in_array($extension, self::IMAGE_TYPES, true) ? UploadRules::mime($extension) : null;
     }
 
     /** From what the picture is, never from the name it came with. */
@@ -316,6 +351,37 @@ class FileStore
 
             return false;
         }
+    }
+
+    /**
+     * A file to read and its size, or null when it is not there.
+     *
+     * @return array{resource, int}|null
+     */
+    private function open(string $name, string $path): ?array
+    {
+        $disk = $this->disk($name);
+
+        if (! $disk instanceof AwsS3V3Adapter) {
+            return $disk->exists($path) ? [$disk->readStream($path), $disk->size($path)] : null;
+        }
+
+        try {
+            $file = $disk->getClient()->getObject([
+                'Bucket' => $disk->getConfig()['bucket'],
+                'Key' => $disk->path($path),
+                // Passed on as it arrives, not collected here first.
+                '@http' => ['stream' => true],
+            ]);
+        } catch (AwsException $exception) {
+            if ($exception->getAwsErrorCode() === 'NoSuchKey') {
+                return null;
+            }
+
+            throw $exception;
+        }
+
+        return [$file['Body']->detach(), (int) $file['ContentLength']];
     }
 
     /** @param  resource|null  $stream */
