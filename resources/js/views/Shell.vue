@@ -7,7 +7,9 @@ import BrandMark from '@/components/BrandMark.vue';
 import ChannelPosting from '@/components/ChannelPosting.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
+import AssistantFloat from '@/components/AssistantFloat.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
+import { ASSISTANT } from '@/lib/assistant';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
 import { startOutbox } from '@/outbox';
@@ -53,7 +55,11 @@ let permissionsAsked = false;
 const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
 const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
 // A new view for every conversation. One that is reused shows the last chat under the next one's name.
-const conversation = computed(() => (route.params.channel ? `${route.params.slug}/${route.params.channel}` : undefined));
+const conversation = computed(() => {
+    if (route.params.channel) return `${route.params.slug}/${route.params.channel}`;
+    // The assistant's own conversations share one view: an answer arrives while its address changes.
+    return route.meta.assistant ? `${route.params.slug}/assistant` : undefined;
+});
 const currentChannel = computed(() => office.channels.find((item) => item.slug === route.params.channel));
 const pageTitle = computed(() => {
     if (route.params.channel) {
@@ -65,6 +71,7 @@ const pageTitle = computed(() => {
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.params.person) return 'Employee';
+    if (route.meta.assistant) return ASSISTANT;
     if (route.path.endsWith('/billing')) return 'Plans';
     if (route.path.endsWith('/settings')) return 'Settings';
 
@@ -177,8 +184,12 @@ watch(() => route.params.slug, (slug, previous) => {
     }
 });
 
-/** A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open. */
-const offLimits = computed(() => Boolean(route.meta.managersOnly && ready.value && office.workspace && office.slug === route.params.slug && !office.manages));
+/**
+ * A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open.
+ * The assistant's page is there while an owner or admin has it turned on.
+ */
+const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
+    && ((route.meta.managersOnly && !office.manages) || (route.meta.assistant && !office.workspace.assistant?.enabled))));
 
 watch(offLimits, (blocked) => {
     if (blocked) router.replace(`/w/${office.slug}`);
@@ -794,6 +805,8 @@ function openNotifications(event) {
         </Dialog>
 
         <CommandPalette @channel="channelOpen = true" @dm="dmOpen = true" @workspaces="workspaceOpen = true" @ask="agentOpen = true" />
+
+        <AssistantFloat v-if="ui.preferences.assistantButton && office.workspace.assistant?.enabled && !route.meta.assistant" :key="office.slug" />
 
         <Dialog v-model:visible="agentOpen" modal :style="{ width: '28rem' }" class="smack-dialog">
             <template #header>

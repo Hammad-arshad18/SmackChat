@@ -82,4 +82,60 @@ return [
     // App\Services\CloudflareTurn.
     'call_cloudflare_turn_key_id' => env('SMACKCHAT_CALL_CLOUDFLARE_TURN_KEY_ID'),
     'call_cloudflare_turn_token' => env('SMACKCHAT_CALL_CLOUDFLARE_TURN_TOKEN'),
+
+    // The company's AI assistant. An owner or admin turns it on with the company's own API key.
+    // Only the models listed here can be chosen, and the addresses are never taken from a request:
+    // this server calls them. Change an address only to test against another server.
+    'assistant' => [
+        // What people see. The client has it in resources/js/lib/assistant.js; change both.
+        'name' => 'Tock',
+        // Messages one person can send in a day, until an owner or admin sets another number.
+        'daily_messages' => 50,
+        // A conversation nobody added to for this long is deleted.
+        'retention_days' => 90,
+        // A suggestion nobody confirmed by then is off: "clock me in" is not meant for tomorrow.
+        'confirm_minutes' => 30,
+        // One answer: how often the model may come back with requests, how many of them altogether, how
+        // much it may suggest, how long it takes. The company pays for every round.
+        'max_rounds' => 8,
+        'max_calls' => 20,
+        'max_actions' => 5,
+        'max_seconds' => 150,
+        'max_output_tokens' => 16000,
+        // How much of the conversation the model gets to read again.
+        'history_messages' => 30,
+        'history_characters' => 60000,
+
+        'providers' => [
+            'claude' => [
+                'name' => 'Claude',
+                'company' => 'Anthropic',
+                'url' => env('SMACKCHAT_ASSISTANT_CLAUDE_URL') ?: 'https://api.anthropic.com',
+                'key_url' => 'https://platform.claude.com/settings/keys',
+                'models' => [
+                    'claude-haiku-5-5' => ['name' => 'Haiku 5.5', 'note' => 'Quick answers at the lowest cost'],
+                    'claude-opus-5-6' => ['name' => 'Opus 5.6', 'note' => 'Best at harder questions. Costs more', 'fallbacks' => true],
+                ],
+            ],
+            'openai' => [
+                'name' => 'ChatGPT',
+                'company' => 'OpenAI',
+                'url' => env('SMACKCHAT_ASSISTANT_OPENAI_URL') ?: 'https://api.openai.com/v1',
+                'key_url' => 'https://platform.openai.com/api-keys',
+                'models' => [
+                    'gpt-6-luna' => ['name' => 'GPT-6 Luna', 'note' => 'Quick answers at the lowest cost'],
+                    'gpt-6.3-astra' => ['name' => 'GPT-6.3 Astra', 'note' => 'Best at harder questions. Costs more'],
+                ],
+            ],
+            'opencode' => [
+                'name' => 'OpenCode',
+                'company' => 'OpenCode',
+                'url' => env('SMACKCHAT_ASSISTANT_OPENCODE_URL') ?: 'https://opencode.ai/inference/openai/v1',
+                'key_url' => 'https://opencode.ai/console',
+                'models' => [
+                    'deepseek-v4.1-flash' => ['name' => 'DeepSeek V4.1 Flash', 'note' => 'Quick answers at a low cost'],
+                ],
+            ],
+        ],
+    ],
 ];

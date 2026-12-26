@@ -2,13 +2,15 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import { DAY_PARTS, daysLabel } from '@/lib/leave';
+import { DAY_PARTS, daysLabel, leftLabel } from '@/lib/leave';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 
 const props = defineProps({
     types: { type: Array, required: true },
     approver: { type: Object, default: null },
+    /** This person's own, as the Leave page has them. */
+    balances: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['sent']);
 const visible = defineModel('visible', { type: Boolean, default: false });
@@ -18,10 +20,13 @@ const auth = useAuthStore();
 const toast = useToast();
 const form = reactive({ type: null, start: '', end: '', half: null, reason: '' });
 const quote = ref(null);
+/** Before this request. Null is no limit. */
+const left = ref(null);
 const problem = ref('');
 const busy = ref(false);
 let asked = 0;
 
+const balance = computed(() => props.balances.find((row) => row.type_id === form.type));
 const oneDay = computed(() => form.start && form.start === form.end);
 const ready = computed(() => form.type && form.start && form.end);
 const body = computed(() => ({
@@ -49,7 +54,9 @@ watch(body, async (next) => {
     if (!visible.value || !ready.value) return;
     try {
         const { data } = await api.post(`/workspaces/${office.slug}/leave/preview`, next);
-        if (mine === asked) quote.value = data.quote;
+        if (mine !== asked) return;
+        quote.value = data.quote;
+        left.value = data.available_days;
     } catch (error) {
         if (mine === asked) problem.value = errorText(error);
     }
@@ -81,7 +88,8 @@ async function send() {
         <form class="form-stack" @submit.prevent="send">
             <div class="field">
                 <label for="leave-type">Type</label>
-                <Select v-model="form.type" input-id="leave-type" :options="types" option-label="name" option-value="id" fluid />
+                <Select v-model="form.type" input-id="leave-type" :options="types" option-label="name" option-value="id" fluid aria-describedby="leave-left" />
+                <p v-if="balance" id="leave-left" class="fine">{{ leftLabel(balance) }}</p>
             </div>
             <div class="form-grid two">
                 <div class="field"><label for="leave-start">First day</label><DateField v-model="form.start" input-id="leave-start" required /></div>
@@ -105,7 +113,7 @@ async function send() {
                     <template v-else>This is {{ daysLabel(quote.days) }}, and you have no paid days left. It is unpaid unless your approver decides otherwise.</template>
                 </Message>
                 <Message v-else-if="quote" severity="info" :closable="false">
-                    This is {{ daysLabel(quote.days) }}, within your quota.<template v-if="oneDay && form.half"> Your approver decides whether half a day is paid.</template>
+                    This is {{ daysLabel(quote.days) }}<template v-if="left !== null">. You will have {{ daysLabel(left - quote.days) }} left</template>.<template v-if="oneDay && form.half"> Your approver decides whether half a day is paid.</template>
                 </Message>
             </div>
 

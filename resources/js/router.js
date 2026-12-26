@@ -1,3 +1,4 @@
+import { ASSISTANT } from '@/lib/assistant';
 import { createRouter, createWebHistory } from 'vue-router';
 import { isStandalone } from '@/push';
 import { useAuthStore } from '@/stores/auth';
@@ -79,6 +80,11 @@ const router = createRouter({
                     path: 'members/:person',
                     component: () => import('@/views/EmployeeView.vue'),
                     meta: { title: 'Employee — SmackChat' },
+                },
+                {
+                    path: 'assistant/:conversation?',
+                    component: () => import('@/views/AssistantView.vue'),
+                    meta: { title: `${ASSISTANT} — SmackChat`, assistant: true },
                 },
                 {
                     path: 'settings',

@@ -30,7 +30,7 @@
 <main>
     <p class="muted"><a href="{{ url('/') }}">{{ config('app.name', 'SmackChat') }}</a></p>
     <h1>Privacy Policy</h1>
-    <p class="muted">Last updated 25 December 2026</p>
+    <p class="muted">Last updated 26 December 2026</p>
 
     <p>SmackChat is a workplace messaging, calling and attendance service, available on the web and as apps for Android and iOS. This policy explains what data the service handles, why, who it is shared with, and the choices you have. It applies to the website at {{ preg_replace('#^https?://#', '', rtrim(config('app.url'), '/')) }} and to the SmackChat mobile apps.</p>
 
@@ -48,6 +48,7 @@
         <tr><td>Attendance machine records, when your workspace connects one: your employee code, name and department in that system, the time of each punch, and which machine it was. Fingerprints, face data and photos are never sent to us.</td><td>To record working time for workspaces that use an attendance machine.</td></tr>
         <tr><td>Employee details, when your workspace keeps them: employment details, date of birth, nationality, contact and emergency contact details, ID, passport and visa numbers, and documents such as contracts</td><td>To let your workspace keep its staff records. Your workspace enters these. Only its owners, admins, and the people they choose can see them; you can see your own details. ID, passport and visa numbers and home addresses are stored encrypted. Documents are stored in your workspace's own Cloudflare storage or, while it has none, on our server, and are not end-to-end encrypted.</td></tr>
         <tr><td>Calls: microphone and camera</td><td>To carry voice and video calls you start or answer. Call audio and video travel directly between participants (or through a relay server when a direct connection is not possible) and are not recorded or stored.</td></tr>
+        <tr><td>AI assistant (Tock), when your workspace turns it on: the questions you ask it, its answers, and what is looked up for them</td><td>To answer you. Your question and the workspace information needed for it (which can include names, job titles, working hours, leave, leave allowances and channel names that you are allowed to see) are sent to the AI provider your workspace chose. It is not given your messages, files, ID numbers, home address, location or the reason for a leave request, unless you type them in yourself. Your conversations with it are stored encrypted, only you can open them, and they are deleted 90 days after the last message, or earlier when you delete them. It changes nothing until you confirm.</td></tr>
         <tr><td>Device and push information: device name, push notification tokens</td><td>To keep you signed in on that device and to deliver message notifications and incoming-call alerts. Notification content never contains the text of encrypted messages.</td></tr>
         <tr><td>Security logs: IP address, browser or device type, sign-in and admin actions</td><td>To protect accounts, stop abuse, and give workspace admins an audit log.</td></tr>
         </tbody>
@@ -58,6 +59,7 @@
     <ul>
         <li><strong>Members of your workspace</strong> see your profile and the messages, files and attendance information that the workspace’s settings allow.</li>
         <li><strong>Service providers</strong> who run parts of the service for us, under contract, and only for that purpose: hosting and storage, email delivery, real-time messaging delivery (which carries only encrypted message content and metadata), call relay servers, and push notification services (Google Firebase Cloud Messaging, Apple Push Notification service, Expo, and your browser’s push service).</li>
+        <li><strong>The AI provider your workspace chose</strong>, only when your workspace has turned on the AI assistant (Tock) and only for what you ask it: Anthropic (Claude), OpenAI (ChatGPT) or OpenCode. Your workspace uses its own account with that provider, whose terms apply to how it handles and keeps the data.</li>
         <li><strong>Legal reasons</strong>: when the law requires it, or to protect the rights and safety of our users and the service. End-to-end encrypted messages cannot be disclosed in readable form because we do not hold the keys.</li>
     </ul>
 

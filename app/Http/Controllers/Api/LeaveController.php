@@ -55,12 +55,25 @@ class LeaveController extends ApiController
         ]);
     }
 
+    /** What this person has left this year, for pages that show no more of leave than that. */
+    public function balances(Request $request)
+    {
+        $workspace = $this->workspace($request);
+        $year = $this->balances->year($workspace);
+
+        return response()->json(['year' => $year, 'balances' => $this->balances->summary($workspace, $request->user(), $year)]);
+    }
+
     /** What a request would use, before it is sent. */
     public function preview(Request $request)
     {
         [$type, $start, $end, $half] = $this->input($request);
 
-        return response()->json(['quote' => $this->leave->quote($this->workspace($request), $request->user(), $type, $start, $end, $half)]);
+        return response()->json([
+            'quote' => $this->leave->quote($this->workspace($request), $request->user(), $type, $start, $end, $half),
+            // Before this request; null for no limit.
+            'available_days' => $this->balances->available($this->workspace($request), $type, $request->user(), $start->year),
+        ]);
     }
 
     public function store(Request $request)

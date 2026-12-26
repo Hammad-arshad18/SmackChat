@@ -45,11 +45,20 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - All styles are in `resources/css/app.css`. Find the existing block for a component and extend it; match the tokens already used there.
 - A `display: grid` without columns grows to fit its widest child. Give one that holds chips, names or previews `grid-template-columns: minmax(0, 1fr)`, or it runs out of its dialog, drawer or sidebar.
 - Under `max-width: 1080px` the thread is a full-screen sheet and the channel composer is hidden. Check both widths after any chat layout change.
+- The document never scrolls: `.app-shell` is the screen, and each page scrolls inside it. A new scroll area gets `position: relative`, or `.sr-only` labels and the inputs of switches inside it are laid out against the document. Check a new page with enough in it to scroll: `document.scrollingElement.scrollHeight` must equal `innerHeight`. `tests/Unit/AppFrameTest.php` guards the frame.
 - Light, dark, and system themes all need to work. `theme.js` holds the PrimeVue preset.
 
 ## On-device AI
 
-`ai.js` runs rewrite, draft, and summarize on the device: Chrome's built-in model first, then the Transformers.js worker in `workers/ai.worker.js`. `agent.js` turns an Ask AI request into up to three of those tasks, or into search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No AI text goes to the API. Keep it that way.
+`ai.js` runs rewrite, draft, and summarize on the device: Chrome's built-in model first, then the Transformers.js worker in `workers/ai.worker.js`. `agent.js` turns an Ask AI request into up to three of those tasks, or into search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No text of this AI goes to the API. Keep it that way.
+
+## Assistant
+
+The company's chatbot is separate from the above and does go to an outside provider. Never send it anything from the composer, a draft or a chat.
+
+- `stores/assistant.js` holds the open conversation and reads the answer with `fetch`, because axios cannot read a stream. The answer goes on while the person is on another page.
+- `assistantActions.js` carries out a confirmed suggestion, always with the `input` the server returned from `confirm`. A type without a runner does nothing.
+- `AssistantText.vue` is the only thing that shows a model's words.
 
 ## Service worker
 

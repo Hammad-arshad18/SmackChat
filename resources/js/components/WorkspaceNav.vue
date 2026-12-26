@@ -7,6 +7,7 @@ import { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
 import ShiftWidget from '@/components/ShiftWidget.vue';
 import UnsentMessages from '@/components/UnsentMessages.vue';
+import { ASSISTANT } from '@/lib/assistant';
 import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -31,6 +32,7 @@ const links = computed(() => [
     { label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave`, count: office.leaveToDecide },
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
+    ...(office.workspace.assistant?.enabled ? [{ label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),
     ...(office.manages ? [{ label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
     { label: 'Settings', icon: 'pi pi-sliders-h', to: `/w/${office.slug}/settings` },
 ]);

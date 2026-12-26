@@ -70,6 +70,17 @@ business decisions that cannot live in the repository. Work top to bottom.
   `APP_KEY` and never returned by the API. Keep `APP_KEY` backed up or that key
   becomes unreadable.
 
+- **AI assistant (Tock)** — off until an owner or admin turns it on in
+  **Settings → Tock** with the company's own API key for Claude
+  (Anthropic), ChatGPT (OpenAI) or OpenCode. The provider bills the company; the
+  daily limit per person keeps that in hand. Set a spending limit at the provider
+  too. The key is encrypted with `APP_KEY`: when that changes, the assistant is off
+  until the key is entered again. Nothing is needed in `.env`.
+  An answer keeps one PHP process busy while it is written, two and a half minutes
+  at most, so `max_execution_time` and the web server's timeout should allow 180
+  seconds. Text should appear bit by bit; if it arrives in one piece, something in
+  front of PHP (compression or a proxy cache) is holding it back.
+  Claude Opus 5.6 needs a provider account that keeps requests for 30 days.
 - **Files (Cloudflare R2)** — every company connects its own private bucket in
   **Settings → Storage** (owner only): the account ID or S3 API address, the
   bucket, and an R2 API token with "Object Read & Write" for that bucket only.
