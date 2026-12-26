@@ -1,63 +1,219 @@
+<div align="center">
+
+<img src="public/brand/logo-mark-256.png" alt="SmackChat logo" width="112" height="112">
+
 # SmackChat
 
-Office chat for a company workspace. People sign in with their company account, talk in channels and private direct messages, and the owner’s floor clock turns checkout into a timesheet.
+**Office chat, attendance and leave in one workspace.**
 
-Laravel runs the API and the Vue app. MySQL stores the workspace. Ably carries live messages when `ABLY_KEY` is set. Without that key the app keeps working and refreshes the open conversation every few seconds.
+Encrypted messaging, calls, a time clock and employee records for one company, on your own server.
 
-## What it does
+[![CI/CD](https://github.com/Hammad-arshad18/SmackChat/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/Hammad-arshad18/SmackChat/actions/workflows/ci-cd.yml)
+![PHP 8.2+](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)
+![Laravel 12](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
+![MySQL 8.4](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
 
-- Workspaces, invites, and roles: owner, admin, member
-- Public channels, private channels, and direct messages that only the two people can open
-- Threads, reactions, inline editing, and safe copy/delete actions on a message
-- A rich composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, and per-conversation drafts
-- Message text is encrypted at rest with the application key (AES-256-CBC)
-- A Today dashboard with shift status, live timer, unread catch-up, team presence, weekly hours, and next office day
-- A ⌘K command palette to jump between conversations, people, actions, and full-text search results
-- Full-workspace message search (search respects channel membership and the history window)
-- Floor clock: working days, opening hours, timezone, and holidays
-- Check in, start break, end break, and check out
-- Checkout writes the day’s hours into the private Timesheets channel. The owner is in it from the start and can add other people
-- Attendance overview with a monthly heatmap, team summary, shift ledger, and CSV export for the owner or an admin
-- Schedule editor with a live preview, holiday calendar, timesheet readers, and workspace identity
-- People directory with presence, status messages, role changes, and invite management
-- Light, dark, and system themes; compact density; message sounds; optional desktop notifications
-- Plenty of PrimeVue components: CommandMenu, DataTable, Tabs, Drawer, Dialog, Popover, Menu, Knob, MeterGroup, Accordion, SelectButton, ToggleSwitch, DatePicker, Password, Toast, and more
-- History is kept for 90 days. The owner can turn on the forever archive at $7 per person each month
+[Features](#features) · [Getting started](#getting-started) · [Configuration](#configuration) · [Security](#security-and-privacy) · [Development](#development) · [Deployment](#deployment)
 
-## Run it
+</div>
 
-Start MySQL:
+---
+
+## Overview
+
+Each company gets a workspace with channels, direct messages and calls. The same workspace records who is at work, turns each checkout into a timesheet entry, and handles leave requests and employee records.
+
+SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. The API also has bearer-token sign-in and native push for a mobile app.
+
+## Features
+
+### Communication
+
+- **Conversations:** public and private channels, direct messages, threads, reactions, read receipts and drafts.
+- **Announcement-style channels:** limit who can send in a private channel.
+- **Calls:** one-to-one audio and video, with group huddles on the archive plan.
+- **Offline sending:** messages wait without a connection and go out in order when it returns.
+- **Search:** <kbd>⌘</kbd> <kbd>K</kbd> finds people, conversations, actions and messages.
+- **Notifications:** web push in the browser, and native push for iOS and Android.
+
+### Attendance and leave
+
+- **Time clock:** check in, take breaks and check out. Checkout posts the day's hours to Timesheets.
+- **Office presence:** optionally require an approved network, a location, or both.
+- **Attendance machines:** import punches from BioTime 8.5 through the separate SmackChat Connector for Windows.
+- **Reports:** monthly overview, team summary and Excel export.
+- **Leave:** yearly quotas, half days, carry-over, approvals and a view of who is away.
+
+### People and administration
+
+- **Roles:** owner, admin and member, plus single permissions the owner can give to one member.
+- **Employee records:** work details and documents, with on-device reading of passports, IDs and visas.
+- **Company storage:** each company can connect its own Cloudflare R2 bucket.
+- **Audit log:** administrative changes, visible to the owner and admins.
+
+### AI
+
+- **Tock:** an optional assistant that uses the company's own Claude, ChatGPT or OpenCode key. It answers with what the person asking may see, and changes nothing until they confirm.
+- **On-device AI:** rewrites, drafts and summarizes in the browser, without sending the text to the server.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Backend | PHP 8.2+, Laravel 12, Sanctum |
+| Frontend | Vue 3, Pinia, Vue Router, PrimeVue, Tailwind CSS 4, Tiptap, Vite |
+| Database | MySQL 8.4 (in-memory SQLite for tests) |
+| Realtime | Ably, with HTTP polling as the fallback |
+| Calls | WebRTC, peer to peer |
+| Files | Cloudflare R2, or local disk until a bucket is connected |
+| Delivery | GitHub Actions, SSH deploy to Hostinger |
+
+## Getting started
+
+### Requirements
+
+- PHP 8.2 or later with the `curl`, `dom`, `fileinfo`, `gd`, `mbstring`, `openssl`, `pdo_mysql`, `pdo_sqlite`, `xml` and `zip` extensions
+- Composer 2
+- Node.js 20.19+ or 22.12+
+- Docker, or your own MySQL 8 server
+
+### Installation
 
 ```bash
-docker compose up -d
+git clone https://github.com/Hammad-arshad18/SmackChat.git
+cd SmackChat
+
+# Dependencies
+composer install
+npm ci
+
+# Environment
 cp .env.example .env
 php artisan key:generate
+
+# Database: wait until MySQL is healthy before migrating
+docker compose up -d --wait
 php artisan migrate --seed
-npm install
-npm run dev
+```
+
+Start the API and the frontend in two terminals:
+
+```bash
 php artisan serve
 ```
 
-Open http://localhost:8000.
-
-Seeded company: **Northwind Studio**
-
-| Person | Email | Password | Role |
-| --- | --- | --- | --- |
-| Ada Lovelace | ada@northwind.test | password | Owner |
-| Lin Zhao | lin@northwind.test | password | Admin |
-| Grace Hopper | grace@northwind.test | password | Member |
-
-Ada is already checked in. Grace’s Friday shift, including a break, is in Timesheets.
-
-Put an Ably API key in `ABLY_KEY` for instant delivery and typing indicators. The key stays on the server. Browsers receive a short-lived token that can only subscribe to their workspace.
-
-A daily command deletes standard-plan messages older than 90 days:
-
 ```bash
-php artisan smackchat:prune-history
+npm run dev
 ```
 
-Schedule it with `php artisan schedule:work` or the system cron entry `php artisan schedule:run`.
+Open <http://localhost:8000>.
 
-The forever archive is recorded in the workspace. It is not a card charge. Connect a payment provider before billing a real company.
+### Demo accounts
+
+Seeding creates a company called **Northwind Studio**. Every account uses the password `password`.
+
+| Person | Email | Role |
+| --- | --- | --- |
+| Ada Lovelace | `ada@northwind.test` | Owner |
+| Lin Zhao | `lin@northwind.test` | Admin |
+| Grace Hopper | `grace@northwind.test` | Member |
+
+> [!WARNING]
+> Seed only local and test databases. These credentials are public.
+
+## Configuration
+
+The defaults in [`.env.example`](.env.example) are enough for local development. Email is written to the log, including registration codes.
+
+| Variable | Purpose | Without it |
+| --- | --- | --- |
+| `ABLY_KEY` | Live messages and events | The app polls |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web push | No web push |
+| `SMACKCHAT_CALL_TURN_*` or `SMACKCHAT_CALL_CLOUDFLARE_TURN_*` | Relay for calls across strict networks | Some remote calls cannot connect |
+| `R2_*` | The server's own bucket, for backups | Backups stay on local disk |
+| `APNS_*`, `FCM_*` | Native push and call ringing | That kind of push is skipped |
+| `VITE_PRIMEVUE_LICENSE_KEY` | PrimeVue license, read at build time | PrimeVue shows a license notice |
+| `SMACKCHAT_RETENTION_DAYS` | Message history on the standard plan | 90 days |
+
+Owners connect a company's Ably key and R2 bucket in **Settings**. The owner or an admin adds the key for Tock there too. These are stored encrypted, not in `.env`.
+
+> [!IMPORTANT]
+> Back up `APP_KEY` separately. It decrypts the stored company keys and signs the attendance connector tokens. If it changes, those keys must be entered again and every connector needs a new token.
+
+## Security and privacy
+
+Messages people write are end-to-end encrypted: the browser encrypts them with AES-256-GCM, and the server stores only ciphertext. Each conversation has its own key, wrapped separately for every device.
+
+Not everything is end-to-end encrypted:
+
+| Data | Protection |
+| --- | --- |
+| Messages people write | End-to-end encrypted |
+| Welcome posts and timesheet entries | Written by the server, encrypted at rest |
+| Attachments, photos and employee documents | Private storage, readable by the server |
+| ID, passport and visa numbers, home address | Encrypted at rest |
+| Call audio and video | Peer to peer over WebRTC. The server can read the signaling |
+| Questions to Tock | Encrypted at rest, and sent to the AI provider the company chose |
+
+Message search decrypts and filters on the device, so the search phrase is not sent to the server.
+
+## Development
+
+```bash
+php artisan test                      # All PHP tests
+php artisan test --filter=LeaveTest   # One test class
+php vendor/bin/pint --dirty           # Format changed PHP files
+npm run build                         # Production frontend build
+```
+
+Pull requests run the PHP tests, formatting check, dependency audits, frontend build, and a migration and seed on MySQL 8.4.
+
+After changing a JavaScript dependency, regenerate the lockfile as described in [Release checks](PRODUCTION.md#release-checks), or the Linux build can fail.
+
+### Project structure
+
+```text
+app/
+  Console/Commands/      Scheduled and maintenance commands
+  Http/Controllers/Api/  API endpoints
+  Services/              Business logic
+  Support/               Permissions, encryption formats and helpers
+config/smackchat.php     Product settings
+database/                Migrations and demo data
+resources/js/            Vue app: views, components, stores and client encryption
+routes/api.php           API routes
+tests/                   Feature and unit tests
+```
+
+### Documentation
+
+| Document | Contents |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Product behavior, architecture and file map |
+| [Rules.md](Rules.md) | Rules every change must follow |
+| [PRODUCTION.md](PRODUCTION.md) | Launch checklist and service setup |
+
+## Deployment
+
+> [!CAUTION]
+> A push to `main` deploys to production once CI passes. Work on a branch and open a pull request.
+
+The [CI/CD workflow](.github/workflows/ci-cd.yml) builds the frontend, syncs the files over SSH and runs [`deploy.sh`](deploy.sh), which attempts a backup, runs the migrations and checks `/up`.
+
+The server needs one cron entry:
+
+```cron
+* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
+```
+
+It runs backups, history pruning, attendance processing, call cleanup and file moves. Work through [PRODUCTION.md](PRODUCTION.md) before the first customer.
+
+### Plans
+
+| Plan | Message history | Calls |
+| --- | --- | --- |
+| Standard | 90 days | One-to-one |
+| Archive | Kept forever | Groups of up to 8 |
+
+The archive plan is listed at $7 per person each month. Billing is not connected to a payment provider: changing the plan charges nobody.
