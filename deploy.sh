@@ -32,7 +32,7 @@ trap bring_up EXIT
 php artisan down --retry=30 >/dev/null 2>&1 || true
 
 # Keep a copy before the schema changes. Never block a deploy on this, but say so.
-if ! php artisan smackchat:backup --keep=7; then
+if ! php artisan smackchat:backup; then
   echo "WARNING: pre-deploy backup failed. Check storage/app/backups and disk space."
 fi
 

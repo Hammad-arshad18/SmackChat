@@ -242,7 +242,7 @@ Serve is often `127.0.0.1:8001` when `:8000` is another app. Vite is port 5173. 
 ## Production ops
 
 - `PRODUCTION.md` is the launch checklist. Read it before the first customer.
-- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
+- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
 - No trusted proxy by default. Add real proxy IPs in `bootstrap/app.php`; never `'*'` (office presence and rate limits read the client IP).
 - `SECURITY`: password reset at `/api/forgot-password` and `/api/reset-password`; account export/delete at `/api/me/export` and `DELETE /api/me`; audit at `GET /api/workspaces/{slug}/audit` (owner/admin).
 - Tests: `SecurityTest` covers proxy spoofing, login lockout, reset, Ably capability, audit, export, deletion, backup, health.

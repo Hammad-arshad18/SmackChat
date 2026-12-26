@@ -18,11 +18,13 @@ use Throwable;
  * files on this server. With the R2_* keys set both go to `backups/` in the
  * server's own bucket, and the local ones are deleted once those were checked.
  * Without them, or when R2 does not answer, they stay in storage/app/backups.
+ * Only the newest is kept, so the one before it goes only after the new one
+ * is known to be complete.
  * Never in a company's bucket: a dump holds every company.
  */
 class BackupData extends Command
 {
-    protected $signature = 'smackchat:backup {--keep=14 : Daily copies to keep} {--skip-files : Only dump the database}';
+    protected $signature = 'smackchat:backup {--keep=1 : Copies to keep} {--skip-files : Only dump the database}';
 
     protected $description = 'Back up the database (and files on this server) to R2, or to storage/app/backups without it';
 
@@ -118,28 +120,42 @@ class BackupData extends Command
         };
 
         $temporary = $directory.'/.dump-'.$stamp.'.sql';
+        $target = $directory.'/smackchat-'.$stamp.'.sql.gz';
         $handle = fopen($temporary, 'wb');
 
         if ($handle === false) {
             throw new RuntimeException('Could not open '.$temporary);
         }
 
-        fwrite($handle, "SET FOREIGN_KEY_CHECKS=0;\nSET UNIQUE_CHECKS=0;\n");
+        try {
+            $this->write($handle, "SET FOREIGN_KEY_CHECKS=0;\nSET UNIQUE_CHECKS=0;\n");
 
-        foreach ($tables as $table) {
-            fwrite($handle, "\n-- {$table}\n");
-            fwrite($handle, $this->createStatement($driver, $table).";\n");
-            $this->writeRows($handle, $connection, $table);
+            foreach ($tables as $table) {
+                $this->write($handle, "\n-- {$table}\n");
+                $this->write($handle, $this->createStatement($driver, $table).";\n");
+                $this->writeRows($handle, $connection, $table);
+            }
+
+            $this->write($handle, "\nSET FOREIGN_KEY_CHECKS=1;\nSET UNIQUE_CHECKS=1;\n");
+            fclose($handle);
+            $this->gzip($temporary, $target);
+        } finally {
+            @unlink($temporary);
         }
 
-        fwrite($handle, "\nSET FOREIGN_KEY_CHECKS=1;\nSET UNIQUE_CHECKS=1;\n");
-        fclose($handle);
-
-        $target = $directory.'/smackchat-'.$stamp.'.sql.gz';
-        $this->gzip($temporary, $target);
-        @unlink($temporary);
-
         return $target;
+    }
+
+    /**
+     * A full disk makes fwrite come up short without an error.
+     *
+     * @param  resource  $handle
+     */
+    private function write($handle, string $text): void
+    {
+        if (fwrite($handle, $text) !== strlen($text)) {
+            throw new RuntimeException('Could not write the dump. Is the disk full?');
+        }
     }
 
     /** @return list<string> */
@@ -216,13 +232,13 @@ class BackupData extends Command
                 $batch[] = '('.implode(', ', $values).')';
 
                 if (count($batch) >= 200) {
-                    fwrite($handle, "INSERT INTO `{$table}` ({$quoted}) VALUES\n".implode(",\n", $batch).";\n");
+                    $this->write($handle, "INSERT INTO `{$table}` ({$quoted}) VALUES\n".implode(",\n", $batch).";\n");
                     $batch = [];
                 }
             }
 
             if ($batch !== []) {
-                fwrite($handle, "INSERT INTO `{$table}` ({$quoted}) VALUES\n".implode(",\n", $batch).";\n");
+                $this->write($handle, "INSERT INTO `{$table}` ({$quoted}) VALUES\n".implode(",\n", $batch).";\n");
             }
         };
 
@@ -252,7 +268,36 @@ class BackupData extends Command
 
         fclose($in);
         gzclose($out);
+
+        if ($this->unpackedSize($partial) !== filesize($source)) {
+            @unlink($partial);
+
+            throw new RuntimeException('The compressed dump is not complete. Is the disk full?');
+        }
+
         rename($partial, $target);
+    }
+
+    private function unpackedSize(string $file): int
+    {
+        $size = 0;
+        $handle = gzopen($file, 'rb');
+
+        while ($handle && ! gzeof($handle)) {
+            $part = gzread($handle, 1024 * 512);
+
+            if ($part === false || $part === '') {
+                break;
+            }
+
+            $size += strlen($part);
+        }
+
+        if ($handle) {
+            gzclose($handle);
+        }
+
+        return $size;
     }
 
     private function archiveFiles(string $directory, string $stamp): ?string
@@ -293,7 +338,9 @@ class BackupData extends Command
             }
         }
 
-        $zip->close();
+        if (! $zip->close()) {
+            throw new RuntimeException('Could not write the file archive.');
+        }
 
         if ($added === 0) {
             @unlink($target);
