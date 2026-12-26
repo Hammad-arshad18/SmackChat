@@ -3,6 +3,7 @@ import api from '@/api';
 const CACHE_NAME = 'smack-attachments-v1';
 const MAX_MEMORY = 48;
 const blobUrls = new Map();
+const blobs = new Map();
 const inflight = new Map();
 const refs = new Map();
 const lru = [];
@@ -31,6 +32,7 @@ function evictIdle() {
         if (url) {
             URL.revokeObjectURL(url);
             blobUrls.delete(oldest);
+            blobs.delete(oldest);
         }
     }
 }
@@ -108,6 +110,7 @@ function remember(id, blob) {
 
     const url = URL.createObjectURL(blob);
     blobUrls.set(id, url);
+    blobs.set(id, blob);
     touch(id);
     evictIdle();
     writeDisk(id, blob);
@@ -220,6 +223,22 @@ export function cachedAttachmentUrl(id) {
     return blobUrls.get(id);
 }
 
+/** The file behind `cachedAttachmentUrl`. Read text from this: the CSP does not let the page fetch a blob: address. */
+export function cachedAttachmentBlob(id) {
+    return blobs.get(id) || null;
+}
+
+const TEXT = ['txt', 'md', 'log', 'csv'];
+
+/** How the app itself can show a file: image, video, pdf or text. Null is a file that can only be downloaded. */
+export function previewOf(item) {
+    if (['image', 'video'].includes(item?.kind)) return item.kind;
+    // Chrome on Android has no PDF viewer inside a page.
+    if (item?.extension === 'pdf') return navigator.pdfViewerEnabled === false ? null : 'pdf';
+
+    return TEXT.includes(item?.extension) ? 'text' : null;
+}
+
 export function warmAttachmentCache(id, blob) {
     if (!id || !(blob instanceof Blob) || blob.size === 0) {
         return null;
@@ -234,6 +253,7 @@ export async function clearAttachmentCache() {
     }
 
     blobUrls.clear();
+    blobs.clear();
     inflight.clear();
     refs.clear();
     lru.splice(0, lru.length);

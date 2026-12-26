@@ -7,6 +7,7 @@ import {
     attachmentRefFromUrl,
     cachedAttachmentUrl,
     fetchAttachmentBlobUrl,
+    previewOf,
     releaseAttachment,
     retainAttachment,
 } from '@/lib/attachments';
@@ -118,29 +119,9 @@ async function hydrate(item) {
     }
 }
 
+/** Always inside the app. A window opened from an installed app lands in the browser, where nobody may be signed in. */
 function openPreview(item) {
-    const previewable = props.items.filter((entry) => ['image', 'video'].includes(entry.kind) || entry.extension === 'pdf');
-    const previewIndex = previewable.findIndex((entry) => entry.id === item.id);
-
-    if (previewIndex === -1) {
-        const href = srcFor(item) || item.url;
-        if (href) {
-            window.open(href, '_blank', 'noopener,noreferrer');
-        }
-        return;
-    }
-
-    ui.openMediaPreview({
-        items: previewable,
-        index: previewIndex,
-    });
-}
-
-function openFile(item) {
-    const href = srcFor(item) || item.url;
-    if (href) {
-        window.open(href, '_blank', 'noopener,noreferrer');
-    }
+    ui.openMediaPreview({ items: props.items, index: props.items.indexOf(item) });
 }
 
 // A picture loads shortly before it is scrolled to. A video or a document only when someone opens it.
@@ -217,14 +198,15 @@ onBeforeUnmount(() => {
                 v-else
                 type="button"
                 class="msg-attach-file"
-                @click="openFile(item)"
+                :aria-label="`Open ${item.name}, ${sizeLabel(item.size)}`"
+                @click="openPreview(item)"
             >
                 <i :class="iconFor(item)" />
                 <span>
                     <strong>{{ item.name }}</strong>
                     <small>{{ sizeLabel(item.size) }} · {{ (item.extension || 'file').toUpperCase() }}</small>
                 </span>
-                <i class="pi pi-external-link" />
+                <i :class="previewOf(item) ? 'pi pi-eye' : 'pi pi-download'" />
             </button>
         </template>
     </div>
