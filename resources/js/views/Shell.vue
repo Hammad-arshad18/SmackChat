@@ -191,6 +191,11 @@ watch(() => route.params.slug, (slug, previous) => {
 const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
     && ((route.meta.managersOnly && !office.manages) || (route.meta.assistant && !office.workspace.assistant?.enabled))));
 
+/* An owner may have added this person to a workspace since the page loaded. */
+watch(workspaceOpen, (open) => {
+    if (open) auth.refreshWorkspaces();
+});
+
 watch(offLimits, (blocked) => {
     if (blocked) router.replace(`/w/${office.slug}`);
 }, { immediate: true });

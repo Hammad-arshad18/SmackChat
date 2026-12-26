@@ -124,6 +124,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/calls/{call}/signals', [CallController::class, 'signals'])->whereNumber('call')->middleware('throttle:call-signals');
 
         Route::get('/members', [MemberController::class, 'index']);
+        Route::get('/members/elsewhere', [MemberController::class, 'elsewhere']);
+        Route::post('/members', [MemberController::class, 'add'])->middleware('throttle:presence');
         Route::post('/invitations', [MemberController::class, 'invite'])->middleware('throttle:presence');
         Route::delete('/invitations/{invitation}', [MemberController::class, 'revokeInvitation']);
         Route::patch('/members/{user}', [MemberController::class, 'updateRole']);

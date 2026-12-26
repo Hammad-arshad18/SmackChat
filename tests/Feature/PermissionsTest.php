@@ -95,6 +95,77 @@ class PermissionsTest extends TestCase
         $this->actingAs($this->hr)->getJson("/api/workspaces/{$other->slug}")->assertJsonPath('workspace.permissions', []);
     }
 
+    public function test_the_owner_adds_someone_from_another_workspace_of_theirs_without_an_invite(): void
+    {
+        $provisioner = app(WorkspaceProvisioner::class);
+        $second = $provisioner->create($this->owner, 'Northwind Abu Dhabi', 'Asia/Dubai');
+        $this->give([Permissions::ATTENDANCE_EXPORT]);
+        $url = "/api/workspaces/{$second->slug}/members";
+        $there = fn (User $user) => WorkspaceMember::query()->where('workspace_id', $second->id)->where('user_id', $user->id)->first();
+
+        // The list offers the people of the first workspace, with what they have there.
+        $people = $this->actingAs($this->owner)->getJson("{$url}/elsewhere")->assertOk()->assertJsonCount(3, 'people')->json('people');
+        $hr = collect($people)->firstWhere('id', $this->hr->id);
+        $this->assertSame('Northwind Studio', $hr['in'][0]['workspace']);
+        $this->assertSame([Permissions::ATTENDANCE_VIEW, Permissions::ATTENDANCE_EXPORT], $hr['in'][0]['permissions']);
+
+        // An invite that was waiting for them must not change the role later.
+        $second->invitations()->create(['email' => $this->hr->email, 'role' => 'admin', 'token' => str_repeat('a', 48), 'invited_by' => $this->owner->id, 'expires_at' => now()->addDay()]);
+
+        $this->actingAs($this->owner)->postJson($url, ['user_id' => $this->hr->id, 'role' => 'member', 'permissions' => [Permissions::ATTENDANCE_EXPORT]])
+            ->assertCreated()
+            ->assertJsonPath('member.permissions', [Permissions::ATTENDANCE_VIEW, Permissions::ATTENDANCE_EXPORT]);
+
+        $this->assertSame('member', $there($this->hr)->role);
+        $this->assertSame([Permissions::ATTENDANCE_VIEW, Permissions::ATTENDANCE_EXPORT], $there($this->hr)->grantedPermissions());
+        $this->assertSame(0, $second->invitations()->count());
+        $this->assertTrue($second->channels()->where('slug', 'general')->first()->members()->where('user_id', $this->hr->id)->exists());
+        $this->assertDatabaseHas('audit_events', ['action' => 'member.added', 'workspace_id' => $second->id, 'subject_id' => $this->hr->id]);
+        // The same account opens both, and stays where it was.
+        $this->actingAs($this->hr)->getJson('/api/workspaces')->assertJsonCount(2, 'workspaces');
+        $this->assertSame($this->workspace->id, $this->hr->fresh()->current_workspace_id);
+        $this->actingAs($this->hr)->getJson("/api/workspaces/{$second->slug}")->assertOk();
+
+        // The two are separate afterwards.
+        $this->give([]);
+        $this->assertSame([Permissions::ATTENDANCE_VIEW, Permissions::ATTENDANCE_EXPORT], $there($this->hr)->grantedPermissions());
+
+        // Twice is refused, and nobody already here is offered again.
+        $this->actingAs($this->owner)->postJson($url, ['user_id' => $this->hr->id, 'role' => 'admin'])->assertUnprocessable();
+        $this->assertSame('member', $there($this->hr)->role);
+        $this->actingAs($this->owner)->getJson("{$url}/elsewhere")->assertJsonCount(2, 'people');
+
+        // An admin keeps no list of extra access.
+        $this->actingAs($this->owner)->postJson($url, ['user_id' => $this->worker->id, 'role' => 'admin', 'permissions' => [Permissions::LEAVE_MANAGE]])->assertCreated();
+        $this->assertSame('admin', $there($this->worker)->role);
+        $this->assertNull($there($this->worker)->permissions);
+    }
+
+    public function test_only_the_owner_of_both_workspaces_adds_someone_across_them(): void
+    {
+        $provisioner = app(WorkspaceProvisioner::class);
+        $second = $provisioner->create($this->owner, 'Northwind Abu Dhabi', 'Asia/Dubai');
+        $provisioner->admit($second, $this->admin, 'admin');
+        $url = "/api/workspaces/{$second->slug}/members";
+        $body = ['user_id' => $this->worker->id, 'role' => 'member'];
+
+        // An admin of both is not the owner.
+        $this->actingAs($this->admin)->getJson("{$url}/elsewhere")->assertForbidden();
+        $this->actingAs($this->admin)->postJson($url, $body)->assertForbidden();
+
+        // Someone the owner has nowhere is not on the list and cannot be added: that takes an invite.
+        $stranger = User::factory()->create();
+        $elsewhere = $provisioner->create(User::factory()->create(), 'Southwind', 'Asia/Dubai');
+        $provisioner->admit($elsewhere, $stranger, 'member');
+        $provisioner->admit($elsewhere, $this->owner, 'admin');
+        $this->actingAs($this->owner)->postJson($url, ['user_id' => $stranger->id, 'role' => 'member'])->assertNotFound();
+        $this->assertNotContains($stranger->id, $this->actingAs($this->owner)->getJson("{$url}/elsewhere")->json('people.*.id'));
+
+        // Nobody becomes an owner this way.
+        $this->actingAs($this->owner)->postJson($url, ['user_id' => $this->worker->id, 'role' => 'owner'])->assertUnprocessable();
+        $this->assertSame(2, $second->members()->count());
+    }
+
     public function test_seeing_attendance_does_not_allow_exporting_or_correcting_it(): void
     {
         // Noon in Dubai: just after midnight there, eight hours ago is another day and the correction is refused.

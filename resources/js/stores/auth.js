@@ -35,6 +35,15 @@ export const useAuthStore = defineStore('auth', {
                 this.ready = true;
             }
         },
+        /* Someone can be added to a workspace while this tab is open. A failure keeps the list as it is. */
+        async refreshWorkspaces() {
+            try {
+                const { data } = await api.get('/workspaces');
+                if (this.user) this.user.workspaces = data.workspaces;
+            } catch {
+                // The list from sign-in still stands.
+            }
+        },
         async register(payload) {
             await ensureCsrf();
             const { data } = await api.post('/register', payload);
