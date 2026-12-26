@@ -7175,6 +7175,42 @@ kbd {
     padding: 0 4px;
 }
 
+.storage-move {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-bottom: 20px;
+}
+
+.storage-form {
+    max-width: 520px;
+}
+
+.storage-problem {
+    color: var(--danger);
+    font-size: 0.82rem;
+}
+
+.settings-card > .settings-note + .storage-form,
+.settings-card > .settings-note + .settings-card-foot {
+    margin-top: 18px;
+}
+
+.storage-policy {
+    overflow-x: auto;
+    margin: 0 0 12px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.storage-policy-actions {
+    margin-top: 14px;
+}
+
 .settings-card.danger {
     padding-block: 18px;
     border-color: color-mix(in srgb, var(--danger) 34%, var(--line));

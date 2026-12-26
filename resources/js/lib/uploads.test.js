@@ -102,3 +102,18 @@ test('says why a file cannot be sent', () => {
     assert.match(refusal({ name: 'a.PDF', size: 0 }, types), /empty/);
     assert.match(refusal({ name: 'a.PDF', size: 2e6 }, types), /1 MB/);
 });
+
+test('goes through the server when the bucket stopped taking uploads from browsers', async () => {
+    const { calls, args } = setup();
+    const post = args.api.post;
+    globalThis.FormData ??= class { append() {} };
+    args.file = new File(['hello'], 'plan.pdf');
+    args.api.post = async (url, body) => {
+        if (!url.endsWith('/uploads')) return post(url, body);
+        calls.api.push(url);
+        throw status(409);
+    };
+    assert.deepEqual(await sendFile(args), { id: 7 });
+    assert.deepEqual(calls.api, ['/c/attachments/uploads', '/c/attachments']);
+    assert.equal(calls.put, 0);
+});

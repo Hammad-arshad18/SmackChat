@@ -118,9 +118,12 @@ function remember(id, blob) {
     return url;
 }
 
-/** A file kept in R2 comes straight from there, with a link that works for a few minutes. */
+/** A file in the company's bucket comes straight from there, with a link that works for a few minutes. */
 async function download(token, direct) {
-    if (!direct) {
+    const { data } = direct ? await api.get(`/attachments/${token}/link`) : { data: null };
+
+    // A link that does not run out is this server's own address: the file is not where browsers can reach it any more.
+    if (!data?.expires_at) {
         const response = await api.get(`/attachments/${token}`, {
             responseType: 'blob',
             headers: { Accept: '*/*' },
@@ -129,7 +132,6 @@ async function download(token, direct) {
         return response.data;
     }
 
-    const { data } = await api.get(`/attachments/${token}/link`);
     const response = await fetch(data.url, { credentials: 'omit' });
 
     return response.ok ? response.blob() : null;

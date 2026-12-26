@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Attachment;
 use App\Models\AttachmentUpload;
 use App\Models\Message;
+use App\Models\StorageBucket;
 use App\Models\User;
 use App\Services\ChatFiles;
 use App\Services\WorkspaceProvisioner;
@@ -17,7 +18,7 @@ use RuntimeException;
 use Tests\Support\E2eParty;
 use Tests\TestCase;
 
-/** Chat files and profile photos in R2. The bucket is a fake disk: nothing here reaches the network. */
+/** Chat files and profile photos in a company's own R2 bucket. The bucket is a fake disk: nothing here reaches the network. */
 class AttachmentStorageTest extends TestCase
 {
     use RefreshDatabase;
@@ -28,19 +29,20 @@ class AttachmentStorageTest extends TestCase
 
     private string $slug;
 
+    private string $disk;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        config([
-            'filesystems.disks.r2.key' => 'test-key',
-            'filesystems.disks.r2.secret' => 'test-secret',
-        ]);
-        Storage::fake('r2');
-
         $this->owner = User::factory()->create();
         $workspace = app(WorkspaceProvisioner::class)->create($this->owner, 'Northwind Studio', 'Asia/Dubai');
         $this->slug = $workspace->slug;
+        $this->disk = StorageBucket::query()->create([
+            'workspace_id' => $workspace->id, 'account_id' => str_repeat('a', 32), 'bucket' => 'testing',
+            'access_key_id' => 'test-key', 'secret_access_key' => 'test-secret', 'active' => true, 'direct' => true,
+        ])->disk();
+        Storage::fake($this->disk);
         $this->member = $this->join();
     }
 
@@ -54,7 +56,7 @@ class AttachmentStorageTest extends TestCase
         $this->assertStringNotContainsString('plan', $upload->path);
         $this->assertEqualsWithDelta(600, now()->diffInSeconds($upload->expires_at), 5);
 
-        Storage::disk('r2')->put($upload->path, $this->png());
+        Storage::disk($this->disk)->put($upload->path, $this->png());
         $attachment = $this->confirm($this->owner, 'general', $link->json('upload'))
             ->assertCreated()
             ->assertJsonPath('attachment.name', 'Q4 plan.png')
@@ -64,13 +66,13 @@ class AttachmentStorageTest extends TestCase
             ->json('attachment');
 
         $row = Attachment::query()->sole();
-        $this->assertSame('r2', $row->disk);
+        $this->assertSame($this->disk, $row->disk);
         $this->assertMatchesRegularExpression('#^chats/'.$row->channel_id.'/[0-9a-f-]{36}\.png$#', $row->path);
-        Storage::disk('r2')->assertExists($row->path);
+        Storage::disk($this->disk)->assertExists($row->path);
 
         // The key the upload link points at is empty again, so the link cannot change the file.
         $this->assertNotSame($upload->path, $row->path);
-        Storage::disk('r2')->assertMissing($upload->path);
+        Storage::disk($this->disk)->assertMissing($upload->path);
 
         $this->actingAs($this->member, 'sanctum')->getJson("/api/attachments/{$attachment['ref']}/link")
             ->assertOk()
@@ -81,7 +83,7 @@ class AttachmentStorageTest extends TestCase
             ->assertHeader('Content-Type', 'image/png');
 
         $this->actingAs($this->owner, 'sanctum')->deleteJson("/api/attachments/{$attachment['ref']}")->assertOk();
-        Storage::disk('r2')->assertMissing($row->path);
+        Storage::disk($this->disk)->assertMissing($row->path);
         $this->assertModelMissing($row);
         $this->getJson("/api/attachments/{$attachment['ref']}/link")->assertNotFound();
     }
@@ -90,7 +92,7 @@ class AttachmentStorageTest extends TestCase
     {
         $channel = $this->privateChannel();
         $link = $this->issue($this->owner, $channel, 'salaries.pdf', 9)->assertCreated();
-        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, "%PDF-1.7\n");
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, "%PDF-1.7\n");
 
         $this->issue($this->member, $channel, 'a.pdf', 10)->assertForbidden();
         $this->confirm($this->member, $channel, $link->json('upload'))->assertForbidden();
@@ -141,10 +143,10 @@ class AttachmentStorageTest extends TestCase
 
         foreach ($cases as $case => [$name, $size, $contents]) {
             $link = $this->issue($this->owner, 'general', $name, $size ?? strlen($contents))->assertCreated();
-            Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, $contents);
+            Storage::disk($this->disk)->put(AttachmentUpload::query()->latest('id')->first()->path, $contents);
 
             $this->confirm($this->owner, 'general', $link->json('upload'))->assertUnprocessable()->assertJsonValidationErrors('file');
-            $this->assertSame([], Storage::disk('r2')->allFiles(), $case);
+            $this->assertSame([], Storage::disk($this->disk)->allFiles(), $case);
         }
 
         $this->assertSame(0, Attachment::query()->count());
@@ -155,7 +157,7 @@ class AttachmentStorageTest extends TestCase
         $link = $this->issue($this->owner, 'general', 'notes.txt', 5)->assertCreated()->json('upload');
 
         $this->confirm($this->owner, 'general', $link)->assertUnprocessable()->assertJsonValidationErrors('file');
-        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, 'hello');
         $this->confirm($this->member, 'general', $link)->assertNotFound();
         $this->confirm($this->owner, 'timesheets', $link)->assertNotFound();
 
@@ -174,13 +176,13 @@ class AttachmentStorageTest extends TestCase
         $this->assertCount(1, $message['attachments']);
 
         $this->actingAs($this->join(), 'sanctum')->deleteJson('/api/attachments/'.$attachment->ref())->assertForbidden();
-        Storage::disk('r2')->assertExists($attachment->path);
+        Storage::disk($this->disk)->assertExists($attachment->path);
 
         $this->actingAs($this->owner, 'sanctum')->deleteJson('/api/attachments/'.$attachment->ref())
             ->assertOk()
             ->assertJsonPath('event', 'message.updated')
             ->assertJsonPath('message.attachments', []);
-        Storage::disk('r2')->assertMissing($attachment->path);
+        Storage::disk($this->disk)->assertMissing($attachment->path);
         $this->assertDatabaseHas('audit_events', ['action' => 'attachment.deleted_by_manager', 'actor_id' => $this->owner->id]);
     }
 
@@ -200,17 +202,17 @@ class AttachmentStorageTest extends TestCase
     public function test_abandoned_uploads_and_late_writes_are_swept(): void
     {
         $abandoned = $this->issue($this->owner, 'general', 'a.txt', 5)->assertCreated();
-        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, 'hello');
         $kept = $this->uploaded($this->owner);
         // Sent through the old link after the file had been confirmed.
-        Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, 'changed');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->latest('id')->first()->path, 'changed');
 
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        $this->assertCount(3, Storage::disk('r2')->allFiles());
+        $this->assertCount(3, Storage::disk($this->disk)->allFiles());
 
         $this->travel(2)->hours();
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        $this->assertSame([$kept->path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$kept->path], Storage::disk($this->disk)->allFiles());
         $this->assertSame(0, AttachmentUpload::query()->count());
         $this->assertModelExists($kept);
         $this->confirm($this->owner, 'general', $abandoned->json('upload'))->assertNotFound();
@@ -232,7 +234,7 @@ class AttachmentStorageTest extends TestCase
             ->assertJsonPath('message.attachments', []);
 
         // The reply is still there, and so is its file.
-        $this->assertSame([$other->path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$other->path], Storage::disk($this->disk)->allFiles());
         $this->assertSame([$other->id], Attachment::query()->pluck('id')->all());
         $this->getJson('/api/attachments/'.$first->ref().'/link')->assertNotFound();
     }
@@ -260,9 +262,9 @@ class AttachmentStorageTest extends TestCase
         $this->assertDatabaseHas('messages', ['id' => $reply]);
 
         Storage::swap($storage);
-        $this->assertCount(3, Storage::disk('r2')->allFiles());
+        $this->assertCount(3, Storage::disk($this->disk)->allFiles());
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
         $this->assertSame(0, Attachment::query()->count());
         $this->assertDatabaseMissing('messages', ['id' => $root]);
     }
@@ -280,7 +282,7 @@ class AttachmentStorageTest extends TestCase
 
         $this->travel(400)->days();
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        $this->assertSame([$kept->path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$kept->path], Storage::disk($this->disk)->allFiles());
     }
 
     public function test_a_cancelled_upload_is_deleted_however_far_it_got(): void
@@ -290,11 +292,11 @@ class AttachmentStorageTest extends TestCase
 
         // Sent to storage but not checked yet.
         $waiting = $this->issue($this->member, 'general', 'a.txt', 5)->assertCreated()->json('upload');
-        Storage::disk('r2')->put(AttachmentUpload::query()->sole()->path, 'hello');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, 'hello');
         $cancel($this->owner, $waiting)->assertNotFound();
-        $this->assertCount(1, Storage::disk('r2')->allFiles());
+        $this->assertCount(1, Storage::disk($this->disk)->allFiles());
         $cancel($this->member, $waiting)->assertOk();
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
         $this->confirm($this->member, 'general', $waiting)->assertUnprocessable();
 
         // Checked, but the browser had stopped listening for the answer.
@@ -302,7 +304,7 @@ class AttachmentStorageTest extends TestCase
         $upload = AttachmentUpload::query()->latest('id')->first();
         $cancel($this->member, $upload->ref())->assertOk();
         $this->assertModelMissing($checked);
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
         // The row stays: its link can still put something there.
         $this->assertModelExists($upload);
 
@@ -311,7 +313,7 @@ class AttachmentStorageTest extends TestCase
         E2eParty::register($this->actingAs($this->member, 'sanctum'))
             ->send($this, $this->slug, 'general', 'Here.', ['attachment_ids' => [$sent->id]])->assertCreated();
         $cancel($this->member, AttachmentUpload::query()->latest('id')->first()->ref())->assertStatus(409);
-        Storage::disk('r2')->assertExists($sent->path);
+        Storage::disk($this->disk)->assertExists($sent->path);
     }
 
     public function test_a_file_that_was_never_sent_is_cleared_after_three_days(): void
@@ -324,11 +326,11 @@ class AttachmentStorageTest extends TestCase
         // A phone may still have the message waiting in its outbox.
         $this->travel(2)->days();
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        Storage::disk('r2')->assertExists($unsent->path);
+        Storage::disk($this->disk)->assertExists($unsent->path);
 
         $this->travel(2)->days();
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        $this->assertSame([$sent->path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$sent->path], Storage::disk($this->disk)->allFiles());
         $this->assertModelMissing($unsent);
     }
 
@@ -339,13 +341,13 @@ class AttachmentStorageTest extends TestCase
             ->send($this, $this->slug, 'general', 'Old news.', ['attachment_ids' => [$old->id]])->assertCreated();
         $this->travel(config('smackchat.retention_days') + 1)->days();
         $this->artisan('smackchat:prune-history')->assertSuccessful();
-        Storage::disk('r2')->assertMissing($old->path);
+        Storage::disk($this->disk)->assertMissing($old->path);
 
         $theirs = $this->uploaded($this->member);
         $others = $this->uploaded($this->owner);
         $this->actingAs($this->member, 'sanctum')->deleteJson('/api/me', ['password' => 'password'])->assertOk();
-        Storage::disk('r2')->assertMissing($theirs->path);
-        Storage::disk('r2')->assertExists($others->path);
+        Storage::disk($this->disk)->assertMissing($theirs->path);
+        Storage::disk($this->disk)->assertExists($others->path);
     }
 
     public function test_a_file_sent_through_the_server_follows_the_same_rules(): void
@@ -360,7 +362,7 @@ class AttachmentStorageTest extends TestCase
         $send('photo.png', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')->assertUnprocessable();
         $send('photo.png', $this->png())->assertCreated()->assertJsonPath('attachment.direct', true);
         $this->assertStringStartsWith('chats/', Attachment::query()->sole()->path);
-        Storage::disk('r2')->assertExists(Attachment::query()->sole()->path);
+        Storage::disk($this->disk)->assertExists(Attachment::query()->sole()->path);
     }
 
     public function test_files_from_before_r2_are_moved_into_it(): void
@@ -374,21 +376,21 @@ class AttachmentStorageTest extends TestCase
         Storage::disk('local')->put($first->path, 'hello');
         Storage::disk('local')->put($second->path, 'world');
 
-        $this->artisan('smackchat:move-files-to-r2 --dry-run')->assertSuccessful();
+        $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
         $this->assertSame('local', $first->fresh()->disk);
 
-        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
+        $this->artisan('smackchat:move-files')->assertSuccessful();
         foreach ([[$first, 'hello'], [$second, 'world']] as [$old, $contents]) {
-            $this->assertSame('r2', $old->fresh()->disk);
+            $this->assertSame($this->disk, $old->fresh()->disk);
             $this->assertStringStartsWith('chats/'.$channel->id.'/', $old->fresh()->path);
-            $this->assertSame($contents, Storage::disk('r2')->get($old->fresh()->path));
+            $this->assertSame($contents, Storage::disk($this->disk)->get($old->fresh()->path));
             Storage::disk('local')->assertExists($old->path);
         }
         $this->assertSame('local', $lost->fresh()->disk);
 
         // Again: nothing is moved twice.
-        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
-        $this->assertCount(2, Storage::disk('r2')->allFiles());
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->assertCount(2, Storage::disk($this->disk)->allFiles());
     }
 
     public function test_a_profile_photo_is_kept_in_r2_and_read_through_this_server(): void
@@ -399,9 +401,9 @@ class AttachmentStorageTest extends TestCase
 
         $address = $post(UploadedFile::fake()->createWithContent('holiday photo.png', $this->png()))->assertOk()->json('user.avatar_url');
         $owner = $this->owner->fresh();
-        $this->assertSame('r2', $owner->avatar_disk);
+        $this->assertSame($this->disk, $owner->avatar_disk);
         $this->assertMatchesRegularExpression('#^avatars/'.$owner->id.'/[0-9a-f-]{36}\.png$#', $owner->avatar_path);
-        Storage::disk('r2')->assertExists($owner->avatar_path);
+        Storage::disk($this->disk)->assertExists($owner->avatar_path);
         $this->assertSame([], Storage::disk('local')->allFiles());
         $this->assertStringNotContainsString('holiday', $owner->avatar_path);
         $this->assertStringNotContainsString($owner->avatar_path, $address);
@@ -421,11 +423,11 @@ class AttachmentStorageTest extends TestCase
         $first = $owner->avatar_path;
         $next = $post(UploadedFile::fake()->image('new.jpg', 40, 40))->assertOk()->json('user.avatar_url');
         $this->assertNotSame($address, $next);
-        Storage::disk('r2')->assertMissing($first);
-        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk('r2')->allFiles());
+        Storage::disk($this->disk)->assertMissing($first);
+        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk($this->disk)->allFiles());
 
         $this->actingAs($this->owner, 'sanctum')->deleteJson('/api/me/avatar')->assertOk()->assertJsonPath('user.avatar_url', null);
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
         $this->actingAs($this->member, 'sanctum')->get($next)->assertNotFound();
     }
 
@@ -440,31 +442,32 @@ class AttachmentStorageTest extends TestCase
         $show = fn () => $this->actingAs($this->owner, 'sanctum')->get($this->member->fresh()->avatarUrl())->assertOk()->assertHeader('Content-Type', 'image/png');
         $show();
 
-        $this->artisan('smackchat:move-files-to-r2 --dry-run')->assertSuccessful();
+        $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
         $this->assertSame('local', $this->member->fresh()->avatar_disk);
 
-        $this->artisan('smackchat:move-files-to-r2 --delete-local')->assertSuccessful();
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->artisan('smackchat:delete-old-copies --force')->assertSuccessful();
         $moved = $this->member->fresh();
         // The old name said .jpeg. The key says what the file is.
-        $this->assertSame('r2', $moved->avatar_disk);
+        $this->assertSame($this->disk, $moved->avatar_disk);
         $this->assertMatchesRegularExpression('#^avatars/'.$moved->id.'/[0-9a-f-]{36}\.png$#', $moved->avatar_path);
-        $this->assertSame($this->png(), Storage::disk('r2')->get($moved->avatar_path));
+        $this->assertSame($this->png(), Storage::disk($this->disk)->get($moved->avatar_path));
         Storage::disk('local')->assertMissing($old);
         $this->assertSame($this->png(), $show()->streamedContent());
         $this->assertSame('local', $lost->fresh()->avatar_disk);
 
         // Again: nothing is moved twice.
-        $this->artisan('smackchat:move-files-to-r2')->assertSuccessful();
-        $this->assertCount(1, Storage::disk('r2')->allFiles());
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->assertCount(1, Storage::disk($this->disk)->allFiles());
     }
 
     public function test_a_deleted_account_takes_its_photo_along(): void
     {
         $this->actingAs($this->member, 'sanctum')->post('/api/me/avatar', ['avatar' => UploadedFile::fake()->image('me.png')])->assertOk();
-        $this->assertCount(1, Storage::disk('r2')->allFiles());
+        $this->assertCount(1, Storage::disk($this->disk)->allFiles());
 
         $this->actingAs($this->member, 'sanctum')->deleteJson('/api/me', ['password' => 'password'])->assertOk();
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
     }
 
     public function test_the_photo_stays_as_it_was_when_storage_is_not_answering(): void
@@ -491,39 +494,47 @@ class AttachmentStorageTest extends TestCase
 
         Storage::swap($storage);
         $this->deleteJson('/api/me/avatar')->assertOk();
-        $this->assertSame([], Storage::disk('r2')->allFiles());
+        $this->assertSame([], Storage::disk($this->disk)->allFiles());
     }
 
     public function test_of_two_photos_sent_at_once_only_the_last_is_kept(): void
     {
         // Both requests read the account before either had stored its photo.
         [$one, $two] = [User::query()->find($this->owner->id), User::query()->find($this->owner->id)];
-        app(ChatFiles::class)->keepAvatar($one, UploadedFile::fake()->image('one.png'));
-        app(ChatFiles::class)->keepAvatar($two, UploadedFile::fake()->image('two.png'));
+        app(ChatFiles::class)->keepAvatar($one, UploadedFile::fake()->image('one.png'), $this->owner->currentWorkspace);
+        app(ChatFiles::class)->keepAvatar($two, UploadedFile::fake()->image('two.png'), $this->owner->currentWorkspace);
 
-        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk('r2')->allFiles());
+        $this->assertSame([$this->owner->fresh()->avatar_path], Storage::disk($this->disk)->allFiles());
     }
 
-    public function test_without_keys_files_stay_on_the_server(): void
+    public function test_without_a_bucket_files_stay_on_the_server(): void
     {
-        config(['filesystems.disks.r2.secret' => null]);
+        // Not in the server's own bucket either, whatever keys it has.
+        config(['filesystems.disks.r2.key' => 'server-key', 'filesystems.disks.r2.secret' => 'server-secret']);
+        StorageBucket::query()->sole()->delete();
+        Storage::fake('local');
+        Storage::fake('r2');
 
         $this->issue($this->owner, 'general', 'a.pdf', 10)->assertStatus(409);
         $this->actingAs($this->owner, 'sanctum')->getJson("/api/workspaces/{$this->slug}")
             ->assertJsonPath('workspace.uploads.direct', false)
             ->assertJsonPath('workspace.uploads.types.png', 20 * 1024 * 1024);
+        $this->post("/api/workspaces/{$this->slug}/channels/general/attachments", ['file' => UploadedFile::fake()->createWithContent('a.txt', 'hello')], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('attachment.direct', false);
+        Storage::disk('local')->assertExists(Attachment::query()->sole()->path);
+        $this->assertSame([], Storage::disk('r2')->allFiles());
     }
 
     public function test_links_are_signed_for_the_private_bucket_and_carry_no_secret(): void
     {
         // The real driver. Signing happens here, so this needs no network either.
-        Storage::forgetDisk('r2');
+        Storage::forgetDisk($this->disk);
         $files = app(ChatFiles::class);
         $channel = $this->owner->currentWorkspace->channels()->where('slug', 'general')->sole();
         $link = $files->issue($channel, $this->owner, 'a.pdf', 10);
         $path = AttachmentUpload::query()->sole()->path;
 
-        $this->assertStringStartsWith('https://r2.example.test/testing/'.$path.'?', $link['url']);
+        $this->assertStringStartsWith('https://'.str_repeat('a', 32).'.r2.cloudflarestorage.com/testing/'.$path.'?', $link['url']);
         parse_str(parse_url($link['url'], PHP_URL_QUERY), $query);
         $this->assertEqualsWithDelta(600, (int) $query['X-Amz-Expires'], 2);
         $this->assertSame('host', $query['X-Amz-SignedHeaders']);
@@ -532,7 +543,7 @@ class AttachmentStorageTest extends TestCase
         $this->assertStringNotContainsString('test-secret', json_encode($link));
 
         $attachment = Attachment::query()->create([
-            'channel_id' => $channel->id, 'user_id' => $this->owner->id, 'disk' => 'r2', 'path' => $path,
+            'channel_id' => $channel->id, 'user_id' => $this->owner->id, 'disk' => $this->disk, 'path' => $path,
             'original_name' => '100% "übersicht"/v2.pdf', 'extension' => 'pdf', 'mime_type' => 'application/pdf', 'size' => 10,
         ]);
         parse_str(parse_url($files->downloadLink($attachment)['url'], PHP_URL_QUERY), $query);
@@ -570,7 +581,7 @@ class AttachmentStorageTest extends TestCase
     private function uploaded(User $person): Attachment
     {
         $upload = $this->issue($person, 'general', 'notes.txt', 5)->assertCreated()->json('upload');
-        Storage::disk('r2')->put(AttachmentUpload::query()->latest('id')->first()->path, 'hello');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->latest('id')->first()->path, 'hello');
 
         return Attachment::query()->findOrFail($this->confirm($person, 'general', $upload)->assertCreated()->json('attachment.id'));
     }

@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Services\ChatFiles;
+use App\Services\FileStore;
 use App\Support\OpaqueId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -80,8 +80,8 @@ class Attachment extends Model
             'height' => $this->height ? (int) $this->height : null,
             'kind' => $this->kind(),
             'url' => $this->url(),
-            // Kept in R2: ask `{url}/link` for a short-lived link instead of loading it through this server.
-            'direct' => $this->disk === ChatFiles::R2,
+            // In a bucket the app can reach: ask `{url}/link` for a short-lived link instead of loading it through this server.
+            'direct' => app(FileStore::class)->direct($this->disk),
         ];
     }
 }

@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** A file kept with an employee's record. Like chat attachments, the server can read it. */
+/** A file kept with an employee's record, where FileStore keeps it. Like chat attachments, the server can read it. */
 class EmployeeDocument extends Model
 {
     public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'other'];
@@ -33,6 +33,7 @@ class EmployeeDocument extends Model
         'name',
         'category',
         'expires_on',
+        'disk',
         'path',
         'original_name',
         'extension',
@@ -50,6 +51,16 @@ class EmployeeDocument extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function mime(): string
+    {
+        return self::TYPES[$this->extension] ?? 'application/octet-stream';
+    }
+
+    public function folder(): string
+    {
+        return 'employees/'.$this->workspace_id.'/'.$this->user_id;
     }
 
     /** Photos and PDFs open in the browser. The rest is downloaded. */

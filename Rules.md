@@ -9,6 +9,16 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Do not print the app key, Ably key, VAPID private key, or channel keys.
 - Do not trust `README.md` for encryption. User messages are end to end.
 
+## Files: everything goes to R2
+
+- Every file a company adds goes to that company's own R2 bucket: chat files, employee documents, logos, profile photos, and whatever is added next. A new feature that stores a file does it through `FileStore`, with `diskFor($workspace)`. No exceptions.
+- Never call `Storage::`, `->store()`, `->storeAs()` or `public_path()`, and never write under `storage_path()`, for a file of a company or a person. `CompanyStorageTest::test_only_file_store_touches_storage` catches most of these. Do not add your class to its list.
+- This server's disk is only for a company that has not connected a bucket yet. It is not a choice for a feature to make.
+- A row that names a file has a `disk` and a path beside it, and is added to `FileMover::kinds()` and `held()`, or older files of that kind never reach the bucket and a bucket could be disconnected while they are in it. Account deletion in `AuthController::destroy` has to delete it too.
+- One company's files never go into another company's bucket, or into the server's own (`R2_*`): that one is for backups, which hold what is still on this server, and for chat files and photos from before.
+- Delete with `erase` (row stays when it fails) or `eraseOrRemember` (row is gone already). Never drop a row and hope: the original of a moved file is deleted along with it, and only there.
+- The keys of a bucket are the owner's secrets. Never return, log or audit them, and never log a raw S3 error. The address is built from the account ID, never taken as typed.
+
 ## Auth and workspace
 
 - Register is email-code then workspace create. Login is Sanctum.
@@ -41,7 +51,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Leave `cipher=server` for welcome, seed, and checkout posts. The server has no channel key then.
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
 - Attachments stay normal file uploads. Do not claim they are end to end.
-- Everything that touches a chat file or a profile photo goes through `ChatFiles`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link or a raw S3 error. Delete the object before the row that names it: when storage does not answer, that row is the only way to try again.
+- Everything that touches a chat file or a profile photo goes through `ChatFiles`, which keeps it with `FileStore`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link. Delete the object before the row that names it: when storage does not answer, that row is the only way to try again.
 - Do not open a file in a new window or link to its `/api` address. An installed app hands that to the browser, and without a `Referer` (`noreferrer`) Sanctum answers "Unauthenticated". Use `ui.openMediaPreview`.
 - Put a message on the screen only through `timeline.put`. Never append one by hand: it may belong to a part that is not loaded.
 - Do not post a message outside `outbox.js`, and never drop what someone wrote because a request failed.

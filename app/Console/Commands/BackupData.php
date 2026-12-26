@@ -2,9 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Services\FileStore;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
 
@@ -15,16 +15,20 @@ use Throwable;
  *   php artisan smackchat:backup
  *
  * Writes gzip SQL plus (when ZipArchive is available and not skipped) the
- * uploaded files. Copy storage/app/backups off the server with your normal
- * off-site job; the command only keeps local copies.
+ * files on this server. With the R2_* keys set both go to `backups/` in the
+ * server's own bucket, and the local ones are deleted once those were checked.
+ * Without them, or when R2 does not answer, they stay in storage/app/backups.
+ * Never in a company's bucket: a dump holds every company.
  */
 class BackupData extends Command
 {
     protected $signature = 'smackchat:backup {--keep=14 : Daily copies to keep} {--skip-files : Only dump the database}';
 
-    protected $description = 'Write a database dump (and uploaded files) to storage/app/backups';
+    protected $description = 'Back up the database (and files on this server) to R2, or to storage/app/backups without it';
 
-    public function handle(): int
+    private const FOLDER = 'backups';
+
+    public function handle(FileStore $store): int
     {
         $directory = storage_path('app/backups');
 
@@ -61,9 +65,45 @@ class BackupData extends Command
             }
         }
 
-        $this->prune($directory, max(1, (int) $this->option('keep')));
+        $keep = max(1, (int) $this->option('keep'));
+
+        if ($store->sharedReady()) {
+            $this->sendAway($store, $directory, $keep);
+        }
+
+        $this->prune($directory, $keep);
 
         return self::SUCCESS;
+    }
+
+    /** Everything that is still here, so what R2 did not take yesterday goes today. */
+    private function sendAway(FileStore $store, string $directory, int $keep): void
+    {
+        try {
+            foreach ([...$this->copies($directory, 'smackchat-'), ...$this->copies($directory, 'files-')] as $file) {
+                $store->keepShared($file, self::FOLDER.'/'.basename($file), str_ends_with($file, '.zip') ? 'application/zip' : 'application/gzip');
+                @unlink($file);
+                $this->info('In R2: '.basename($file));
+            }
+
+            foreach (['smackchat-', 'files-'] as $prefix) {
+                $stored = array_filter($store->sharedFiles(self::FOLDER), fn (string $path) => str_starts_with(basename($path), $prefix));
+                rsort($stored);
+
+                foreach (array_slice($stored, $keep) as $old) {
+                    $store->erase(FileStore::SHARED, $old);
+                }
+            }
+        } catch (Throwable) {
+            // FileStore logged what kind of failure it was, without the keys an S3 message can quote.
+            $this->warn('R2 did not take the backup. It stays in '.$directory.' and is sent with the next one.');
+        }
+    }
+
+    /** @return list<string> */
+    private function copies(string $directory, string $prefix): array
+    {
+        return [...(glob($directory.'/'.$prefix.'*.gz') ?: []), ...(glob($directory.'/'.$prefix.'*.zip') ?: [])];
     }
 
     private function dumpDatabase(string $directory, string $stamp): string
@@ -198,7 +238,9 @@ class BackupData extends Command
     private function gzip(string $source, string $target): void
     {
         $in = fopen($source, 'rb');
-        $out = gzopen($target, 'wb9');
+        // Under its real name only once it is complete: another run may be sending backups away.
+        $partial = dirname($target).'/.'.basename($target);
+        $out = gzopen($partial, 'wb9');
 
         if ($in === false || $out === false) {
             throw new RuntimeException('Could not compress the dump.');
@@ -210,6 +252,7 @@ class BackupData extends Command
 
         fclose($in);
         gzclose($out);
+        rename($partial, $target);
     }
 
     private function archiveFiles(string $directory, string $stamp): ?string
@@ -264,8 +307,7 @@ class BackupData extends Command
     private function prune(string $directory, int $keep): void
     {
         foreach (['smackchat-', 'files-'] as $prefix) {
-            $files = glob($directory.'/'.$prefix.'*.gz') ?: [];
-            $files = array_merge($files, glob($directory.'/'.$prefix.'*.zip') ?: []);
+            $files = $this->copies($directory, $prefix);
             rsort($files);
 
             foreach (array_slice($files, $keep) as $old) {

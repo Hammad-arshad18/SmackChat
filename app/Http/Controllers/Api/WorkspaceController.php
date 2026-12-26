@@ -9,13 +9,12 @@ use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\CallIceServers;
 use App\Services\ChatFiles;
+use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
 use App\Support\UploadRules;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class WorkspaceController extends ApiController
 {
@@ -78,7 +77,7 @@ class WorkspaceController extends ApiController
                 'plan_activated_at' => optional($workspace->plan_activated_at)?->toIso8601String(),
                 'realtime' => $ably->status($workspace),
                 'uploads' => [
-                    'direct' => app(ChatFiles::class)->direct(),
+                    'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),
                 ],
                 'calls' => [
@@ -121,7 +120,7 @@ class WorkspaceController extends ApiController
         return $this->show($request, app(AblyPublisher::class));
     }
 
-    public function updateLogo(Request $request, AuditLogger $audit)
+    public function updateLogo(Request $request, AuditLogger $audit, FileStore $files)
     {
         $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
         $data = $request->validate([
@@ -129,33 +128,41 @@ class WorkspaceController extends ApiController
         ]);
 
         $workspace = $this->workspace($request);
-        $this->deleteLogo($workspace);
-        $file = $data['logo'];
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
-        $path = $file->storeAs('logos/'.$workspace->id, Str::uuid()->toString().'.'.$extension, 'local');
-        $workspace->forceFill(['logo_path' => $path])->save();
+        [$oldDisk, $oldPath] = [$workspace->logo_disk, $workspace->logo_path];
+        $extension = $files->imageExtension($data['logo']);
+        $disk = $files->diskFor($workspace);
+        $path = FileStore::newPath('logos/'.$workspace->id, $extension);
+        $files->keep($disk, $path, $data['logo'], UploadRules::mime($extension), fn () => $workspace->forceFill(['logo_disk' => $disk, 'logo_path' => $path])->save());
+
+        if ($oldPath) {
+            $files->eraseOrRemember($oldDisk, $oldPath, $workspace->id);
+        }
 
         $audit->record('workspace.logo_changed', $workspace, $request->user(), [], $workspace, $request);
 
         return $this->show($request, app(AblyPublisher::class));
     }
 
-    public function destroyLogo(Request $request, AuditLogger $audit)
+    public function destroyLogo(Request $request, AuditLogger $audit, FileStore $files)
     {
         $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
         $workspace = $this->workspace($request);
-        $this->deleteLogo($workspace);
-        $workspace->forceFill(['logo_path' => null])->save();
+        [$oldDisk, $oldPath] = [$workspace->logo_disk, $workspace->logo_path];
+        $workspace->forceFill(['logo_disk' => FileStore::LOCAL, 'logo_path' => null])->save();
+
+        if ($oldPath) {
+            $files->eraseOrRemember($oldDisk, $oldPath, $workspace->id);
+        }
 
         $audit->record('workspace.logo_removed', $workspace, $request->user(), [], $workspace, $request);
 
         return $this->show($request, app(AblyPublisher::class));
     }
 
-    public function logo(Request $request)
+    public function logo(Request $request, FileStore $files)
     {
         $workspace = $this->workspace($request);
-        abort_unless($workspace->logo_path && Storage::disk('local')->exists($workspace->logo_path), 404);
+        abort_unless($workspace->logo_path, 404);
 
         $etag = '"'.sha1($workspace->id.'|'.$workspace->logo_path.'|'.$workspace->updated_at).'"';
 
@@ -166,16 +173,9 @@ class WorkspaceController extends ApiController
             ]);
         }
 
-        return Storage::disk('local')->response($workspace->logo_path, null, [
+        return $files->image($workspace->logo_disk, $workspace->logo_path, [
             'Cache-Control' => 'private, max-age=604800',
             'ETag' => $etag,
         ]);
-    }
-
-    private function deleteLogo(Workspace $workspace): void
-    {
-        if ($workspace->logo_path) {
-            Storage::disk('local')->delete($workspace->logo_path);
-        }
     }
 }
