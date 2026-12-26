@@ -147,6 +147,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/channels/{channel}/posting', [ChannelController::class, 'updatePosting'])->middleware('throttle:presence');
         Route::post('/channels/{channel}/read', [ChannelController::class, 'markRead']);
         Route::post('/dms', [ChannelController::class, 'direct'])->middleware('throttle:presence');
+        Route::get('/keys', [E2eController::class, 'index']);
         Route::get('/channels/{channel}/keys', [E2eController::class, 'show']);
         Route::put('/channels/{channel}/keys', [E2eController::class, 'update']);
 
