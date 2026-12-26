@@ -7,11 +7,13 @@ import api, { errorText } from '@/api';
 import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay } from '@/lib/employees';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 
 const route = useRoute();
 const router = useRouter();
 const office = useOfficeStore();
 const auth = useAuthStore();
+const ui = useUiStore();
 const toast = useToast();
 const confirm = useConfirm();
 
@@ -150,6 +152,20 @@ async function sendDocument() {
     }
 }
 
+/** Inside the app and never kept: `private` skips the cache that chat files use. */
+function openDocument(item) {
+    ui.openMediaPreview({
+        items: [{
+            private: true,
+            path: `${base.value}/documents/${item.id}`,
+            name: item.name.toLowerCase().endsWith(`.${item.extension}`) ? item.name : `${item.name}.${item.extension}`,
+            extension: item.extension,
+            kind: ['jpg', 'jpeg', 'png', 'webp'].includes(item.extension) ? 'image' : 'file',
+        }],
+        index: 0,
+    });
+}
+
 function removeDocument(item) {
     confirm.require({
         header: `Delete ${item.name}?`,
@@ -277,7 +293,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                             <small>{{ labelOf(DOCUMENT_CATEGORIES, item.category) }} · {{ item.extension.toUpperCase() }}, {{ fileSize(item.size) }} · added {{ shortDay(item.uploaded_at.slice(0, 10)) }}<template v-if="item.uploaded_by"> by {{ item.uploaded_by }}</template><template v-if="item.expires_on"> · expires {{ shortDay(item.expires_on) }}</template></small>
                         </div>
                         <Tag v-if="expiryOf(item.expires_on)" :value="expiryOf(item.expires_on).label" :severity="expiryOf(item.expires_on).severity" />
-                        <Button as="a" :href="`/api${base}/documents/${item.id}`" target="_blank" rel="noopener" :label="item.opens_in_browser ? 'Open' : 'Download'" size="small" severity="secondary" outlined :aria-label="`${item.opens_in_browser ? 'Open' : 'Download'} ${item.name}`" />
+                        <Button label="Open" size="small" severity="secondary" outlined :aria-label="`Open ${item.name}`" @click="openDocument(item)" />
                         <Button icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Delete ${item.name}`" @click="removeDocument(item)" />
                     </li>
                 </ul>

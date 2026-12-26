@@ -8177,6 +8177,10 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     min-width: 0;
 }
 
+.media-preview-head > :first-child {
+    min-width: 0;
+}
+
 .media-preview-head strong {
     display: block;
     color: var(--ink);
@@ -8224,18 +8228,6 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     background: var(--surface);
 }
 
-.media-preview-nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 2;
-    background: color-mix(in srgb, var(--surface) 88%, transparent) !important;
-    border: 1px solid var(--line) !important;
-}
-
-.media-preview-nav.prev { left: 10px; }
-.media-preview-nav.next { right: 10px; }
-
 .media-preview-loading,
 .media-preview-fallback {
     display: grid;
@@ -8255,6 +8247,32 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     margin: 0;
     color: var(--text);
     font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.media-preview-text {
+    align-self: stretch;
+    justify-self: stretch;
+    min-width: 0;
+    max-height: min(72dvh, 720px);
+    overflow: auto;
+    padding: 16px 18px;
+}
+
+.media-preview-text pre {
+    margin: 0;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.media-preview-text p {
+    margin: 14px 0 0;
+    color: var(--muted);
+    font-size: 0.76rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
