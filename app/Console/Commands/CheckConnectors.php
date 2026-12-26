@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\AttendanceConnector;
 use App\Models\Office;
+use App\Services\BiotimeCommands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -12,9 +13,9 @@ class CheckConnectors extends Command
 {
     protected $signature = 'smackchat:check-connectors';
 
-    protected $description = 'Email the owner once when an office connector goes quiet';
+    protected $description = 'Email the owner once when an office connector goes quiet, or a leaver is not blocked on the machine';
 
-    public function handle(): int
+    public function handle(BiotimeCommands $commands): int
     {
         $quiet = AttendanceConnector::query()
             ->with(['workspace.owner', 'office'])
@@ -43,7 +44,9 @@ class CheckConnectors extends Command
             }
         }
 
-        $this->info('Warned about '.$quiet->count().' connectors.');
+        $blocks = $commands->warnAboutBlocks();
+
+        $this->info('Warned about '.$quiet->count().' connectors and '.$blocks.' blocks.');
 
         return self::SUCCESS;
     }

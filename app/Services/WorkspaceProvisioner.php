@@ -16,6 +16,7 @@ class WorkspaceProvisioner
         private ChannelAccess $access,
         private MessageWriter $messages,
         private AblyPublisher $ably,
+        private BiotimeCommands $machine,
     ) {}
 
     public function create(User $owner, string $name, ?string $timezone = null): Workspace
@@ -83,6 +84,7 @@ class WorkspaceProvisioner
         if (! $user->current_workspace_id) {
             $user->forceFill(['current_workspace_id' => $workspace->id])->save();
         }
+        DB::transaction(fn () => $this->machine->personJoined($workspace, $user));
 
         $publicChannels = $workspace->channels()->where('type', Channel::PUBLIC)->get();
 

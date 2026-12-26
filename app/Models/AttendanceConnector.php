@@ -25,6 +25,7 @@ class AttendanceConnector extends Model
         'version',
         'last_seen_at',
         'synced_at',
+        'changes_allowed',
         'biotime_ok',
         'paused',
         'last_error',
@@ -38,6 +39,8 @@ class AttendanceConnector extends Model
             'last_seen_at' => 'datetime',
             // The last report with nothing wrong: until then, the machine's punches are all here.
             'synced_at' => 'datetime',
+            // Set by someone at the office, in the connector's own window.
+            'changes_allowed' => 'boolean',
             'biotime_ok' => 'boolean',
             'paused' => 'boolean',
             'warned_at' => 'datetime',

@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\LeaveSettingsController;
+use App\Http\Controllers\Api\MachineAccessController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MobileAuthController;
@@ -51,6 +52,9 @@ Route::prefix('connector')->middleware(['connector', 'throttle:connector'])->gro
     Route::post('/punches', [ConnectorController::class, 'punches']);
     Route::put('/import', [ConnectorController::class, 'import']);
     Route::post('/heartbeat', [ConnectorController::class, 'heartbeat']);
+    Route::put('/departments', [ConnectorController::class, 'departments']);
+    Route::post('/commands/claim', [ConnectorController::class, 'claim']);
+    Route::post('/commands/{command}/result', [ConnectorController::class, 'finish'])->whereNumber('command');
 });
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -184,6 +188,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/offices/{office}/token', [OfficeController::class, 'cancelToken'])->middleware('throttle:presence');
         Route::post('/offices/{office}/new-computer', [OfficeController::class, 'allowNewComputer'])->middleware('throttle:presence');
         Route::put('/members/{user}/office', [OfficeController::class, 'placeMember'])->middleware('throttle:presence');
+        Route::get('/members/{user}/machine', [MachineAccessController::class, 'show'])->whereNumber('user');
+        Route::post('/members/{user}/machine', [MachineAccessController::class, 'store'])->whereNumber('user')->middleware('throttle:presence');
+        Route::put('/members/{user}/machine/offices', [MachineAccessController::class, 'updateOffices'])->whereNumber('user')->middleware('throttle:presence');
+        Route::post('/attendance/changes/{command}/retry', [MachineAccessController::class, 'retry'])->whereNumber('command')->middleware('throttle:presence');
         Route::get('/attendance/employees', [OfficeController::class, 'employees']);
         Route::put('/attendance/employees/{identity}', [OfficeController::class, 'matchEmployee'])->whereNumber('identity')->middleware('throttle:messages');
 

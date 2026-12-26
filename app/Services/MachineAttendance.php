@@ -133,6 +133,9 @@ class MachineAttendance
         }, $rows);
         // Ignoring a clash covers the same batch arriving twice at once.
         AttendancePunch::query()->insertOrIgnore($rows);
+        if ($mode !== 'history') {
+            $this->warnAboutBlocked($workspace, $identities, $rows, $terminals);
+        }
 
         $days = collect($rows)
             ->map(fn (array $row) => ['user_id' => $identities->first(fn ($i) => $i->id === $row['attendance_identity_id'])->user_id, 'work_date' => $row['work_date']])
@@ -146,6 +149,24 @@ class MachineAttendance
         }
 
         return $results;
+    }
+
+    /** A machine that was offline may not have heard that someone is blocked. The owner is told once. */
+    private function warnAboutBlocked(Workspace $workspace, Collection $identities, array $rows, Collection $terminals): void
+    {
+        foreach (BiotimeCommands::blockedUses($identities, $rows) as $use) {
+            $identity = $use['identity'];
+            // Marked first, so a mail server that is down does not mean one for every punch.
+            $identity->update(['use_warned_at' => now()]);
+            $place = $terminals->firstWhere('id', $use['attendance_terminal_id'])?->name ?? 'a machine';
+            $at = $use['punched_at']->copy()->timezone($workspace->timezone)->format('j M, g:i A');
+            defer(fn () => BiotimeCommands::mail(
+                $workspace,
+                $identity->name.' used '.$place.' after being blocked',
+                $identity->name.' (BioTime ID '.$identity->code.') used '.$place.' at '.$at.', after being blocked in BioTime. '
+                .'The machine may have been offline and not know yet. Delete them from the user list on the machine itself, and check any door it opens.',
+            ));
+        }
     }
 
     /** @param  array<int, string>  $codes */

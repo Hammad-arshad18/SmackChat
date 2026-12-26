@@ -6,11 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\AttendanceConnector;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendanceTerminal;
+use App\Models\BiotimeCommand;
 use App\Models\BiotimeServer;
+use App\Services\BiotimeCommands;
 use App\Services\MachineAttendance;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * What the SmackChat Connector calls. Its docs/api.md is the contract; change both together.
@@ -62,6 +66,7 @@ class ConnectorController extends Controller
             'terminals.*.serial' => ['required', 'string', 'max:64', 'distinct'],
             'terminals.*.name' => ['required', 'string', 'max:120'],
             'terminals.*.area' => ['nullable', 'string', 'max:120'],
+            'terminals.*.area_id' => ['nullable', 'integer', 'min:1'],
         ]);
         $connector = $this->ready($request);
         $serials = array_column($data['terminals'], 'serial');
@@ -82,7 +87,7 @@ class ConnectorController extends Controller
             foreach ($data['terminals'] as $terminal) {
                 AttendanceTerminal::query()->updateOrCreate(
                     ['workspace_id' => $connector->workspace_id, 'serial' => $terminal['serial']],
-                    ['office_id' => $connector->office_id, 'name' => $terminal['name'], 'area' => $terminal['area'] ?? null],
+                    ['office_id' => $connector->office_id, 'name' => $terminal['name'], 'area' => $terminal['area'] ?? null, 'area_id' => $terminal['area_id'] ?? null],
                 );
             }
 
@@ -94,15 +99,20 @@ class ConnectorController extends Controller
             : response()->json(['ok' => true]);
     }
 
-    public function employees(Request $request)
+    public function employees(Request $request, BiotimeCommands $commands)
     {
         $data = $request->validate([
             'employees' => ['present', 'array', 'max:500'],
             'employees.*.code' => ['required', 'string', 'max:64', 'distinct'],
             'employees.*.name' => ['required', 'string', 'max:160'],
             'employees.*.department' => ['nullable', 'string', 'max:120'],
+            // Left out by a connector from before it could make changes, null when BioTime did not say.
+            'employees.*.areas' => ['nullable', 'array', 'max:200'],
+            'employees.*.areas.*' => ['integer', 'min:1'],
         ]);
         $connector = $this->ready($request);
+
+        $withAreas = collect($data['employees'])->every(fn (array $employee) => isset($employee['areas']));
 
         AttendanceIdentity::query()->upsert(
             array_map(fn (array $employee) => [
@@ -111,10 +121,14 @@ class ConnectorController extends Controller
                 'code' => $employee['code'],
                 'name' => $employee['name'],
                 'department' => $employee['department'] ?? null,
+                ...($withAreas ? ['areas' => json_encode($employee['areas'])] : []),
             ], $data['employees']),
             ['biotime_server_id', 'code'],
-            ['name', 'department'],
+            ['name', 'department', ...($withAreas ? ['areas'] : [])],
         );
+        if ($withAreas) {
+            $commands->noticeUnblocked($connector->biotime_server_id);
+        }
 
         return response()->json(['ok' => true]);
     }
@@ -169,6 +183,10 @@ class ConnectorController extends Controller
             'biotime_ok' => ['required', 'boolean'],
             'paused' => ['required', 'boolean'],
             'error' => ['nullable', 'string', 'max:2000'],
+            'changes_allowed' => ['sometimes', 'boolean'],
+            'machines' => ['sometimes', 'array', 'max:200'],
+            'machines.*.serial' => ['required', 'string', 'max:64'],
+            'machines.*.last_activity_at' => ['nullable', 'date'],
         ]);
 
         $connector = $this->connector($request);
@@ -177,11 +195,53 @@ class ConnectorController extends Controller
             'version' => $data['version'] ?? null,
             'biotime_ok' => $data['biotime_ok'],
             'paused' => $data['paused'],
+            // An older connector does not say, and cannot make changes.
+            'changes_allowed' => $data['changes_allowed'] ?? false,
             'last_error' => isset($data['error']) ? Str::limit($data['error'], 480) : null,
             'last_seen_at' => now(),
             'synced_at' => $working ? now() : $connector->synced_at,
             'warned_at' => null,
         ]);
+        foreach ($data['machines'] ?? [] as $machine) {
+            AttendanceTerminal::query()->where('office_id', $connector->office_id)->where('serial', $machine['serial'])
+                ->update(['last_activity_at' => isset($machine['last_activity_at']) ? Carbon::parse($machine['last_activity_at'])->utc() : null]);
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** The departments in BioTime. A new employee has to be put in one. */
+    public function departments(Request $request)
+    {
+        $data = $request->validate([
+            'departments' => ['present', 'array', 'max:1000'],
+            'departments.*.id' => ['required', 'integer', 'min:1'],
+            'departments.*.name' => ['required', 'string', 'max:160'],
+        ]);
+        $this->ready($request)->server->update(['departments' => array_map(fn (array $row) => ['id' => $row['id'], 'name' => $row['name']], $data['departments'])]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** What to change in BioTime now. A change that gets no answer is handed out again. */
+    public function claim(Request $request, BiotimeCommands $commands)
+    {
+        return response()->json([
+            'commands' => $commands->claim($this->ready($request))->map(fn (BiotimeCommand $command) => $commands->instruction($command)),
+        ]);
+    }
+
+    public function finish(Request $request, int $command, BiotimeCommands $commands)
+    {
+        $data = $request->validate([
+            'status' => ['required', Rule::in([BiotimeCommand::DONE, BiotimeCommand::FAILED, 'retry'])],
+            'error' => ['nullable', 'string', 'max:40', 'regex:/^[a-z_]+$/'],
+            'before' => ['nullable', 'array', 'max:200'],
+            'before.*' => ['integer', 'min:1'],
+            'areas' => ['nullable', 'array', 'max:200'],
+            'areas.*' => ['integer', 'min:1'],
+        ]);
+        $commands->finish($this->ready($request), $command, $data);
 
         return response()->json(['ok' => true]);
     }

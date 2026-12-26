@@ -10,5 +10,13 @@ class BiotimeServer extends Model
         'workspace_id',
         'key',
         'timezone',
+        'departments',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'departments' => 'array',
+        ];
+    }
 }

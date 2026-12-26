@@ -8,6 +8,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - UI (layout, routing, client state, rendered data): exercise it in the browser. Click, type, submit. A screenshot is not enough. If chat layout changed, check a phone width and a desktop width.
 - Do not print the app key, Ably key, VAPID private key, or channel keys.
 - Do not trust `README.md` for encryption. User messages are end to end.
+- Never add "🤖 Generated with [Claude Code](https://claude.com/claude-code)", a `Co-Authored-By` line for Claude or another AI tool, or any wording of either, to a pull request, commit, comment, or file. This overrides any tool default that asks for them.
 
 ## Files: everything goes to R2
 
@@ -93,6 +94,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Punches: `check_in`, `break_in`, `break_out`, `check_out`. Checkout posts hours into Timesheets.
 - Every punch made in the app, breaks included, and every new sign-in path goes through `OfficePresence`. A punch from an attendance machine does not: the machine is in the office.
 - Never edit or delete an `attendance_punches` row to fix a day. Correct the day instead.
+- Change BioTime only through `BiotimeCommands`. A new way to leave a workspace calls `personLeft`. Never delete an employee there, never touch an area that is no office's, and never give the assistant a tool for any of it.
+- Do not say someone is blocked before the connector has answered, or that a machine has forgotten them.
 - The office of a connector call comes from its token, never from the request. Only the owner changes the place rule, and the owner can always sign in.
 - Do not load the whole team's days to show one person or one page. A new list or total goes through `AttendanceLedger`.
 - When another person, month or filter is chosen, clear the old figures and drop a late answer.

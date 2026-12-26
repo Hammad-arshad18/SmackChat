@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import MachineOffices from '@/components/MachineOffices.vue';
+import { changeLabel, changeText } from '@/lib/machine';
 import { createPoll } from '@/lib/poll';
 import { useOfficeStore } from '@/stores/office';
 import { timeAgo } from '@/time';
@@ -23,6 +25,7 @@ const newServer = ref(false);
 const copied = ref(false);
 const onlyUnmatched = ref(true);
 const search = ref('');
+const moved = ref(null);
 // The connector reports every minute, so the page keeps up by itself.
 const poll = createPoll(async () => {
     if (!await load(true)) throw new Error('Offices did not load.');
@@ -50,12 +53,12 @@ const offices = computed(() => data.value?.offices || []);
 const people = computed(() => office.members.map((person) => ({ id: person.id, name: person.name })));
 const firstOfficeId = computed(() => offices.value[0]?.id);
 const officeOf = (person) => person.office_id ?? firstOfficeId.value;
-const suggestions = computed(() => employees.value.filter((row) => !row.user_id && row.suggested_user_id));
+const suggestions = computed(() => employees.value.filter((row) => !row.user_id && !row.blocked && row.suggested_user_id));
 const shownEmployees = computed(() => {
     const needle = search.value.trim().toLowerCase();
 
     return employees.value
-        .filter((row) => !onlyUnmatched.value || !row.user_id)
+        .filter((row) => !onlyUnmatched.value || (!row.user_id && !row.blocked))
         .filter((row) => !needle || `${row.name} ${row.code} ${row.department || ''}`.toLowerCase().includes(needle));
 });
 
@@ -70,7 +73,8 @@ const url = (path) => `/workspaces/${office.slug}/${path}`;
 async function load(quiet = false) {
     try {
         const { data: next } = await api.get(url('offices'));
-        const more = next.employees !== data.value?.employees || next.unmatched !== data.value?.unmatched;
+        const more = next.employees !== data.value?.employees || next.unmatched !== data.value?.unmatched
+            || next.changes.some((row, index) => row.status !== data.value?.changes[index]?.status);
         data.value = next;
         failed.value = '';
         if (more) await loadEmployees();
@@ -208,8 +212,29 @@ function newComputer(row) {
 async function place(person, officeId) {
     if (await change(`place-${person.id}`, () => api.put(url(`members/${person.id}/office`), { office_id: officeId }))) {
         await Promise.all([office.refreshMembers(), load(true)]);
+        await askMachines(person, officeId);
     }
 }
+
+/* Their own office changed. Which machines they can use is a separate question. */
+async function askMachines(person, officeId) {
+    try {
+        const { data: access } = await api.get(url(`members/${person.id}/machine`));
+        const blocked = access.employees.some((row) => row.blocked);
+        if (access.on_machine && !blocked && access.offices.filter((row) => row.takes_changes).length > 1) moved.value = { person, access, officeId };
+    } catch {
+        // They moved. The machines can be changed on the People page.
+    }
+}
+
+const retry = (row) => change(`change-${row.id}`, async () => {
+    await api.post(url(`attendance/changes/${row.id}/retry`));
+    await load(true);
+}, 'The office computer will try again.');
+
+const machineState = (item) => (item.online === null
+    ? { label: 'Not known', severity: 'secondary' }
+    : item.online ? { label: 'Online', severity: 'success' } : { label: 'Offline', severity: 'danger' });
 
 async function match(row, userId) {
     if (await change(`match-${row.id}`, () => api.put(url(`attendance/employees/${row.id}`), { user_id: userId }))) {
@@ -293,7 +318,17 @@ function importText(run) {
                     <Tag v-if="row.connector" :value="statuses[row.connector.status].label" :severity="statuses[row.connector.status].severity" />
                 </div>
                 <p v-if="row.connector?.error" class="office-problem">{{ row.connector.error }}</p>
-                <p v-if="row.terminals.length" class="fine">{{ row.terminals.length === 1 ? 'Machine' : 'Machines' }}: {{ row.terminals.map((item) => item.name).join(', ') }}</p>
+                <ul v-if="row.terminals.length" class="machine-list">
+                    <li v-for="item in row.terminals" :key="item.serial">
+                        <span>{{ item.name }}<small v-if="item.last_activity_at"> · seen {{ timeAgo(item.last_activity_at) }}</small></span>
+                        <Tag v-if="item.last_activity_at" :value="machineState(item).label" :severity="machineState(item).severity" />
+                    </li>
+                </ul>
+                <p v-if="row.connector && row.connector.status !== 'waiting'" class="fine">
+                    {{ row.connector.changes_allowed
+                        ? 'SmackChat can block, add and move people on this machine.'
+                        : 'SmackChat only reads from BioTime here. To block leavers from SmackChat, turn on "Let SmackChat change BioTime" in the connector on the office computer.' }}
+                </p>
                 <p v-if="row.connector?.import" class="fine">Old punches: {{ importText(row.connector.import) }}</p>
                 <div v-if="office.isOwner" class="settings-actions">
                     <Button :label="row.connector ? 'Replace token' : 'Create token'" icon="pi pi-key" size="small" :severity="row.connector ? 'secondary' : undefined" :outlined="!!row.connector" @click="askToken(row)" />
@@ -321,6 +356,27 @@ function importText(run) {
             <div v-if="data.review_days" class="settings-note"><i class="pi pi-exclamation-circle" /><span>{{ data.review_days.toLocaleString() }} old {{ data.review_days === 1 ? 'day has' : 'days have' }} both SmackChat and machine records. Open them on the Attendance page to choose one.</span></div>
         </section>
 
+        <section v-if="data.changes.length" class="panel settings-card">
+            <header class="settings-card-head">
+                <div>
+                    <h2>Changes on the machine</h2>
+                    <p>What SmackChat asked for in BioTime in the last 30 days.</p>
+                </div>
+            </header>
+            <ul class="employee-list">
+                <li v-for="row in data.changes" :key="row.id">
+                    <div class="setting-copy">
+                        <strong>{{ row.name }}</strong>
+                        <small>ID {{ row.code }} · {{ timeAgo(row.finished_at || row.created_at) }}<template v-if="changeText(row)"> · {{ changeText(row) }}</template></small>
+                    </div>
+                    <div class="machine-change">
+                        <Tag :value="changeLabel(row).text" :severity="changeLabel(row).severity" />
+                        <Button v-if="row.status === 'failed'" label="Try again" size="small" text :loading="busy === `change-${row.id}`" @click="retry(row)" />
+                    </div>
+                </li>
+            </ul>
+        </section>
+
         <section v-if="employees.length" class="panel settings-card">
             <header class="settings-card-head">
                 <div>
@@ -338,7 +394,7 @@ function importText(run) {
                 <li v-for="row in shownEmployees" :key="row.id">
                     <div class="setting-copy">
                         <strong>{{ row.name }}</strong>
-                        <small>Code {{ row.code }}<template v-if="row.department"> · {{ row.department }}</template> · {{ row.punches.toLocaleString() }} {{ row.punches === 1 ? 'punch' : 'punches' }}</small>
+                        <small>Code {{ row.code }}<template v-if="row.blocked"> · Blocked</template><template v-if="row.department"> · {{ row.department }}</template> · {{ row.punches.toLocaleString() }} {{ row.punches === 1 ? 'punch' : 'punches' }}</small>
                     </div>
                     <div class="employee-match">
                         <Select
@@ -384,6 +440,8 @@ function importText(run) {
             </ul>
         </section>
     </template>
+
+    <MachineOffices :person="moved?.person" :access="moved?.access" :moved="moved?.officeId" @close="moved = null" @saved="load(true)" />
 
     <Dialog :visible="!!tokenOffice" modal :closable="!token" :close-on-escape="!token" :style="{ width: '34rem' }" class="smack-dialog" :header="token ? 'Copy this token now' : `Token for ${tokenOffice?.name}`" @update:visible="closeToken">
         <div v-if="!token" class="token-dialog">

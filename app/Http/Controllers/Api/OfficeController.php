@@ -6,6 +6,8 @@ use App\Models\AttendanceConnector;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
+use App\Models\AttendanceTerminal;
+use App\Models\BiotimeCommand;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\WorkspaceMember;
@@ -38,11 +40,24 @@ class OfficeController extends ApiController
                 'people' => $people->filter(fn ($member) => ($member->office_id ?? $firstId) === $office->id)->count(),
                 'connector' => $office->connector ? $this->presentConnector($office->connector) : null,
                 'had_connector' => $office->connectors()->exists(),
-                'terminals' => $office->terminals->map(fn ($terminal) => $terminal->only(['serial', 'name', 'area']))->values(),
+                'terminals' => $office->terminals->map(fn (AttendanceTerminal $terminal) => [
+                    ...$terminal->only(['serial', 'name', 'area']),
+                    'last_activity_at' => $terminal->last_activity_at?->toIso8601String(),
+                    // Only the connector knows, so nobody does while it is quiet.
+                    'online' => $terminal->last_activity_at === null || ! in_array($office->connector?->status(), ['working', 'paused'], true)
+                        ? null
+                        : $terminal->last_activity_at->gt(now()->subMinutes(AttendanceTerminal::QUIET_MINUTES)),
+                ])->values(),
             ]),
-            'unmatched' => AttendanceIdentity::query()->where('workspace_id', $workspace->id)->whereNull('user_id')->count(),
+            // Someone blocked has left. Nobody has to say who they are.
+            'unmatched' => AttendanceIdentity::query()->where('workspace_id', $workspace->id)->whereNull('user_id')->whereNull('blocked_at')->count(),
             'employees' => AttendanceIdentity::query()->where('workspace_id', $workspace->id)->count(),
             'waiting_days' => DB::table('attendance_rebuilds')->where('workspace_id', $workspace->id)->count(),
+            // People who left have no card any more, so their block is shown here.
+            'changes' => BiotimeCommand::query()->where('workspace_id', $workspace->id)
+                ->where('status', '!=', BiotimeCommand::CANCELLED)
+                ->where('created_at', '>', now()->subDays(30))
+                ->latest('id')->limit(20)->get()->map(fn (BiotimeCommand $command) => $command->summary()),
             'review_days' => AttendanceDay::query()->where('workspace_id', $workspace->id)->where('needs_review', true)->count(),
         ]);
     }
@@ -167,6 +182,7 @@ class OfficeController extends ApiController
                     'department' => $identity->department,
                     'punches' => $identity->punches_count,
                     'user_id' => $identity->user_id,
+                    'blocked' => $identity->blocked_at !== null,
                     // Only a suggestion: two people can share a name.
                     'suggested_user_id' => $identity->user_id === null && $same?->count() === 1 ? $same->first()->id : null,
                 ];
@@ -185,7 +201,8 @@ class OfficeController extends ApiController
         $before = $identity->user_id;
 
         if ($before !== $data['user_id']) {
-            $identity->update($data);
+            // Matched by hand now, so nobody else gets it back by rejoining.
+            $identity->update([...$data, 'former_user_id' => null]);
             foreach (array_filter([$before, $data['user_id']]) as $userId) {
                 $machine->enqueueIdentity($identity, $userId);
             }
@@ -212,6 +229,7 @@ class OfficeController extends ApiController
             'hint' => $connector->hint,
             'computer' => $connector->computer_name,
             'version' => $connector->version,
+            'changes_allowed' => $connector->changes_allowed,
             'last_seen_at' => $connector->last_seen_at?->toIso8601String(),
             'error' => $connector->last_error,
             'created_at' => $connector->created_at?->toIso8601String(),
