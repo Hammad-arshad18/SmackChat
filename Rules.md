@@ -98,6 +98,9 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Do not say someone is blocked before the connector has answered, or that a machine has forgotten them.
 - The office of a connector call comes from its token, never from the request. Only the owner changes the place rule, and the owner can always sign in.
 - Do not load the whole team's days to show one person or one page. A new list or total goes through `AttendanceLedger`.
+- Write an export with `XlsxFile`, a row at a time, never by building the whole file in memory. Text goes in as text: do not write a formula from anything a person typed.
+- New columns of the Attendance and Summary sheets go after the ones there. The machine export shows what the machines recorded: do not add hours or anything else SmackChat works out to it.
+- No coordinates, IP addresses or leave reasons in an export.
 - When another person, month or filter is chosen, clear the old figures and drop a late answer.
 - Schedule edits go through `ScheduleController`. Default week is Mon–Fri 09:00–17:00 in the workspace timezone.
 - Standard plan prunes history (`smackchat:prune-history`). Archive plan keeps it. Do not wire a fake card charge; billing only flips `workspaces.plan`.

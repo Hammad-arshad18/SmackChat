@@ -1401,7 +1401,7 @@ class OfficeChatTest extends TestCase
         $sheets = $this->workbook($this->actingAs($owner, 'sanctum')
             ->get("/api/workspaces/{$workspace->slug}/attendance/export?month=2026-11"));
 
-        $this->assertSame(['Attendance', 'Summary'], array_keys($sheets));
+        $this->assertSame(['Summary', 'Attendance', 'Calendar', 'Timeline', 'Leave', 'Absences', 'Guide'], array_keys($sheets));
         $this->assertSame('Expected hours each', $sheets['Summary'][4][0]);
         $this->assertEqualsWithDelta(160.0, $sheets['Summary'][4][1], 0.001);
         $this->assertSame(20, $sheets['Summary'][3][1]);

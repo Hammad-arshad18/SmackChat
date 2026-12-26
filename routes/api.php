@@ -207,6 +207,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/attendance/summary', [AttendanceController::class, 'summary']);
         Route::get('/attendance/former', [AttendanceController::class, 'former']);
         Route::get('/attendance/export', [AttendanceController::class, 'export'])->middleware('throttle:exports');
+        Route::get('/attendance/export/machine', [AttendanceController::class, 'machineExport'])->middleware('throttle:exports');
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);
         Route::post('/billing/standard', [BillingController::class, 'standard']);

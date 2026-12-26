@@ -12,10 +12,10 @@ php artisan test --filter=test_name_or_class
 - `Feature/ChannelPostingTest.php`: who can send in a private channel, and what the others can still do.
 - `Feature/MessageHistoryTest.php`: paging a conversation, catching up on it, and where reading stopped.
 - `Feature/ReadReceiptsTest.php`: who has seen a message, and what does not count as seeing.
-- `Feature/AttendanceLedgerTest.php`: one person's month, ledger pages and filters, totals, and the export.
+- `Feature/AttendanceLedgerTest.php`: one person's month, ledger pages and filters, totals, and SmackChat's export.
 - `Feature/CallsTest.php`: huddles and signaling.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.
-- `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, and the days they become.
+- `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, the days they become, and the machine export.
 - `Feature/BiotimeCommandsTest.php`: blocking, bringing back, adding and moving people on the attendance machines, and what the owner is mailed.
 - `Feature/LeaveTest.php`: leave types, quotas, approvers, privacy, and what leave does to attendance and the export.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
@@ -27,7 +27,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/AssistantProvidersTest.php`: what is sent to each AI provider and read from its stream.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
 - `Unit/AppFrameTest.php`: that the styles keep the app to one screen.
-- `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`).
+- `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`, `XlsxFile`).
 
 Add to the file that already covers the area. Name tests as a sentence: `test_only_sender_or_admin_can_delete_a_message`.
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\AssistantSetting;
+use App\Models\AttendanceConnector;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
@@ -99,6 +100,8 @@ class WorkspaceController extends ApiController
         return [
             'type' => $office?->attendance_type ?? Office::APP,
             'office' => $office ? ['id' => $office->id, 'name' => $office->name] : null,
+            // Whether an office here has ever been given a connector: only then is there a machine export.
+            'has_machines' => AttendanceConnector::query()->where('workspace_id', $workspace->id)->exists(),
         ];
     }
 
