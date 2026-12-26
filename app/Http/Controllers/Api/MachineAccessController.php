@@ -98,6 +98,25 @@ class MachineAccessController extends ApiController
         return $this->show($request, $workspace, $user, $commands);
     }
 
+    /** Off the machine, for anyone in BioTime. Nobody leaves the workspace by it. */
+    public function takeOff(Request $request, string $workspace, AttendanceIdentity $identity, BiotimeCommands $commands)
+    {
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
+        abort_unless($identity->workspace_id === $this->workspace($request)->id, 404);
+        $commands->takeOff($identity, $request->user());
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function putBack(Request $request, string $workspace, AttendanceIdentity $identity, BiotimeCommands $commands)
+    {
+        $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
+        abort_unless($identity->workspace_id === $this->workspace($request)->id, 404);
+        $commands->putBack($identity, $request->user());
+
+        return response()->json(['ok' => true]);
+    }
+
     public function retry(Request $request, string $workspace, BiotimeCommand $command, BiotimeCommands $commands)
     {
         $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);

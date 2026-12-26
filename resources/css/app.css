@@ -11418,6 +11418,24 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     gap: 2px;
 }
 
+.employee-list .setting-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.employee-machine {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 7rem;
+}
+
+.employee-machine .p-tag {
+    flex: none;
+    font-size: 0.74rem;
+}
+
 /* The attendance machine: who is on it, and what is on its way. */
 .machine-list,
 .machine-offices {
@@ -11536,6 +11554,14 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
 
     .employee-match {
         align-items: stretch;
+    }
+
+    .employee-match .p-tag {
+        align-self: flex-start;
+    }
+
+    .employee-machine {
+        justify-content: flex-start;
     }
 }
 

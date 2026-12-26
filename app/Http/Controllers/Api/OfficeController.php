@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\BiotimeCommands;
 use App\Services\ConnectorTokens;
 use App\Services\MachineAttendance;
 use App\Support\Permissions;
@@ -49,7 +50,7 @@ class OfficeController extends ApiController
                         : $terminal->last_activity_at->gt(now()->subMinutes(AttendanceTerminal::QUIET_MINUTES)),
                 ])->values(),
             ]),
-            // Someone blocked has left. Nobody has to say who they are.
+            // Nobody has to say who someone blocked is.
             'unmatched' => AttendanceIdentity::query()->where('workspace_id', $workspace->id)->whereNull('user_id')->whereNull('blocked_at')->count(),
             'employees' => AttendanceIdentity::query()->where('workspace_id', $workspace->id)->count(),
             'waiting_days' => DB::table('attendance_rebuilds')->where('workspace_id', $workspace->id)->count(),
@@ -164,15 +165,21 @@ class OfficeController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function employees(Request $request)
+    public function employees(Request $request, BiotimeCommands $commands)
     {
         $this->requirePermission($request, Permissions::ATTENDANCE_SETUP);
         $workspace = $this->workspace($request);
         $names = $workspace->members()->get(['users.id', 'users.name'])->groupBy(fn (User $user) => $this->nameKey($user->name));
         $employees = AttendanceIdentity::query()->where('workspace_id', $workspace->id)->withCount('punches')->orderBy('name')->get();
+        $takesChanges = $employees->pluck('biotime_server_id')->unique()->mapWithKeys(fn ($id) => [$id => $commands->takesChanges($id)]);
+        // The newest one of each, while it is under way or after it failed.
+        $changes = BiotimeCommand::query()
+            ->whereIn('id', BiotimeCommand::query()->selectRaw('max(id)')->where('workspace_id', $workspace->id)
+                ->whereNotNull('attendance_identity_id')->where('status', '!=', BiotimeCommand::CANCELLED)->groupBy('attendance_identity_id'))
+            ->where('status', '!=', BiotimeCommand::DONE)->get()->keyBy('attendance_identity_id');
 
         return response()->json([
-            'employees' => $employees->map(function (AttendanceIdentity $identity) use ($names) {
+            'employees' => $employees->map(function (AttendanceIdentity $identity) use ($names, $takesChanges, $changes) {
                 $same = $names->get($this->nameKey($identity->name));
 
                 return [
@@ -183,6 +190,8 @@ class OfficeController extends ApiController
                     'punches' => $identity->punches_count,
                     'user_id' => $identity->user_id,
                     'blocked' => $identity->blocked_at !== null,
+                    'takes_changes' => $takesChanges[$identity->biotime_server_id],
+                    'change' => $changes->get($identity->id)?->summary(),
                     // Only a suggestion: two people can share a name.
                     'suggested_user_id' => $identity->user_id === null && $same?->count() === 1 ? $same->first()->id : null,
                 ];

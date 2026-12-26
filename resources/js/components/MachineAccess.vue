@@ -54,7 +54,7 @@ const sameNamed = ref([]);
 const summary = computed(() => {
     if (isOpen(change.value) || failed.value) return changeText(change.value);
     if (!access.value.on_machine) return 'Not on the machine.';
-    if (blocked.value) return 'Blocked in BioTime.';
+    if (blocked.value) return 'Blocked in BioTime. Settings, Attendance can allow them again.';
     const names = access.value.offices.filter((row) => access.value.employees.some((item) => item.office_ids?.includes(row.id))).map((row) => row.name);
 
     return `BioTime ID ${access.value.employees.map((row) => row.code).join(', ')}${names.length ? ` · ${names.join(', ')}` : ''}`;

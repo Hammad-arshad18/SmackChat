@@ -58,6 +58,11 @@ class BiotimeCommands
         $identities = AttendanceIdentity::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->lockForUpdate()->get();
         foreach ($identities as $identity) {
             $identity->update(['user_id' => null, 'former_user_id' => $user->id]);
+            if ($this->takenOff($identity)) {
+                $outcome = $outcome === 'none' ? 'blocked' : $outcome;
+
+                continue;
+            }
             $this->cancelWaiting($identity);
             // Blocked already, unless the office is bringing them back at this moment.
             $busy = BiotimeCommand::query()->open()->where('attendance_identity_id', $identity->id)->exists();
@@ -89,13 +94,54 @@ class BiotimeCommands
         foreach ($identities as $identity) {
             $identity->update(['user_id' => $user->id, 'former_user_id' => null]);
             $this->machine->enqueueIdentity($identity, $user->id);
+            // They were off the machine before they left, so coming back does not put them on it.
+            if ($this->takenOff($identity)) {
+                continue;
+            }
             // Not collected yet: there is nothing to undo.
             $this->cancelWaiting($identity);
-            $blocking = BiotimeCommand::query()->open()->where('attendance_identity_id', $identity->id)->where('type', BiotimeCommand::BLOCK)->exists();
-            if (($blocking || $identity->blocked_at !== null) && $this->takesChanges($identity->biotime_server_id)) {
+            if (($this->blocking($identity) || $identity->blocked_at !== null) && $this->takesChanges($identity->biotime_server_id)) {
                 $this->restore($identity, $user, null);
             }
         }
+    }
+
+    /**
+     * Takes one BioTime employee off the machines, whether or not they are anyone here. A person
+     * they are matched to stays in the workspace.
+     */
+    public function takeOff(AttendanceIdentity $identity, User $by): void
+    {
+        DB::transaction(function () use ($identity, $by) {
+            $identity = AttendanceIdentity::query()->lockForUpdate()->findOrFail($identity->id);
+            $last = $this->lastBlockOrRestore($identity);
+            $open = $last !== null && in_array($last->status, BiotimeCommand::OPEN, true);
+            abort_if($open ? $last->type === BiotimeCommand::BLOCK : $identity->blocked_at !== null, 422, $identity->name.' is already off the machine, or being removed.');
+            abort_unless($this->takesChanges($identity->biotime_server_id), 422, 'The connector does not let SmackChat change BioTime.');
+
+            $this->cancelWaiting($identity);
+            $this->block($identity, $identity->user, $by, true);
+        });
+    }
+
+    /** Gives a BioTime employee the machines they had before they were blocked. */
+    public function putBack(AttendanceIdentity $identity, User $by): void
+    {
+        DB::transaction(function () use ($identity, $by) {
+            $identity = AttendanceIdentity::query()->lockForUpdate()->findOrFail($identity->id);
+            $last = $this->lastBlockOrRestore($identity);
+            $open = $last !== null && in_array($last->status, BiotimeCommand::OPEN, true);
+            abort_if($open ? $last->type === BiotimeCommand::RESTORE : $identity->blocked_at === null, 422, $identity->name.' is already on the machine, or being brought back.');
+            abort_unless($this->takesChanges($identity->biotime_server_id), 422, 'The connector does not let SmackChat change BioTime.');
+
+            // Not collected yet: there is nothing to undo.
+            $this->cancelWaiting($identity);
+            if ($identity->blocked_at !== null || $this->blocking($identity)) {
+                $this->restore($identity, $identity->user, $by);
+            } else {
+                $this->ably->announce($identity->workspace_id, 'attendance.changed');
+            }
+        });
     }
 
     /** Puts someone who is not in BioTime there, as an employee of the office's machines. */
@@ -143,9 +189,9 @@ class BiotimeCommands
             foreach ($identities as $identity) {
                 $offices = $this->officesOn($identity->biotime_server_id);
                 $chosen = $this->areasOf($offices->intersect($officeIds));
-                abort_if($chosen === [], 422, 'Choose at least one office with a machine. To take someone off every machine, remove them from the workspace.');
+                abort_if($chosen === [], 422, 'Choose at least one office with a machine. To take someone off every machine, remove them in Settings, Attendance.');
                 abort_unless($this->takesChanges($identity->biotime_server_id), 422, 'The connector does not let SmackChat change BioTime.');
-                abort_if($identity->blocked_at !== null, 422, 'This person is blocked in BioTime.');
+                abort_if($identity->blocked_at !== null || $this->blocking($identity), 422, 'This person is blocked in BioTime.');
 
                 $this->cancelWaiting($identity, BiotimeCommand::AREAS);
                 $this->ask($workspace->id, $identity->biotime_server_id, $identity, $user, $by, BiotimeCommand::AREAS, $identity->code, $identity->name, [
@@ -286,7 +332,7 @@ class BiotimeCommands
             self::mail(
                 $command->workspace,
                 $command->name.' may still be able to use the attendance machine',
-                $command->name.' (BioTime ID '.$command->code.') left '.$command->workspace->name.', but '
+                'SmackChat was asked to block '.$command->name.' (BioTime ID '.$command->code.') at '.$command->workspace->name.', but '
                 .($command->status === BiotimeCommand::FAILED ? 'blocking them in BioTime failed.' : 'the office computer has not blocked them in BioTime yet. Check that it is on and has internet.')
                 ."\n\nTo do it by hand, move them in BioTime to an area that has no machine, or resign them with Attendance ticked. SmackChat, Settings, Attendance shows what happened.",
             );
@@ -324,14 +370,39 @@ class BiotimeCommands
 
     // ---- inside -------------------------------------------------------------------------------
 
-    private function block(AttendanceIdentity $identity, ?User $user, ?User $by): void
+    /** @param  bool  $only  only the machine: they did not leave the workspace */
+    private function block(AttendanceIdentity $identity, ?User $user, ?User $by, bool $only = false): void
     {
         // What to give back. The connector may correct it with what BioTime says at that moment.
-        $identity->update(['blocked_areas' => $identity->areas]);
-        $this->ask($identity->workspace_id, $identity->biotime_server_id, $identity, $user, $by, BiotimeCommand::BLOCK, $identity->code, $identity->name, []);
+        // Someone who is blocked now is in the area for that, which is nothing to give back.
+        if ($identity->blocked_at === null) {
+            $identity->update(['blocked_areas' => $identity->areas]);
+        }
+        $this->ask($identity->workspace_id, $identity->biotime_server_id, $identity, $user, $by, BiotimeCommand::BLOCK, $identity->code, $identity->name, $only ? ['only_machine' => true] : []);
     }
 
-    private function restore(AttendanceIdentity $identity, User $user, ?User $by): void
+    private function blocking(AttendanceIdentity $identity): bool
+    {
+        return BiotimeCommand::query()->open()->where('attendance_identity_id', $identity->id)->where('type', BiotimeCommand::BLOCK)->exists();
+    }
+
+    private function lastBlockOrRestore(AttendanceIdentity $identity): ?BiotimeCommand
+    {
+        return BiotimeCommand::query()->where('attendance_identity_id', $identity->id)
+            ->whereIn('type', [BiotimeCommand::BLOCK, BiotimeCommand::RESTORE])->where('status', '!=', BiotimeCommand::CANCELLED)
+            ->latest('id')->first();
+    }
+
+    /** Off the machine because someone said so, not because they left. */
+    private function takenOff(AttendanceIdentity $identity): bool
+    {
+        $last = $this->lastBlockOrRestore($identity);
+
+        return $last?->type === BiotimeCommand::BLOCK && ($last->payload['only_machine'] ?? false)
+            && (in_array($last->status, BiotimeCommand::OPEN, true) || ($last->status === BiotimeCommand::DONE && $identity->blocked_at !== null));
+    }
+
+    private function restore(AttendanceIdentity $identity, ?User $user, ?User $by): void
     {
         $this->ask($identity->workspace_id, $identity->biotime_server_id, $identity, $user, $by, BiotimeCommand::RESTORE, $identity->code, $identity->name, []);
     }
@@ -358,7 +429,8 @@ class BiotimeCommands
     /** What the connector is told. Areas to give back are looked up as late as possible: a block before it may have just reported them. */
     public function instruction(BiotimeCommand $command): array
     {
-        $payload = $command->payload;
+        // Why someone is blocked is not the connector's concern.
+        $payload = $command->type === BiotimeCommand::BLOCK ? [] : $command->payload;
         if ($command->type === BiotimeCommand::RESTORE) {
             $identity = $command->identity;
             $areas = $identity?->blocked_areas ?: [];

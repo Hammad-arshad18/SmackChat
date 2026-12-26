@@ -192,9 +192,10 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 
 - A machine knows the people in its BioTime area. So blocking is moving someone to the area "Not Authorized", which must have no machine, and bringing back is giving them the areas they had (`attendance_identities.blocked_areas`). BioTime 8.5 has no reinstate or resync call, and refused its resign call when this was built (December 2026). Only create and `adjust_area` are used.
 - Leaving the workspace in any way blocks: removed (`DELETE /members/{user}`, `block_on_machine` false to leave the machine alone; the answer has `machine`: `blocked`, `by_hand` or `none`), left, or account deleted. `former_user_id` remembers who it was, so rejoining matches them again and brings them back.
+- `DELETE|PUT /attendance/employees/{identity}/machine` takes one BioTime employee off the machines and puts them back, matched to someone or not (Settings → Attendance → Machine employees). Nobody leaves the workspace by it. Such a block has `only_machine` in its payload, and rejoining does not undo it: only putting them back does.
 - A change is handed out again when no answer comes in 5 minutes, one at a time for each employee, oldest first. So the connector looks before it acts, and an answer counts once.
 - `blocked_at` is set when BioTime has done it. Say "Blocked in BioTime", never "blocked on the machine": one that is offline may not know yet. A punch more than 10 minutes after the block mails the owner once, and so does a block that failed or waited an hour (`smackchat:check-connectors`).
-- `GET|POST /members/{user}/machine`, `PUT …/machine/offices` and `POST /attendance/changes/{id}/retry` need `attendance.setup`. Someone with only `people.remove` gets just what removing will do.
+- `GET|POST /members/{user}/machine`, `PUT …/machine/offices`, `DELETE|PUT /attendance/employees/{identity}/machine` and `POST /attendance/changes/{id}/retry` need `attendance.setup`. Someone with only `people.remove` gets just what removing will do.
 - Names and departments go to BioTime once, when someone is added. Neither side overwrites the other after that.
 
 ## Leave

@@ -4,7 +4,7 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MachineOffices from '@/components/MachineOffices.vue';
-import { changeLabel, changeText } from '@/lib/machine';
+import { changeLabel, changeText, isOpen } from '@/lib/machine';
 import { createPoll } from '@/lib/poll';
 import { useOfficeStore } from '@/stores/office';
 import { timeAgo } from '@/time';
@@ -23,13 +23,13 @@ const token = ref('');
 const tokenOffice = ref(null);
 const newServer = ref(false);
 const copied = ref(false);
-const onlyUnmatched = ref(true);
+const shown = ref('unmatched');
 const search = ref('');
 const moved = ref(null);
 // The connector reports every minute, so the page keeps up by itself.
 const poll = createPoll(async () => {
     if (!await load(true)) throw new Error('Offices did not load.');
-}, ({ hidden }) => (hidden ? null : 30000));
+}, ({ hidden }) => (hidden ? null : employees.value.some((row) => isOpen(row.change)) ? 15000 : 30000));
 
 const types = [
     { label: 'SmackChat', value: 'app' },
@@ -54,11 +54,17 @@ const people = computed(() => office.members.map((person) => ({ id: person.id, n
 const firstOfficeId = computed(() => offices.value[0]?.id);
 const officeOf = (person) => person.office_id ?? firstOfficeId.value;
 const suggestions = computed(() => employees.value.filter((row) => !row.user_id && !row.blocked && row.suggested_user_id));
+const filters = [
+    { label: 'Not matched', value: 'unmatched' },
+    { label: 'All', value: 'all' },
+    { label: 'Removed', value: 'removed' },
+];
+const nobody = { unmatched: 'Everyone is matched.', all: 'Nobody is on the machine.', removed: 'Nobody has been removed from the machine.' };
 const shownEmployees = computed(() => {
     const needle = search.value.trim().toLowerCase();
 
     return employees.value
-        .filter((row) => !onlyUnmatched.value || (!row.user_id && !row.blocked))
+        .filter((row) => row.blocked === (shown.value === 'removed') && (shown.value !== 'unmatched' || !row.user_id))
         .filter((row) => !needle || `${row.name} ${row.code} ${row.department || ''}`.toLowerCase().includes(needle));
 });
 
@@ -74,7 +80,7 @@ async function load(quiet = false) {
     try {
         const { data: next } = await api.get(url('offices'));
         const more = next.employees !== data.value?.employees || next.unmatched !== data.value?.unmatched
-            || next.changes.some((row, index) => row.status !== data.value?.changes[index]?.status);
+            || next.changes.some((row, index) => row.id !== data.value?.changes[index]?.id || row.status !== data.value.changes[index].status);
         data.value = next;
         failed.value = '';
         if (more) await loadEmployees();
@@ -232,6 +238,34 @@ const retry = (row) => change(`change-${row.id}`, async () => {
     await load(true);
 }, 'The office computer will try again.');
 
+const canTakeOff = (row) => row.takes_changes && !row.blocked && !isOpen(row.change);
+// Also while a removal is on its way: it is called off, or undone right after.
+const canPutBack = (row) => row.takes_changes && (isOpen(row.change) ? row.change.type === 'block' : row.blocked);
+
+async function changeMachine(row, action, done) {
+    if (await change(`machine-${row.id}`, action, done)) {
+        await Promise.all([load(true), loadEmployees()]);
+        poll.retime();
+    }
+}
+
+function takeOff(row) {
+    const person = people.value.find((item) => item.id === row.user_id);
+    confirm.require({
+        header: `Remove ${row.name} from the machine?`,
+        message: `They are blocked in BioTime, so they can no longer punch or open a door with it. A machine that is offline may still accept them until it is back. ${person ? `${person.name} stays in SmackChat. ` : ''}Their old punches are kept, and you can allow them again under Removed.`,
+        acceptLabel: 'Remove from machine',
+        rejectLabel: 'Cancel',
+        acceptProps: { severity: 'danger' },
+        rejectProps: { severity: 'secondary', text: true },
+        accept: () => changeMachine(row, () => api.delete(url(`attendance/employees/${row.id}/machine`)), 'The office computer will block them in BioTime, usually within a minute.'),
+    });
+}
+
+const putBack = (row) => changeMachine(row, () => api.put(url(`attendance/employees/${row.id}/machine`)), isOpen(row.change)
+    ? `${row.name} keeps their access.`
+    : 'The office computer will bring them back. If the machine does not know their finger or face, register it again.');
+
 const machineState = (item) => (item.online === null
     ? { label: 'Not known', severity: 'secondary' }
     : item.online ? { label: 'Online', severity: 'success' } : { label: 'Offline', severity: 'danger' });
@@ -381,23 +415,27 @@ function importText(run) {
             <header class="settings-card-head">
                 <div>
                     <h2>Machine employees</h2>
-                    <p>Say who each BioTime employee is. Their punches are kept meanwhile, and their days appear once matched.</p>
+                    <p>Say who each BioTime employee is, and their days appear here. Remove anyone who should not use the machine.</p>
                 </div>
                 <Tag :value="data.unmatched ? `${data.unmatched} not matched` : 'All matched'" :severity="data.unmatched ? 'warn' : 'success'" />
             </header>
             <div class="employee-tools">
                 <InputText v-model="search" placeholder="Search name or code" aria-label="Search employees" />
-                <label class="employee-toggle"><ToggleSwitch v-model="onlyUnmatched" /> Only not matched</label>
+                <SelectButton v-model="shown" :options="filters" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Which employees to show" />
                 <Button v-if="suggestions.length" :label="`Accept ${suggestions.length} same-name ${suggestions.length === 1 ? 'match' : 'matches'}`" icon="pi pi-check" size="small" severity="secondary" outlined :loading="busy === 'suggestions'" @click="acceptSuggestions" />
             </div>
             <ul class="employee-list">
                 <li v-for="row in shownEmployees" :key="row.id">
                     <div class="setting-copy">
                         <strong>{{ row.name }}</strong>
-                        <small>Code {{ row.code }}<template v-if="row.blocked"> · Blocked</template><template v-if="row.department"> · {{ row.department }}</template> · {{ row.punches.toLocaleString() }} {{ row.punches === 1 ? 'punch' : 'punches' }}</small>
+                        <small>Code {{ row.code }}<template v-if="row.department"> · {{ row.department }}</template> · {{ row.punches.toLocaleString() }} {{ row.punches === 1 ? 'punch' : 'punches' }}</small>
+                        <small v-if="isOpen(row.change)">{{ changeText(row.change) }}</small>
+                        <small v-else-if="row.change" class="office-problem">{{ changeLabel(row.change).text }}. {{ changeText(row.change) }}</small>
                     </div>
                     <div class="employee-match">
+                        <Tag v-if="row.blocked && !isOpen(row.change)" value="Blocked in BioTime" severity="secondary" />
                         <Select
+                            v-else
                             :model-value="row.user_id"
                             :options="people"
                             option-label="name"
@@ -412,9 +450,14 @@ function importText(run) {
                         />
                         <Button v-if="!row.user_id && row.suggested_user_id" :label="`${people.find((person) => person.id === row.suggested_user_id)?.name}?`" size="small" text @click="match(row, row.suggested_user_id)" />
                     </div>
+                    <div class="employee-machine">
+                        <Tag v-if="isOpen(row.change)" :value="changeLabel(row.change).text" :severity="changeLabel(row.change).severity" />
+                        <Button v-if="canTakeOff(row)" label="Remove" size="small" severity="danger" text :aria-label="`Remove ${row.name} from the machine`" :loading="busy === `machine-${row.id}`" @click="takeOff(row)" />
+                        <Button v-else-if="canPutBack(row)" :label="isOpen(row.change) ? 'Undo' : 'Allow again'" size="small" severity="secondary" text :aria-label="isOpen(row.change) ? `Keep ${row.name} on the machine` : `Allow ${row.name} on the machine again`" :loading="busy === `machine-${row.id}`" @click="putBack(row)" />
+                    </div>
                 </li>
             </ul>
-            <p v-if="!shownEmployees.length" class="fine">{{ search ? 'Nobody matches that search.' : 'Everyone is matched.' }}</p>
+            <p v-if="!shownEmployees.length" class="fine">{{ search ? 'Nobody matches that search.' : nobody[shown] }}</p>
         </section>
 
         <section v-if="offices.length > 1" class="panel settings-card">
