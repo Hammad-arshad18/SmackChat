@@ -157,6 +157,79 @@ class E2eController extends ApiController
         return response()->json(['channels' => $saved]);
     }
 
+    /**
+     * Every conversation the person can read, with what this device needs of each key: its own
+     * copy, whether there is a key yet, and the devices still without one. A page load asks this
+     * once instead of once for each conversation. Nobody else's copy of a key is in the answer.
+     */
+    public function index(Request $request)
+    {
+        $workspace = $this->workspace($request);
+        $user = $request->user();
+        $deviceId = (int) $request->validate(['device' => ['required', 'integer']])['device'];
+
+        if (! E2eDevice::query()->whereKey($deviceId)->where('user_id', $user->id)->exists()) {
+            throw ValidationException::withMessages(['device' => 'This device is not registered.']);
+        }
+
+        // The same conversations the channel list shows.
+        $channels = Channel::query()
+            ->where('workspace_id', $workspace->id)
+            ->where(fn ($query) => $query
+                ->where('type', Channel::PUBLIC)
+                ->orWhereHas('members', fn ($members) => $members->where('user_id', $user->id)))
+            ->orderBy('id')
+            ->get(['id', 'type']);
+        $ids = $channels->pluck('id');
+
+        $everyone = DB::table('workspace_members')->where('workspace_id', $workspace->id)->pluck('user_id');
+        $inChannel = DB::table('channel_user')
+            ->whereIn('channel_id', $channels->reject->isOpen()->pluck('id'))
+            ->get(['channel_id', 'user_id'])
+            ->groupBy('channel_id');
+        $devices = E2eDevice::query()
+            ->whereIn('user_id', $everyone->merge($inChannel->flatten(1)->pluck('user_id'))->unique())
+            ->orderBy('id')
+            ->get(['id', 'user_id', 'public_key']);
+        $devicesOf = $devices->groupBy('user_id')->map->pluck('id');
+        $devicesOfAll = fn ($userIds) => collect($userIds)->flatMap(fn ($userId) => $devicesOf->get($userId, []))->sort()->values();
+        $forEveryone = $devicesOfAll($everyone);
+
+        // Which devices hold a key, without the keys themselves.
+        $holders = [];
+        foreach (ChannelKeyWrap::query()->whereIn('channel_id', $ids)->toBase()->get(['channel_id', 'device_id']) as $wrap) {
+            $holders[$wrap->channel_id][$wrap->device_id] = true;
+        }
+        $own = ChannelKeyWrap::query()->whereIn('channel_id', $ids)->where('device_id', $deviceId)->pluck('wrapped', 'channel_id');
+        $backedUp = E2eChannelBackup::query()->where('user_id', $user->id)->whereIn('channel_id', $ids)->pluck('channel_id')->flip();
+
+        $wanted = [];
+        $answer = $channels->map(function (Channel $channel) use ($forEveryone, $devicesOfAll, $inChannel, $holders, $own, $backedUp, &$wanted) {
+            $in = $channel->isOpen() ? $forEveryone : $devicesOfAll($inChannel->get($channel->id, collect())->pluck('user_id'));
+            $missing = $in->reject(fn (int $id) => isset($holders[$channel->id][$id]))->values();
+            $wanted += $missing->flip()->all();
+
+            return [
+                'id' => $channel->id,
+                'wrap' => $own->get($channel->id),
+                // Someone in the conversation has the key, so this device waits for it and makes none.
+                'started' => $missing->count() < $in->count(),
+                'missing' => $missing->all(),
+                'backed_up' => $backedUp->has($channel->id),
+            ];
+        });
+
+        return response()->json([
+            // Only the devices a key still has to be given to.
+            'devices' => $devices->filter(fn (E2eDevice $device) => isset($wanted[$device->id]))->map(fn (E2eDevice $device) => [
+                'id' => $device->id,
+                'user_id' => $device->user_id,
+                'public_key' => $device->public_key,
+            ])->values(),
+            'channels' => $answer->values(),
+        ]);
+    }
+
     public function show(Request $request, string $workspace, string $channel, ChannelAccess $access)
     {
         $model = $access->find($this->workspace($request), $channel);

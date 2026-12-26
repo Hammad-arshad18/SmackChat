@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\RegistrationCodeMail;
 use App\Models\AttendanceDay;
+use App\Models\Channel;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\AblyPublisher;
@@ -16,6 +17,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -1637,6 +1639,89 @@ class OfficeChatTest extends TestCase
                 'wrapped' => E2eSealer::wrap($fake, base64_decode($device['public_key']), $intruder->deviceId()),
             ]],
         ])->assertStatus(409);
+    }
+
+    public function test_one_request_says_what_a_device_needs_of_every_conversation_key(): void
+    {
+        $owner = $this->openOffice();
+        $grace = User::factory()->create(['email' => 'grace@northwind.test']);
+        $outsider = User::factory()->create(['email' => 'outsider@northwind.test']);
+        $workspace = $owner->currentWorkspace;
+        app(WorkspaceProvisioner::class)->admit($workspace, $grace, 'member');
+        app(WorkspaceProvisioner::class)->admit($workspace, $outsider, 'member');
+        $dm = $this->actingAs($owner, 'sanctum')->postJson("/api/workspaces/{$workspace->slug}/dms", ['user_id' => $grace->id])->assertOk()->json('slug');
+        $phone = $this->party($grace);
+        $other = $this->party($outsider);
+        $first = $this->party($owner);
+        $first->send($this, $workspace->slug, 'general', 'For everyone.')->assertCreated();
+        $first->send($this, $workspace->slug, $dm, 'For Grace alone.')->assertCreated();
+        // A second browser of Grace's, which nobody has given a key yet.
+        $this->actingAs($grace, 'sanctum');
+        $laptop = E2eParty::register($this);
+        $url = "/api/workspaces/{$workspace->slug}/keys";
+        $ids = Channel::query()->where('workspace_id', $workspace->id)->pluck('id', 'slug');
+
+        $answer = $this->getJson($url.'?device='.$phone->deviceId())->assertOk();
+        $channels = collect($answer->json('channels'))->keyBy('id');
+        // Timesheets is not hers to read.
+        $this->assertEqualsCanonicalizing([$ids['general'], $ids[$dm]], $channels->keys()->all());
+        $this->assertSame([$laptop->deviceId()], array_column($answer->json('devices'), 'id'));
+        foreach (['general', $dm] as $slug) {
+            $bundle = $this->getJson("/api/workspaces/{$workspace->slug}/channels/{$slug}/keys")->assertOk()->json();
+            $wraps = collect($bundle['wraps'])->pluck('wrapped', 'device_id');
+            $this->assertSame([
+                'id' => $ids[$slug],
+                'wrap' => $wraps[$phone->deviceId()],
+                'started' => true,
+                'missing' => [$laptop->deviceId()],
+                'backed_up' => false,
+            ], $channels[$ids[$slug]]);
+            // Her own copy, and nobody else's.
+            $this->assertStringNotContainsString($wraps[$first->deviceId()], $answer->getContent());
+        }
+        // The laptop has no copy, and learns that someone else has to give it one.
+        $this->getJson($url.'?device='.$laptop->deviceId())->assertOk()
+            ->assertJsonPath('channels.0.wrap', null)->assertJsonPath('channels.0.started', true);
+
+        $phone->installVault($this, 'password');
+        $phone->backupChannel($this, $workspace->slug, 'general');
+        $backed = collect($this->getJson($url.'?device='.$phone->deviceId())->json('channels'))->pluck('backed_up', 'id');
+        $this->assertSame([true, false], [$backed[$ids['general']], $backed[$ids[$dm]]]);
+
+        // Someone else sees their own conversations, never the DM.
+        $this->actingAs($outsider, 'sanctum');
+        $this->assertSame([$ids['general']], array_column($this->getJson($url.'?device='.$other->deviceId())->assertOk()->json('channels'), 'id'));
+        // A conversation without a key yet: whoever opens it first makes one for the devices in it.
+        $this->actingAs($owner, 'sanctum');
+        $timesheets = collect($this->getJson($url.'?device='.$first->deviceId())->assertOk()->json('channels'))->keyBy('id')[$ids['timesheets']];
+        $this->assertSame([null, false, [$first->deviceId()]], [$timesheets['wrap'], $timesheets['started'], $timesheets['missing']]);
+
+        // A device has to be one's own.
+        $this->getJson($url.'?device='.$phone->deviceId())->assertUnprocessable()->assertJsonValidationErrors('device');
+        $this->getJson($url)->assertUnprocessable();
+        $this->actingAs(User::factory()->create(), 'sanctum')->getJson($url.'?device=1')->assertForbidden();
+    }
+
+    public function test_asking_for_every_key_costs_the_same_however_many_conversations_there_are(): void
+    {
+        $owner = $this->openOffice();
+        $workspace = $owner->currentWorkspace;
+        $device = $this->party($owner)->deviceId();
+        $queries = function () use ($workspace, $device) {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->getJson("/api/workspaces/{$workspace->slug}/keys?device={$device}")->assertOk();
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+        $few = $queries();
+
+        foreach (range(1, 8) as $number) {
+            $this->postJson("/api/workspaces/{$workspace->slug}/channels", ['name' => "room {$number}", 'type' => $number % 2 ? 'public' : 'private'])->assertCreated();
+        }
+
+        $this->assertSame($few, $queries());
     }
 
     public function test_a_message_sent_again_with_the_same_client_id_is_saved_once(): void

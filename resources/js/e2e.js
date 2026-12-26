@@ -12,6 +12,9 @@ const missedAt = new Map();
 const keysOnTheirWay = new Map();
 const MISS_WAIT = 3000;
 let shareQueue = Promise.resolve();
+// Handing out the keys this device holds, one round after the other.
+let heldQueue = Promise.resolve();
+let backupQueue = Promise.resolve();
 let activeUserId = null;
 let identity = null;
 let masterKey = null;
@@ -217,6 +220,9 @@ export function forgetEncryption() {
     keysOnTheirWay.clear();
     shareTimers.forEach((timer) => clearTimeout(timer));
     shareTimers.clear();
+    shareQueue = Promise.resolve();
+    heldQueue = Promise.resolve();
+    backupQueue = Promise.resolve();
 }
 
 async function openVaultRecord(vault, password) {
@@ -353,6 +359,40 @@ async function bundleFor(office, channel) {
     return data;
 }
 
+/**
+ * What this device needs to know of a conversation's key: its own copy, whether anyone has one,
+ * and the devices still without. One conversation's answer and the answer for all of them
+ * (`keysFor`) are both read as this.
+ */
+function viewOf(bundle, me) {
+    return {
+        wrap: bundle.wraps.find((item) => item.device_id === me.deviceId)?.wrapped || null,
+        started: bundle.wraps.length > 0,
+        missing: bundle.devices.filter((device) => !bundle.wraps.some((item) => item.device_id === device.id)),
+        backedUp: false,
+    };
+}
+
+/**
+ * Every conversation at once, by channel id: one request where there was one for each.
+ * Null when the server could not say.
+ */
+async function keysFor(office, me) {
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/keys`, { params: { device: me.deviceId } });
+        const devices = new Map(data.devices.map((device) => [device.id, device]));
+
+        return new Map(data.channels.map((entry) => [entry.id, {
+            wrap: entry.wrap || null,
+            started: entry.started,
+            missing: entry.missing.map((id) => devices.get(id)).filter(Boolean),
+            backedUp: entry.backed_up,
+        }]));
+    } catch {
+        return null;
+    }
+}
+
 async function rememberBackup(channel, raw) {
     const master = restoreMaster(activeUserId);
     if (!master || !channel?.id || backedUpChannels.has(channel.id)) {
@@ -402,9 +442,7 @@ async function shareMissing(office, channel, raw, { force = false } = {}) {
         return;
     }
 
-    // Ably says when someone needs a key (`keys.needed`), so looking is only a safety net.
-    const recheck = realtimeConnected() ? 600000 : 60000;
-    if (!force && Date.now() - (shareCheckedAt.get(channel.id) || 0) < recheck) {
+    if (!force && !shareDue(channel)) {
         return;
     }
 
@@ -412,19 +450,62 @@ async function shareMissing(office, channel, raw, { force = false } = {}) {
     shareCheckedAt.set(channel.id, Date.now());
 
     try {
-        await shareFromBundle(office, channel, raw, await bundleFor(office, channel));
+        const bundle = await bundleFor(office, channel);
+        await shareTo(office, channel, raw, bundle.devices.filter((device) => !bundle.wraps.some((item) => item.device_id === device.id)));
     } finally {
         shareInflight.delete(channel.id);
     }
 }
 
-async function shareFromBundle(office, channel, raw, bundle) {
+/** Ably says when someone needs a key (`keys.needed`), so looking is only a safety net. */
+function shareDue(channel) {
+    return Date.now() - (shareCheckedAt.get(channel.id) || 0) >= (realtimeConnected() ? 600000 : 60000);
+}
+
+/** Give a conversation's key to the devices that were found without it. */
+async function shareTo(office, channel, raw, missing) {
     shareCheckedAt.set(channel.id, Date.now());
-    const missing = bundle.devices.filter((device) => !bundle.wraps.some((item) => item.device_id === device.id));
 
     if (missing.length) {
         await publishWraps(office, channel, await wrapsForDevices(raw, missing));
     }
+}
+
+/** The same, in its turn: many conversations together are a burst the server has to absorb. */
+function shareInTurn(office, channel, raw, missing) {
+    shareCheckedAt.set(channel.id, Date.now());
+
+    if (missing.length) {
+        shareQueue = shareQueue.then(() => shareTo(office, channel, raw, missing)).catch(() => {});
+    }
+}
+
+/**
+ * Give the keys this device holds to whoever is missing them: one question for all the
+ * conversations, and an answer only where a device is without. When the server does not
+ * answer, nothing more is asked of it until the next round.
+ */
+function shareHeld(office, { force = false } = {}) {
+    heldQueue = heldQueue.then(async () => {
+        const due = (office?.channels || []).filter((channel) => channel?.id && channel.slug
+            && channelKeys.has(channel.id) && (force || shareDue(channel)));
+        if (!due.length || !office.slug) {
+            return;
+        }
+
+        const me = await ensureDevice(activeUserId);
+        const views = me ? await keysFor(office, me) : null;
+
+        for (const channel of views ? due : []) {
+            const raw = channelKeys.get(channel.id);
+            const view = views.get(channel.id);
+            if (raw && view) {
+                await shareTo(office, channel, raw, view.missing).catch(() => {});
+            }
+        }
+    }).catch(() => {});
+
+    return heldQueue;
 }
 
 function queueShareMissing(office, channel, raw, options = {}) {
@@ -441,11 +522,7 @@ function queueShareMissing(office, channel, raw, options = {}) {
 
 /** Someone has a new device, or joined a channel: give them the keys this device holds. */
 export function shareWithNewDevices(office) {
-    for (const channel of office?.channels || []) {
-        if (channelKeys.has(channel.id)) {
-            queueShareMissing(office, channel, channelKeys.get(channel.id), { force: true });
-        }
-    }
+    return shareHeld(office, { force: true });
 }
 
 /** A teammate handed out keys, so what was locked is worth asking for again. */
@@ -453,7 +530,7 @@ export function retryMissingKeys() {
     missedAt.clear();
 }
 
-async function recoverFromVault(office, channel, me) {
+async function recoverFromVault(office, channel, me, view) {
     const master = restoreMaster(activeUserId);
     if (!master) {
         return null;
@@ -465,9 +542,7 @@ async function recoverFromVault(office, channel, me) {
     }
 
     const raw = await openBackup(master, channel.id, data.backup.wrapped);
-    const bundle = await bundleFor(office, channel);
-    const mine = bundle.devices.filter((device) => device.user_id === me.userId
-        && !bundle.wraps.some((item) => item.device_id === device.id));
+    const mine = view.missing.filter((device) => device.user_id === me.userId);
 
     if (mine.length) {
         await publishWraps(office, channel, await wrapsForDevices(raw, mine));
@@ -476,55 +551,68 @@ async function recoverFromVault(office, channel, me) {
     return raw;
 }
 
-export async function sessionKey(office, channel, { patient = false } = {}) {
+/**
+ * A conversation's key. `view` is what the answer for all conversations said about this one,
+ * so that it is not asked for again.
+ */
+export async function sessionKey(office, channel, { patient = false, view = null } = {}) {
     if (!office?.slug || !channel?.id || !activeUserId) {
         return null;
     }
 
     if (channelKeys.has(channel.id)) {
         const cached = channelKeys.get(channel.id);
-        queueShareMissing(office, channel, cached);
-        rememberBackup(channel, cached).catch(() => {});
+        if (view) {
+            shareInTurn(office, channel, cached, view.missing);
+        } else {
+            queueShareMissing(office, channel, cached);
+        }
+        backUp(channel, cached, view);
 
         return cached;
     }
 
-    if (patient && Date.now() - (missedAt.get(channel.id) || 0) < MISS_WAIT) {
+    if (patient && !view && Date.now() - (missedAt.get(channel.id) || 0) < MISS_WAIT) {
         return null;
     }
 
     if (!keysOnTheirWay.has(channel.id)) {
-        keysOnTheirWay.set(channel.id, fetchKey(office, channel).finally(() => keysOnTheirWay.delete(channel.id)));
+        keysOnTheirWay.set(channel.id, fetchKey(office, channel, view).finally(() => keysOnTheirWay.delete(channel.id)));
     }
 
     return keysOnTheirWay.get(channel.id);
 }
 
-async function fetchKey(office, channel) {
+/** Keep a copy in the vault, in its turn, unless the server said it has one. */
+function backUp(channel, raw, view) {
+    if (view?.backedUp) {
+        backedUpChannels.add(channel.id);
+    }
+    if (backedUpChannels.has(channel.id)) {
+        return;
+    }
+
+    backupQueue = backupQueue.then(() => rememberBackup(channel, raw)).catch(() => {});
+}
+
+async function fetchKey(office, channel, given = null) {
     const me = await ensureDevice(activeUserId);
     if (!me) {
         return null;
     }
 
-    let bundle = await bundleFor(office, channel);
-    let wrap = bundle.wraps.find((item) => item.device_id === me.deviceId);
+    let view = given || viewOf(await bundleFor(office, channel), me);
 
-    if (!wrap && bundle.wraps.length === 0 && bundle.devices.some((device) => device.id === me.deviceId)) {
-        const raw = crypto.getRandomValues(new Uint8Array(32));
-        bundle = await publishWraps(office, channel, await wrapsForDevices(raw, bundle.devices));
-        wrap = bundle.wraps.find((item) => item.device_id === me.deviceId);
-
-        if (wrap) {
-            channelKeys.set(channel.id, raw);
-            await rememberBackup(channel, raw).catch(() => {});
-
-            return raw;
-        }
+    if (!view.wrap && !view.started && view.missing.some((device) => device.id === me.deviceId)) {
+        // Nobody has a key yet, so this device makes it for everyone in the conversation.
+        const made = crypto.getRandomValues(new Uint8Array(32));
+        view = viewOf(await publishWraps(office, channel, await wrapsForDevices(made, view.missing)), me);
+        // Someone may have made one in the same moment. What the server kept is the key.
     }
 
-    if (!wrap) {
+    if (!view.wrap) {
         try {
-            const recovered = await recoverFromVault(office, channel, me);
+            const recovered = await recoverFromVault(office, channel, me, view);
             if (recovered) {
                 channelKeys.set(channel.id, recovered);
                 queueShareMissing(office, channel, recovered, { force: true });
@@ -540,11 +628,11 @@ async function fetchKey(office, channel) {
         return null;
     }
 
-    const raw = await unwrapRaw(wrap.wrapped, me);
+    const raw = await unwrapRaw(view.wrap, me);
     channelKeys.set(channel.id, raw);
     // The answer above already says who is missing the key.
-    shareFromBundle(office, channel, raw, bundle).catch(() => {});
-    rememberBackup(channel, raw).catch(() => {});
+    shareInTurn(office, channel, raw, view.missing);
+    backUp(channel, raw, view);
 
     return raw;
 }
@@ -559,13 +647,29 @@ export async function syncChannelKeys(office) {
         return;
     }
 
-    for (const channel of office.channels || []) {
-        if (!channel?.id || !channel?.slug) {
+    const channels = (office.channels || []).filter((channel) => channel?.id && channel?.slug);
+    if (channels.every((channel) => channelKeys.has(channel.id))) {
+        // The office was loaded again and this device has every key already.
+        shareHeld(office);
+
+        return;
+    }
+
+    const views = await keysFor(office, me);
+    if (!views) {
+        // The server did not answer. A conversation asks for its own key when it is opened.
+        return;
+    }
+
+    for (const channel of channels) {
+        const view = views.get(channel.id);
+        if (!view) {
+            // Not in the answer: it was made or opened to this person a moment ago.
             continue;
         }
 
         try {
-            await sessionKey(office, channel, { patient: true });
+            await sessionKey(office, channel, { patient: true, view });
         } catch {
             /* keep going; locked channels retry later */
         }
@@ -573,17 +677,7 @@ export async function syncChannelKeys(office) {
 }
 
 export function shareKnownChannelKeys(office) {
-    if (!office?.slug) {
-        return;
-    }
-
-    for (const channel of office.channels || []) {
-        if (!channel?.id || !channelKeys.has(channel.id)) {
-            continue;
-        }
-
-        queueShareMissing(office, channel, channelKeys.get(channel.id));
-    }
+    return shareHeld(office);
 }
 
 export async function sealDocument(office, channel, document) {
