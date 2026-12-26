@@ -281,6 +281,105 @@ class BiotimeCommandsTest extends TestCase
         $this->actingAs($stranger)->getJson("/api/workspaces/$theirs->slug/members/{$this->owner->id}/machine")->assertNotFound();
     }
 
+    // ---- off the machine only -----------------------------------------------------------------
+
+    public function test_anyone_on_the_machine_can_be_taken_off_and_put_back(): void
+    {
+        $this->takeOff('24')->assertOk();
+        $this->takeOff('24')->assertUnprocessable();
+        $row = $this->row('24');
+        $this->assertSame([false, true, 'block', 'waiting'], [$row['blocked'], $row['takes_changes'], $row['change']['type'], $row['change']['status']]);
+
+        $command = $this->claim()->assertJsonCount(1, 'commands')->json('commands.0');
+        $this->assertSame(['id' => $command['id'], 'type' => 'block', 'code' => '24'], $command);
+        $this->finish($command['id'], ['status' => 'done', 'before' => [5, 9], 'areas' => [1]]);
+        $this->assertSame([true, null], [$this->row('24')['blocked'], $this->row('24')['change']]);
+        $this->actingAs($this->owner)->getJson($this->url('offices'))->assertJsonPath('unmatched', 0);
+        $this->takeOff('24')->assertUnprocessable();
+
+        $this->putBack('24')->assertOk();
+        $this->putBack('24')->assertUnprocessable();
+        $restore = $this->claim()->json('commands.0');
+        $this->assertSame(['restore', [5, 9]], [$restore['type'], $restore['areas']]);
+        $this->finish($restore['id'], ['status' => 'done', 'before' => [1], 'areas' => [5, 9]]);
+        $this->assertFalse($this->row('24')['blocked']);
+        $this->putBack('24')->assertUnprocessable();
+    }
+
+    public function test_changing_ones_mind_before_the_office_heard_of_it_leaves_nothing_to_do(): void
+    {
+        $this->takeOff('24')->assertOk();
+        $this->putBack('24')->assertOk();
+        $this->claim()->assertJsonCount(0, 'commands');
+        $this->assertNull($this->row('24')['change']);
+    }
+
+    public function test_changing_ones_mind_while_the_office_does_it_undoes_it_after(): void
+    {
+        $this->takeOff('24')->assertOk();
+        $block = $this->claim()->json('commands.0.id');
+        $this->putBack('24')->assertOk();
+        $this->finish($block, ['status' => 'done', 'before' => [5], 'areas' => [1]]);
+        $this->claim()->assertJsonPath('commands.0.type', 'restore')->assertJsonPath('commands.0.areas', [5]);
+    }
+
+    public function test_someone_taken_off_stays_in_the_workspace_and_off_the_machine_until_put_back(): void
+    {
+        $this->takeOff('7')->assertOk();
+        $this->actingAs($this->owner)->putJson($this->url("members/{$this->worker->id}/machine/offices"), ['office_ids' => [$this->office->id]])->assertUnprocessable();
+        $this->finish($this->claim()->json('commands.0.id'), ['status' => 'done', 'before' => [5], 'areas' => [1]]);
+        $this->assertSame($this->worker->id, $this->identity()->user_id);
+        $this->assertTrue(WorkspaceMember::query()->where('user_id', $this->worker->id)->exists());
+
+        // Leaving and rejoining is not a way back onto the machine.
+        $this->remove()->assertJsonPath('machine', 'blocked');
+        $this->rejoin();
+        $this->claim()->assertJsonCount(0, 'commands');
+        $this->assertNotNull($this->identity()->blocked_at);
+        $this->assertSame($this->worker->id, $this->identity()->user_id);
+
+        $this->putBack('7')->assertOk();
+        $this->claim()->assertJsonPath('commands.0.type', 'restore')->assertJsonPath('commands.0.areas', [5]);
+    }
+
+    public function test_leaving_before_the_office_heard_of_it_still_takes_them_off(): void
+    {
+        $this->takeOff('7')->assertOk();
+        $this->remove()->assertJsonPath('machine', 'blocked');
+        $this->rejoin();
+        $this->claim()->assertJsonCount(1, 'commands')->assertJsonPath('commands.0.type', 'block');
+    }
+
+    public function test_blocking_again_after_a_failed_way_back_keeps_what_they_had(): void
+    {
+        $this->takeOff('24');
+        $this->finish($this->claim()->json('commands.0.id'), ['status' => 'done', 'before' => [5], 'areas' => [1]]);
+        $this->putBack('24')->assertOk();
+        $restore = $this->claim()->json('commands.0.id');
+        $this->takeOff('24')->assertOk();
+        $this->finish($restore, ['status' => 'failed', 'error' => 'refused']);
+        // Already there, so the connector has nothing to say about before.
+        $this->finish($this->claim()->json('commands.0.id'), ['status' => 'done', 'areas' => [1]]);
+        $this->putBack('24')->assertOk();
+        $this->claim()->assertJsonPath('commands.0.areas', [5]);
+    }
+
+    public function test_taking_someone_off_needs_the_permission_the_workspace_and_the_connector(): void
+    {
+        $id = $this->identity('24')->id;
+        $this->actingAs($this->worker)->deleteJson($this->url("attendance/employees/$id/machine"))->assertForbidden();
+        $this->actingAs($this->worker)->putJson($this->url("attendance/employees/$id/machine"))->assertForbidden();
+        $stranger = User::factory()->create();
+        $theirs = app(WorkspaceProvisioner::class)->create($stranger, 'Elsewhere', 'UTC');
+        $this->actingAs($stranger)->deleteJson("/api/workspaces/$theirs->slug/attendance/employees/$id/machine")->assertNotFound();
+        $this->actingAs($stranger)->putJson("/api/workspaces/$theirs->slug/attendance/employees/$id/machine")->assertNotFound();
+
+        $this->heartbeat(['changes_allowed' => false]);
+        $this->assertFalse($this->row('24')['takes_changes']);
+        $this->takeOff('24')->assertUnprocessable();
+        $this->assertSame(0, BiotimeCommand::query()->count());
+    }
+
     // ---- telling the owner --------------------------------------------------------------------
 
     public function test_the_owner_is_told_once_when_a_block_fails_or_waits_too_long(): void
@@ -392,6 +491,21 @@ class BiotimeCommandsTest extends TestCase
     private function remove(): TestResponse
     {
         return $this->actingAs($this->owner)->deleteJson($this->url("members/{$this->worker->id}"))->assertOk();
+    }
+
+    private function takeOff(string $code): TestResponse
+    {
+        return $this->actingAs($this->owner)->deleteJson($this->url("attendance/employees/{$this->identity($code)->id}/machine"));
+    }
+
+    private function putBack(string $code): TestResponse
+    {
+        return $this->actingAs($this->owner)->putJson($this->url("attendance/employees/{$this->identity($code)->id}/machine"));
+    }
+
+    private function row(string $code): array
+    {
+        return collect($this->actingAs($this->owner)->getJson($this->url('attendance/employees'))->assertOk()->json('employees'))->firstWhere('code', $code);
     }
 
     private function rejoin(): void

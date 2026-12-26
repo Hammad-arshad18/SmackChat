@@ -65,7 +65,7 @@ async function save() {
                 </label>
             </li>
         </ul>
-        <p v-if="!chosen.length" class="fine">Choose at least one. To take someone off every machine, remove them from the workspace.</p>
+        <p v-if="!chosen.length" class="fine">Choose at least one. To take someone off every machine, remove them in Settings, Attendance.</p>
         <template #footer>
             <Button label="Cancel" text severity="secondary" @click="emit('close')" />
             <Button label="Save" icon="pi pi-check" :loading="busy" :disabled="!chosen.length" @click="save" />

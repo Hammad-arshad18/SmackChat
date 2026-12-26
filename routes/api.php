@@ -194,6 +194,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/members/{user}/machine/offices', [MachineAccessController::class, 'updateOffices'])->whereNumber('user')->middleware('throttle:presence');
         Route::post('/attendance/changes/{command}/retry', [MachineAccessController::class, 'retry'])->whereNumber('command')->middleware('throttle:presence');
         Route::get('/attendance/employees', [OfficeController::class, 'employees']);
+        Route::delete('/attendance/employees/{identity}/machine', [MachineAccessController::class, 'takeOff'])->whereNumber('identity')->middleware('throttle:messages');
+        Route::put('/attendance/employees/{identity}/machine', [MachineAccessController::class, 'putBack'])->whereNumber('identity')->middleware('throttle:messages');
         Route::put('/attendance/employees/{identity}', [OfficeController::class, 'matchEmployee'])->whereNumber('identity')->middleware('throttle:messages');
 
         Route::put('/attendance/days/{day}', [AttendanceController::class, 'correct'])->whereNumber('day')->middleware('throttle:presence');
