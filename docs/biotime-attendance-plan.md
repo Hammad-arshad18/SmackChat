@@ -190,7 +190,7 @@ These need the existing Hostinger cron (`schedule:run` every minute).
 |---|---|---|
 | `smackchat:close-days` | 5 minutes | Finish days after the cutoff and post timesheets |
 | `smackchat:build-history` | 1 minute | Turn imported punches into days, in small groups |
-| `smackchat:check-connectors` | 5 minutes | Warn the owner after 10 minutes without a heartbeat |
+| `smackchat:check-connectors` | 5 minutes | Mail the owner once about a block that failed or waited an hour. A quiet connector is only shown in Settings |
 
 ## 6. All-time history
 

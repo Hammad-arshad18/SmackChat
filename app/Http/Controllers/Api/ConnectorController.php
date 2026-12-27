@@ -200,7 +200,6 @@ class ConnectorController extends Controller
             'last_error' => isset($data['error']) ? Str::limit($data['error'], 480) : null,
             'last_seen_at' => now(),
             'synced_at' => $working ? now() : $connector->synced_at,
-            'warned_at' => null,
         ]);
         foreach ($data['machines'] ?? [] as $machine) {
             AttendanceTerminal::query()->where('office_id', $connector->office_id)->where('serial', $machine['serial'])

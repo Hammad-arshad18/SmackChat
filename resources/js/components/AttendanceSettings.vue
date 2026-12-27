@@ -351,7 +351,10 @@ function importText(run) {
                     </div>
                     <Tag v-if="row.connector" :value="statuses[row.connector.status].label" :severity="statuses[row.connector.status].severity" />
                 </div>
-                <p v-if="row.connector?.error" class="office-problem">{{ row.connector.error }}</p>
+                <p v-if="row.connector?.status === 'silent'" class="office-problem">
+                    New punches are not showing. Check that the office computer is on and has internet. Punches are kept in BioTime and arrive when it is back.
+                </p>
+                <p v-else-if="row.connector?.error" class="office-problem">{{ row.connector.error }}</p>
                 <ul v-if="row.terminals.length" class="machine-list">
                     <li v-for="item in row.terminals" :key="item.serial">
                         <span>{{ item.name }}<small v-if="item.last_activity_at"> · seen {{ timeAgo(item.last_activity_at) }}</small></span>
