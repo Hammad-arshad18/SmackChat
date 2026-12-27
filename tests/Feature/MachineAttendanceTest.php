@@ -627,7 +627,7 @@ class MachineAttendanceTest extends TestCase
 
     // ---- around it ---------------------------------------------------------------------------
 
-    public function test_the_owner_is_told_once_when_a_machine_office_goes_quiet(): void
+    public function test_a_quiet_connector_shows_in_settings_and_is_not_mailed(): void
     {
         $token = $this->machineOffice();
         $beat = fn () => $this->connector($token, 'POST', 'heartbeat', ['version' => '0.1.0', 'biotime_ok' => true, 'paused' => false, 'error' => null])->assertOk();
@@ -638,13 +638,10 @@ class MachineAttendanceTest extends TestCase
         $before = $sent();
         $this->travel(11)->minutes();
         Artisan::call('smackchat:check-connectors');
-        Artisan::call('smackchat:check-connectors');
         $this->assertSame('silent', $status());
-        $this->assertSame($before + 1, $sent());
+        $this->assertSame($before, $sent());
         $beat();
-        $this->travel(11)->minutes();
-        Artisan::call('smackchat:check-connectors');
-        $this->assertSame($before + 2, $sent());
+        $this->assertSame('working', $status());
     }
 
     public function test_offices_are_the_owners_to_change_and_stay_in_their_workspace(): void

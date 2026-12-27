@@ -184,6 +184,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - One punch all day is `missing_checkout` with zero hours. Hours are never guessed. A manager corrects it (`PUT attendance/days/{day}`), and a corrected day is never rebuilt.
 - History builds days only up to the import's `until`, posts and notifies nothing, and marks a day SmackChat already had as `needs_review`.
 - `events()` on a day leaves out superseded events; `allEvents()` has them all.
+- A connector that has not called for 10 minutes is `silent`: Settings → Attendance shows "Not connected" and what to check. It is never mailed, because an office computer can drop out many times a day.
 - `offices` → `terminals[].online` comes from the machine's `last_activity_at` in the heartbeat. It is null while the connector is quiet: then nobody knows.
 - The workspace event `attendance.changed` reaches every member, so it carries no data. Managers reload the floor on it.
 

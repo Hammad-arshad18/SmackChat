@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 /** One office token, and the PC that uses it. */
 class AttendanceConnector extends Model
 {
-    /** Silent for longer than this and the owner is told. It calls every minute. */
+    /** Silent for longer than this and Settings shows it as not connected. It calls every minute. */
     public const SILENT_MINUTES = 10;
 
     protected $fillable = [
@@ -29,7 +29,6 @@ class AttendanceConnector extends Model
         'biotime_ok',
         'paused',
         'last_error',
-        'warned_at',
         'revoked_at',
     ];
 
@@ -43,7 +42,6 @@ class AttendanceConnector extends Model
             'changes_allowed' => 'boolean',
             'biotime_ok' => 'boolean',
             'paused' => 'boolean',
-            'warned_at' => 'datetime',
             'revoked_at' => 'datetime',
         ];
     }
