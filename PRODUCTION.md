@@ -41,6 +41,20 @@ business decisions that cannot live in the repository. Work top to bottom.
 7. **Health** — point the uptime monitor at `/up`. It fails when MySQL is
    unreachable.
 
+## Where it runs
+
+- The site is `https://wssmanagement.com` on Hostinger. The app is in
+  `~/domains/wssmanagement.com/smackchat`, and that site's `public_html` is a link to
+  its `public` folder. CI deploys there (`SSH_DEPLOY_PATH`).
+- `chat.lbycargo.com` was the address before. Its pages forward to the new one, and
+  `/api` is still answered there by the same app: office connectors keep the address
+  that is in their token and do not follow redirects, and mobile apps built before the
+  move have it built in. Keep that subdomain until every office has a new token and
+  everyone has a newer app.
+- After changing the address: put it in `APP_URL` and `SANCTUM_STATEFUL_DOMAINS`, in the
+  CORS policy of every R2 bucket, then open **Settings → Storage** there and check the
+  browser again.
+
 ## Accounts and services to connect
 
 - **Error tracking** — add Sentry, Flare, or Bugsnag. Nothing reports to a
