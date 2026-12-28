@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remote post-rsync steps for Hostinger shared hosting.
-# Invoked by GitHub Actions over SSH from the Laravel root (…/public_html/chat).
+# Invoked by GitHub Actions over SSH from the Laravel root (…/domains/wssmanagement.com/smackchat).
 #
 # Safe to re-run: the app is put in maintenance mode, the database is backed up
 # first, and the app is brought back up even when a step fails.

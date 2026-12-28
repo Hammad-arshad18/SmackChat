@@ -6,7 +6,8 @@
 #   SSH_HOST                    - server hostname or IP (hPanel → Advanced → SSH Access)
 #   SSH_USER                    - SSH username
 #   SSH_PORT                    - SSH port
-#   SSH_DEPLOY_PATH             - Laravel root on the server (…/public_html/chat)
+#   SSH_DEPLOY_PATH             - Laravel root on the server (…/domains/wssmanagement.com/smackchat;
+#                                 the site's public_html is a link to its public folder)
 #   HOSTINGER_SSH_PRIVATE_KEY   - private SSH key (full PEM / OpenSSH block, trailing newline)
 #                                 whose public half is added under Hostinger → SSH Access
 #
