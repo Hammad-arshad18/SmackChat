@@ -6696,9 +6696,87 @@ kbd {
 
 .employee-page {
     display: grid;
-    grid-template-columns: minmax(0, 860px);
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 16px;
+    container: employee / inline-size;
+}
+
+.employee-columns,
+.employee-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 16px;
+    min-width: 0;
+}
+
+.employee-main {
+    container: employee-main / inline-size;
+}
+
+.employee-side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    align-items: start;
+    gap: 16px;
+    min-width: 0;
+}
+
+.employee-side .settings-card h2 {
+    font-size: 1.05rem;
+}
+
+.employee-side .settings-card-head {
+    align-items: center;
+    padding-bottom: 12px;
+}
+
+.employee-side .settings-card > h2 {
+    margin-bottom: 8px;
+}
+
+.employee-side .fine {
+    margin-top: 12px;
+}
+
+.employee-none {
+    color: var(--muted-strong);
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+/* The name on a line of its own, and what can be done with it below. */
+.employee-page .employee-side .asset-list > li {
+    flex-wrap: wrap;
+    column-gap: 12px;
+}
+
+.employee-side :is(.employee-documents, .asset-list) .setting-copy {
+    flex: 1 1 calc(100% - 48px);
+}
+
+.employee-side .setting-copy small {
+    text-wrap: pretty;
+}
+
+.employee-side :is(.employee-documents, .asset-list) .setting-copy + * {
+    margin-left: 48px;
+}
+
+@container employee (min-width: 980px) {
+    .employee-columns {
+        grid-template-columns: minmax(0, 1fr) clamp(320px, 27%, 420px);
+        align-items: start;
+    }
+
+    .employee-side {
+        position: sticky;
+    }
+
+    .employee-side .settings-card {
+        padding: 20px 22px;
+    }
 }
 
 .employee-back {
@@ -6923,6 +7001,56 @@ kbd {
     grid-column: 1 / -1;
 }
 
+@container employee-main (min-width: 660px) {
+    .employee-fields {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .employee-fields .double {
+        grid-column: span 2;
+    }
+
+    .half .employee-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pairs .employee-fields {
+        grid-template-rows: repeat(2, auto);
+        grid-auto-flow: column;
+    }
+}
+
+@container employee-main (min-width: 760px) {
+    .employee-main .pay-person {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 24px 32px;
+    }
+
+    .employee-main .pay-person section > header {
+        min-height: 2.2rem;
+    }
+}
+
+@container employee-main (min-width: 860px) {
+    .employee-form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .employee-form > :not(.half) {
+        grid-column: 1 / -1;
+    }
+
+    .half .employee-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@container employee-main (min-width: 1040px) {
+    .half .employee-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 .employee-label {
     display: flex;
     align-items: center;
@@ -6931,6 +7059,13 @@ kbd {
     color: var(--muted-strong);
     font-size: 0.76rem;
     font-weight: 600;
+}
+
+/* No taller than the words beside it, or the field below is out of line with its neighbors. */
+.employee-label .p-tag {
+    padding-block: 0;
+    font-size: 0.7rem;
+    line-height: 1.4rem;
 }
 
 .employee-label .pi-lock {
