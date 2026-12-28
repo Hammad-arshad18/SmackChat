@@ -339,7 +339,7 @@ class PayrollBuilder
                     'working' => $this->schedule->workingDays($workspace, Carbon::parse($begins), Carbon::parse($ends)),
                     'basis' => $term->basis,
                     'amount' => $term->amount,
-                    'time' => $this->time($workspace, $context['rules'], $schedule->frequency, $begins, $ends, $facts, $units, $absent, $working),
+                    'time' => $this->time($workspace, $context, $schedule->frequency, $begins, $ends, $facts, $units, $absent, $working),
                 ];
             }
         }
@@ -351,11 +351,14 @@ class PayrollBuilder
      * @param  Collection<string, LeaveDay>  $leave  by date
      * @return array<string, mixed>
      */
-    private function time(Workspace $workspace, array $rules, string $frequency, string $from, string $to, array $facts, Collection $leave, array $absent, array $working): array
+    private function time(Workspace $workspace, array $context, string $frequency, string $from, string $to, array $facts, Collection $leave, array $absent, array $working): array
     {
+        $rules = $context['rules'];
         $time = [
             'worked_minutes' => 0, 'regular_minutes' => 0, 'missing_break' => 0, 'present_units' => 0, 'off_units' => 0, 'paid_leave_units' => 0,
             'holiday_units' => 0, 'unpaid_units' => 0, 'absent_units' => 0, 'late_minutes' => 0, 'early_minutes' => 0,
+            // What the hours of those days come to, for someone paid by the hour.
+            'paid_leave_minutes' => 0, 'holiday_minutes' => 0,
             'overtime' => ['work' => 0, 'off' => 0, 'holiday' => 0],
         ];
         $everyDay = PayrollRules::dayBasis($rules, $frequency) !== 'working';
@@ -364,14 +367,17 @@ class PayrollBuilder
         for ($cursor = Carbon::parse($from); $cursor->toDateString() <= $to; $cursor->addDay()) {
             $date = $cursor->toDateString();
             $isWorking = isset($working[$date]);
+            $standard = $workspace->hoursOn($date)['name'] === null ? $context['standard'] : $workspace->standardDayMinutes($date);
 
             if ($off = $leave->get($date)) {
                 $time['paid_leave_units'] += $isWorking ? $off->paid_units : 0;
+                $time['paid_leave_minutes'] += $isWorking ? intdiv($standard * $off->paid_units, LeaveDay::FULL) : 0;
                 $time['unpaid_units'] += $isWorking || $everyDay ? $off->units - $off->paid_units : 0;
             }
             $time['absent_units'] += (int) round(($absent[$date] ?? 0) * LeaveDay::FULL);
             if (! $isWorking && in_array($cursor->dayOfWeekIso, $week, true) && $this->schedule->holidayOn($workspace, $cursor)) {
                 $time['holiday_units'] += LeaveDay::FULL;
+                $time['holiday_minutes'] += $standard;
             }
             if (! $day = $facts[$date] ?? null) {
                 continue;

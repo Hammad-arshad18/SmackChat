@@ -875,7 +875,7 @@ async function deleteAccount() {
                             </div>
 
                             <dl class="settings-facts">
-                                <div><dt>Office hours</dt><dd>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}</dd></div>
+                                <div><dt>Office hours</dt><dd>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}<template v-if="office.workspace.hours_name"> ({{ office.workspace.hours_name }})</template></dd></div>
                                 <div><dt>Working days</dt><dd>{{ office.workspace.work_days?.length || 5 }} days a week</dd></div>
                                 <div><dt>Expected day</dt><dd>{{ minutesLabel(office.workspace.standard_day_minutes || 480) }}</dd></div>
                                 <div><dt>Break allowance</dt><dd>{{ office.workspace.break_allowance_minutes ? minutesLabel(office.workspace.break_allowance_minutes) : 'None' }}</dd></div>

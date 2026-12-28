@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Models\Holiday;
+use App\Models\SpecialHours;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\AblyPublisher;
+use App\Services\AttendanceService;
 use App\Services\AuditLogger;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
+use App\Services\MachineAttendance;
 use App\Services\OfficePresence;
 use App\Services\ScheduleInspector;
 use App\Support\OfficeNetwork;
@@ -61,6 +65,7 @@ class ScheduleController extends ApiController
                     'observed_on' => $holiday->observed_on->toDateString(),
                     'repeats_yearly' => $holiday->repeats_yearly,
                 ]),
+                'special_hours' => $workspace->specialHours()->get()->map(fn (SpecialHours $hours) => $hours->present()),
                 'timesheet' => $timesheet ? [
                     'slug' => $timesheet->slug,
                     'members' => $timesheet->members->map(fn ($user) => [
@@ -179,6 +184,84 @@ class ScheduleController extends ApiController
         $holiday->delete();
 
         return response()->json(['ok' => true]);
+    }
+
+    public function storeSpecialHours(Request $request)
+    {
+        return $this->saveSpecialHours($request, new SpecialHours(['workspace_id' => $this->workspace($request)->id]));
+    }
+
+    /** Also while it lasts: the end of Ramadan is only known the evening before. */
+    public function updateSpecialHours(Request $request, string $workspace, SpecialHours $hours)
+    {
+        abort_unless($hours->workspace_id === $this->workspace($request)->id, 404);
+
+        return $this->saveSpecialHours($request, $hours);
+    }
+
+    public function destroySpecialHours(Request $request, string $workspace, SpecialHours $hours)
+    {
+        $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
+        abort_unless($hours->workspace_id === $this->workspace($request)->id, 404);
+        $hours->delete();
+        $this->hoursChanged($request, 'special_hours.removed', $hours, [$hours->present()]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function saveSpecialHours(Request $request, SpecialHours $hours)
+    {
+        $this->requirePermission($request, Permissions::SCHEDULE_MANAGE);
+        $workspace = $this->workspace($request);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'starts_on' => ['required', 'date_format:Y-m-d', 'after:2000-01-01', 'before:2100-01-01'],
+            'ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:starts_on', 'before:2100-01-01'],
+            'work_start' => ['required', 'date_format:H:i'],
+            'work_end' => ['required', 'date_format:H:i', 'after:work_start'],
+            'break_allowance_minutes' => ['required', 'integer', 'min:0', 'max:480'],
+        ], ['ends_on.after_or_equal' => 'The last day cannot be before the first.', 'work_end.after' => 'The office has to close after it opens.']);
+
+        if ($data['break_allowance_minutes'] >= $this->clockMinutes($data['work_end']) - $this->clockMinutes($data['work_start'])) {
+            throw ValidationException::withMessages(['break_allowance_minutes' => 'Pick a break shorter than the open window.']);
+        }
+
+        $before = $hours->exists ? $hours->present() : null;
+        DB::transaction(function () use ($workspace, $hours, $data) {
+            // Two people adding the same weeks at once would leave a day with two sets of hours.
+            Workspace::query()->whereKey($workspace->id)->lockForUpdate()->first();
+            $clash = $workspace->specialHours()->whereKeyNot($hours->id ?? 0)
+                ->whereDate('starts_on', '<=', $data['ends_on'])->whereDate('ends_on', '>=', $data['starts_on'])->first();
+            if ($clash) {
+                throw ValidationException::withMessages(['starts_on' => 'These dates overlap with '.$clash->name.'.']);
+            }
+            $hours->fill([...$data, 'work_start' => $data['work_start'].':00', 'work_end' => $data['work_end'].':00'])->save();
+        });
+        $this->hoursChanged($request, $before ? 'special_hours.changed' : 'special_hours.added', $hours, array_filter([$before, $hours->present()]));
+
+        return response()->json(['special_hours' => $hours->present()], $before ? 200 : 201);
+    }
+
+    /**
+     * Days that were already worked follow the new hours too.
+     *
+     * @param  list<array<string, mixed>>  $versions  as they were and as they are
+     */
+    private function hoursChanged(Request $request, string $action, SpecialHours $hours, array $versions): void
+    {
+        $workspace = $this->workspace($request)->unsetRelation('specialHours');
+        $from = min(array_column($versions, 'starts_on'));
+        $until = min(max(array_column($versions, 'ends_on')), now()->timezone($workspace->timezone)->toDateString());
+        if ($from <= $until) {
+            app(AttendanceService::class)->hoursChanged($workspace, $from, $until);
+            $machine = app(MachineAttendance::class);
+            $machine->enqueueDates($workspace, $from, $until);
+            // Recent days show at once; the scheduler does the rest.
+            defer(fn () => $machine->workQueue(5));
+        }
+
+        app(AuditLogger::class)->record($action, $workspace, $request->user(), collect($hours->present())->except('id')->all(), $hours, $request);
+        app(AblyPublisher::class)->announce($workspace->id, 'attendance.changed');
     }
 
     /**

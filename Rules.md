@@ -117,6 +117,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - New columns of the Attendance and Summary sheets go after the ones there. The machine export shows what the machines recorded: do not add hours or anything else SmackChat works out to it.
 - No coordinates, IP addresses or leave reasons in an export.
 - When another person, month or filter is chosen, clear the old figures and drop a late answer.
+- Office hours depend on the date. Never read `work_start`, `work_end` or `break_allowance_minutes` of a workspace for a day: ask `hoursOn($date)`, or `standardDayMinutes($date)`.
 - Schedule edits go through `ScheduleController`. Default week is Mon–Fri 09:00–17:00 in the workspace timezone.
 - Standard plan prunes history (`smackchat:prune-history`). Archive plan keeps it. Do not wire a fake card charge; billing only flips `workspaces.plan`.
 - Search for `e2e` rows is on the device. Do not send the search phrase to the server.

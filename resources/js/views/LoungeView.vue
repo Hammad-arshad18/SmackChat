@@ -206,7 +206,7 @@ const meterValue = computed(() => [
 const officeWindow = computed(() => {
     if (!office.workspace) return '';
 
-    return `${wallClockLabel(office.workspace.work_start)}–${wallClockLabel(office.workspace.work_end)} · ${office.workspace.timezone}`;
+    return [office.workspace.hours_name, `${wallClockLabel(office.workspace.work_start)}–${wallClockLabel(office.workspace.work_end)}`, office.workspace.timezone].filter(Boolean).join(' · ');
 });
 
 async function loadSchedule() {

@@ -13,6 +13,7 @@ use App\Models\Message;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\MachineAttendance;
 use App\Services\WorkspaceProvisioner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -404,6 +405,23 @@ class MachineAttendanceTest extends TestCase
         Artisan::call('smackchat:close-days');
         $this->assertSame(['20:30', 684], [$out(), AttendanceDay::query()->sole()->work_minutes]);
         $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_with_special_hours_the_day_ends_when_they_do(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('15:10');
+        // Out for lunch and never touched back in, then the way home. By the normal hours that is a way back in.
+        $this->punchAt($token, ['09:00', '12:00', '15:05']);
+        $this->today()->assertJsonPath('day.status', 'open');
+
+        // Set in the middle of it, for today as well.
+        $this->actingAs($this->owner)->postJson($this->url('special-hours'), [
+            'name' => 'Ramadan', 'starts_on' => self::DAY, 'ends_on' => '2027-01-10', 'work_start' => '09:00', 'work_end' => '15:00', 'break_allowance_minutes' => 0,
+        ])->assertCreated();
+        app(MachineAttendance::class)->workQueue(5);
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.standard_day_minutes', 360);
+        $this->assertSame('15:05', AttendanceDay::query()->sole()->check_out_at->timezone('Asia/Dubai')->format('H:i'));
     }
 
     public function test_a_second_touch_on_the_way_out_adds_nothing_after_the_cutoff_either(): void

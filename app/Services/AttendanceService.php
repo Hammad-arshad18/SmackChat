@@ -299,6 +299,23 @@ class AttendanceService
     }
 
     /**
+     * The office hours of these dates changed. Hours, overtime and lateness are worked out when they are
+     * asked for, but whether a shift was outside the hours is kept on the day.
+     */
+    public function hoursChanged(Workspace $workspace, string $from, string $until): void
+    {
+        $outside = fn (?Carbon $at) => $at !== null && $this->inspector->describe($workspace, $at)['outside_hours'];
+
+        AttendanceDay::query()->where('workspace_id', $workspace->id)
+            ->where('work_date', '>=', $from)->where('work_date', '<=', $until.' 23:59:59')
+            ->where('non_working_day', false)->whereNull('holiday_name')
+            ->chunkById(500, fn (Collection $days) => $days->each(function (AttendanceDay $day) use ($workspace, $outside) {
+                $day->setRelation('workspace', $workspace);
+                $day->update(['outside_hours' => $outside($day->check_in_at) || $outside($day->check_out_at)]);
+            }));
+    }
+
+    /**
      * Many days of one workspace, with the leave looked up once.
      *
      * @param  Collection<int, AttendanceDay>  $days
@@ -610,8 +627,8 @@ class AttendanceService
     {
         $standard = match (true) {
             $day->workspace === null => (int) config('smackchat.standard_day_minutes', 480),
-            $day->fromMachine() => $day->workspace->machineDayMinutes($breakMinutes),
-            default => $day->workspace->standardDayMinutes(),
+            $day->fromMachine() => $day->workspace->machineDayMinutes($breakMinutes, $day->work_date->toDateString()),
+            default => $day->workspace->standardDayMinutes($day->work_date->toDateString()),
         };
 
         return $this->leaveOn($day)?->units === LeaveDay::HALF ? LeaveDay::minutesLeft($standard, LeaveDay::HALF) : $standard;
@@ -656,7 +673,7 @@ class AttendanceService
         } elseif ($day->non_working_day) {
             $lines[] = 'This shift landed on a day outside the working week.';
         } elseif ($day->outside_hours) {
-            $lines[] = 'Some of this shift sat outside '.$workspace->clockLabel($workspace->work_start).'–'.$workspace->clockLabel($workspace->work_end).'.';
+            $lines[] = 'Some of this shift sat outside '.$workspace->hoursLabel($day->work_date->toDateString()).'.';
         }
 
         $result = $this->messages->post(

@@ -6,6 +6,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\EmployeeRecord;
 use App\Models\LeaveDay;
+use App\Models\SpecialHours;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -202,7 +203,7 @@ class AttendanceWorkbook
                 $people[$id]['breaks'] += (int) $shown['break_minutes'];
                 $people[$id]['present']++;
                 // A machine day asks for more hours when its break was not recorded.
-                $people[$id]['machine_extra'] += $dayOff || $worked === 0 ? 0 : $expected - LeaveDay::minutesLeft($workspace->standardDayMinutes(), $off?->units ?? 0);
+                $people[$id]['machine_extra'] += $dayOff || $worked === 0 ? 0 : $expected - LeaveDay::minutesLeft($workspace->standardDayMinutes($date), $off?->units ?? 0);
                 $people[$id]['late'] += $late ? 1 : 0;
                 $people[$id]['late_minutes'] += (int) $late;
                 $people[$id]['early'] += $early ? 1 : 0;
@@ -286,10 +287,13 @@ class AttendanceWorkbook
         $workingDays = count($workingDates);
 
         $sheet->row([$filter->wholeMonth() ? 'Month' : 'Dates', $this->period($filter)], ['bold']);
-        $sheet->row(['Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end)], ['bold']);
+        $sheet->row(['Office hours', $workspace->hoursLabel()], ['bold']);
         $sheet->row(['Standard day (hours)', $this->hours($workspace->standardDayMinutes())], ['bold', 'hours']);
+        if ($special = $this->specialHours($workspace, $filter)) {
+            $sheet->row(['Special hours', $special], ['bold']);
+        }
         $sheet->row(['Working days', $workingDays], ['bold']);
-        $sheet->row(['Expected hours each', $this->hours($workingDays * $workspace->standardDayMinutes())], ['bold', 'hours']);
+        $sheet->row(['Expected hours each', $this->hours($this->leave->expectedMinutes($workspace, $workingDates, collect()))], ['bold', 'hours']);
         $note = $sheet->row(['Expected hours are the office schedule for '.($filter->wholeMonth() ? 'this month' : 'these dates').'. Holidays, days off the working week, and each person\'s approved leave are left out. Difference is worked hours minus expected hours. The Guide sheet says how every other figure is worked out.'], 'note', 34);
         $sheet->merge($note, 1, 11);
         $sheet->gap();
@@ -465,6 +469,17 @@ class AttendanceWorkbook
         $sheet->filter(1, 5);
     }
 
+    /** The special hours that apply on some of these dates, in words. */
+    private function specialHours(Workspace $workspace, LedgerFilter $filter): string
+    {
+        $workspace->loadMissing('specialHours');
+
+        return $workspace->specialHours
+            ->filter(fn (SpecialHours $hours) => $hours->starts_on->toDateString() <= $filter->to->toDateString() && $hours->ends_on->toDateString() >= $filter->from->toDateString())
+            ->map(fn (SpecialHours $hours) => $hours->name.', '.$hours->starts_on->format('j M').' to '.$hours->ends_on->format('j M Y').': '.$workspace->hoursLabel($hours->starts_on->toDateString()))
+            ->implode('; ');
+    }
+
     /** @param  array<string, string>  $holidays */
     private function guide(XlsxSheet $sheet, Workspace $workspace, LedgerFilter $filter, User $by, array $holidays, bool $whole, bool $calendar): void
     {
@@ -484,7 +499,10 @@ class AttendanceWorkbook
         $line('Made on', now()->timezone($zone)->format('j M Y, H:i'));
         $line('Made by', $by->name);
         $line('Time zone', $zone.'. Every time in this file is office time.');
-        $line('Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end));
+        $line('Office hours', $workspace->hoursLabel());
+        if ($special = $this->specialHours($workspace, $filter)) {
+            $line('Special hours', $special.'. Those dates are measured by these.');
+        }
         $line('Working week', $week ?: 'Not set');
         $line('Standard day', $this->hours($workspace->standardDayMinutes()).' hours'.($workspace->break_allowance_minutes ? ', after '.$workspace->break_allowance_minutes.' minutes of break' : ''));
         $line('Holidays in these dates', $holidays === [] ? 'None' : collect($holidays)->map(fn (string $name, string $date) => Carbon::parse($date)->format('j M').' '.$name)->implode('; '));

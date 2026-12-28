@@ -5894,6 +5894,11 @@ kbd {
     letter-spacing: 0.04em;
 }
 
+.special-suggestion {
+    justify-self: start;
+    max-width: 100%;
+}
+
 .holiday-copy {
     flex: 1;
     min-width: 0;
@@ -5904,6 +5909,12 @@ kbd {
 .holiday-copy strong {
     font-size: 0.8rem;
     font-weight: 600;
+}
+
+.holiday-copy .p-tag {
+    margin-left: 4px;
+    padding: 2px 8px;
+    font-size: 0.66rem;
 }
 
 .holiday-copy small {

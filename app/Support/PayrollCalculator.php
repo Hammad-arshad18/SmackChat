@@ -129,10 +129,12 @@ final class PayrollCalculator
         } else {
             $counted = $amount;
             $extra = array_sum($time['overtime']);
-            $units = $time['paid_leave_units'] + ($this->in['rules']['holidays_paid'] ? $time['holiday_units'] : 0);
+            // A day off is worth the hours the office had on it, which special hours can make fewer.
+            $away = ($time['paid_leave_minutes'] ?? intdiv($standard * $time['paid_leave_units'], self::HALVES))
+                + ($this->in['rules']['holidays_paid'] ? $time['holiday_minutes'] ?? intdiv($standard * $time['holiday_units'], self::HALVES) : 0);
             $minutes = max(0, $time['regular_minutes'] - ($this->in['rules']['machine_break'] ? $time['missing_break'] : 0))
                 + ($overtime ? 0 : $extra)
-                + intdiv($standard * $units, self::HALVES);
+                + $away;
             $pay = Money::share($amount, $minutes, 60);
             $this->merge('earning', 'basic', 'Basic pay', $pay, $this->hours($minutes).' at '.$this->money($amount));
         }

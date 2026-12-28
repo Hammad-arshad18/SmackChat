@@ -174,6 +174,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/schedule', [ScheduleController::class, 'update'])->middleware('throttle:presence');
         Route::post('/holidays', [ScheduleController::class, 'storeHoliday']);
         Route::delete('/holidays/{holiday}', [ScheduleController::class, 'destroyHoliday']);
+        Route::post('/special-hours', [ScheduleController::class, 'storeSpecialHours'])->middleware('throttle:presence');
+        Route::put('/special-hours/{hours}', [ScheduleController::class, 'updateSpecialHours'])->whereNumber('hours')->middleware('throttle:presence');
+        Route::delete('/special-hours/{hours}', [ScheduleController::class, 'destroySpecialHours'])->whereNumber('hours')->middleware('throttle:presence');
 
         Route::get('/leave', [LeaveController::class, 'index']);
         Route::get('/leave/balances', [LeaveController::class, 'balances']);

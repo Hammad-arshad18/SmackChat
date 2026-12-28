@@ -161,6 +161,13 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes the day's hours into Timesheets. Schedule defaults: Mon–Fri, 09:00–17:00, workspace timezone. Holidays can repeat yearly. Logic: `AttendanceService`, `AttendanceCalculator`, `ScheduleInspector`.
 
+Special hours (`special_hours`, `SpecialHours.vue` on the Schedule page, `POST|PUT|DELETE /special-hours`, needs `schedule.manage`) are office hours between two dates, such as shorter ones in Ramadan. Two never overlap, and they apply to the whole workspace. The working week and holidays stay as they are.
+
+- `Workspace::hoursOn($date)` says which hours a date has; `windowMinutes`, `standardDayMinutes` and `machineDayMinutes` take a date too. Without a date they are the normal hours.
+- Late, early, overtime, leave, expected hours and the attendance machine's end of day all follow the hours of the day itself. A change also reaches days that were already worked: `outside_hours` is set again and machine days are rebuilt.
+- `GET /workspaces/{slug}` gives today's hours, with `hours_name` while special ones apply. `GET /schedule` gives the normal ones, `special_hours`, and today's in `today`.
+- Pay: a month's salary stays the same and an hour keeps its normal worth. Past the shorter day is overtime. Paid days off of someone paid by the hour count the hours of that date.
+
 Office presence (`OfficePresence`, set on the Schedule page, owner only):
 
 - `location_restricted` turns the rule on for all four punches. `location_mode` says what counts: `location` (inside the radius), `network` (an approved public IP), `either`, or `both`. Offices from before the modes are `both`.
@@ -284,7 +291,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Attendance exports | `AttendanceWorkbook`, `MachineWorkbook`, `app/Support/XlsxFile.php`, `XlsxSheet.php` |
 | Changing who is on a machine | `BiotimeCommands`, `BiotimeCommand`, `MachineAccessController`, `MachineAccess.vue`, `MachineOffices.vue`, `resources/js/lib/machine.js` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
-| Schedule | `ScheduleController` |
+| Schedule | `ScheduleController`, `SpecialHours`, `SpecialHours.vue`, `resources/js/lib/schedule.js` |
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
 | Payroll | `app/Services/Payroll/*`, `PayrollCalculator`, `PayrollRules`, `PayPeriods`, `Money`, `PayrollView.vue`, `PayrollRunView.vue`, `resources/js/components/payroll/*`, `PayrollSettings.vue`, `resources/js/lib/payroll.js`, `resources/views/payslip.blade.php` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
@@ -295,7 +302,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

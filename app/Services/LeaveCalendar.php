@@ -61,9 +61,8 @@ class LeaveCalendar
      */
     public function expectedMinutes(Workspace $workspace, array $workingDates, Collection $leave): int
     {
-        $standard = $workspace->standardDayMinutes();
         $units = $leave->mapWithKeys(fn (LeaveDay $day) => [$day->date->toDateString() => $day->units]);
 
-        return array_sum(array_map(fn (string $date) => LeaveDay::minutesLeft($standard, $units[$date] ?? 0), $workingDates));
+        return array_sum(array_map(fn (string $date) => LeaveDay::minutesLeft($workspace->standardDayMinutes($date), $units[$date] ?? 0), $workingDates));
     }
 }

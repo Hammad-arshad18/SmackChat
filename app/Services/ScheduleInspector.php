@@ -14,8 +14,9 @@ class ScheduleInspector
         $local = Carbon::parse($moment)->timezone($workspace->timezone);
         $days = collect($workspace->work_days ?? [])->map(fn ($day) => (int) $day)->all();
         $holiday = $this->holidayOn($workspace, $local);
-        $start = $this->clock($workspace->work_start);
-        $end = $this->clock($workspace->work_end);
+        $hours = $workspace->hoursOn($local->toDateString());
+        $start = $this->clock($hours['work_start']);
+        $end = $this->clock($hours['work_end']);
         $startAt = Carbon::parse($local->toDateString().' '.$start, $workspace->timezone);
         $endAt = Carbon::parse($local->toDateString().' '.$end, $workspace->timezone);
         $nonWorking = ! in_array($local->dayOfWeekIso, $days, true);
@@ -30,6 +31,8 @@ class ScheduleInspector
             'outside_hours' => $outside && ! $nonWorking && $holiday === null,
             'work_start' => substr($start, 0, 5),
             'work_end' => substr($end, 0, 5),
+            // Of the special hours that apply on this date.
+            'hours_name' => $hours['name'],
             'timezone' => $workspace->timezone,
             'office_open' => ! $nonWorking && $holiday === null,
         ];

@@ -5,7 +5,9 @@ import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import SpecialHours from '@/components/SpecialHours.vue';
 import { readLocation } from '@/lib/place';
+import { BREAKS } from '@/lib/schedule';
 import { dateFromTime, formatFullDay, minutesLabel, timeFromDate, wallClockLabel } from '@/time';
 
 const office = useOfficeStore();
@@ -32,15 +34,6 @@ const holidayOpen = ref(false);
 const startTime = ref(dateFromTime('09:00'));
 const endTime = ref(dateFromTime('17:00'));
 const breakAllowance = ref(0);
-const breakOptions = [
-    { label: 'No break', value: 0 },
-    { label: '15 minutes', value: 15 },
-    { label: '30 minutes', value: 30 },
-    { label: '45 minutes', value: 45 },
-    { label: '1 hour', value: 60 },
-    { label: '1 hour 30 minutes', value: 90 },
-    { label: '2 hours', value: 120 },
-];
 const form = reactive({ timezone: 'UTC', work_days: [1, 2, 3, 4, 5] });
 const timesheetIds = ref([]);
 const holiday = reactive({ name: '', observed_on: '', repeats_yearly: false });
@@ -242,6 +235,13 @@ async function refreshSchedule() {
     applySchedule(data.schedule);
 }
 
+/** Today's hours show all over the app. What is typed here and not saved yet stays. */
+async function specialHoursChanged() {
+    const [calendar, workspace] = await Promise.all([api.get(`/workspaces/${office.slug}/schedule`), api.get(`/workspaces/${office.slug}`), office.refreshFloor(), office.refreshToday()]);
+    schedule.value = calendar.data.schedule;
+    office.workspace = { ...office.workspace, ...workspace.data.workspace };
+}
+
 function removeHoliday(item) {
     confirm.require({
         message: `Remove ${item.name} from the holiday calendar?`,
@@ -336,14 +336,14 @@ function useViewerIp() {
                     <h2>{{ today?.weekday || 'Today' }} <span class="muted">· {{ today?.office_open ? 'Open' : 'Closed' }}</span></h2>
                     <p>
                         <template v-if="today?.holiday">Holiday: {{ today.holiday }}.</template>
-                        <template v-else-if="today?.office_open">The floor clock runs {{ wallClockLabel(schedule?.work_start) }}–{{ wallClockLabel(schedule?.work_end) }} in {{ schedule?.timezone }}.</template>
+                        <template v-else-if="today?.office_open">{{ today.hours_name ? `${today.hours_name} hours: the` : 'The' }} floor clock runs {{ wallClockLabel(today.work_start) }}–{{ wallClockLabel(today.work_end) }} in {{ schedule?.timezone }}.</template>
                         <template v-else>No scheduled hours today.</template>
                     </p>
                 </div>
             </div>
             <div class="schedule-banner-stats">
                 <div><span>Working days</span><strong>{{ form.work_days.length }}</strong></div>
-                <div><span>Open window</span><strong>{{ wallClockLabel(schedule?.work_start) }}–{{ wallClockLabel(schedule?.work_end) }}</strong></div>
+                <div><span>Open window</span><strong>{{ wallClockLabel(today?.work_start) }}–{{ wallClockLabel(today?.work_end) }}</strong></div>
                 <div><span>Live shifts</span><strong>{{ liveRows.length }}</strong></div>
             </div>
         </section>
@@ -403,7 +403,7 @@ function useViewerIp() {
                     <label>Break allowance</label>
                     <Select
                         v-model="breakAllowance"
-                        :options="breakOptions"
+                        :options="BREAKS"
                         option-label="label"
                         option-value="value"
                         :disabled="!canEdit"
@@ -487,6 +487,8 @@ function useViewerIp() {
                     <p>No holidays on the calendar yet.</p>
                 </div>
             </section>
+
+            <SpecialHours :schedule="schedule" :can-edit="canEdit" @changed="specialHoursChanged" />
 
             <section class="panel access-panel">
                 <header class="card-head">

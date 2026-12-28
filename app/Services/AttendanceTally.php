@@ -32,12 +32,13 @@ class AttendanceTally
      */
     public function punctuality(Workspace $workspace, AttendanceDay $day, bool $notExpected, bool $settled): array
     {
-        if ($notExpected || $day->check_in_at === null || $workspace->windowMinutes() <= 0) {
+        $date = $day->work_date->toDateString();
+        if ($notExpected || $day->check_in_at === null || $workspace->windowMinutes($date) <= 0) {
             return [null, null];
         }
-        $date = $day->work_date->toDateString();
-        $start = Carbon::parse($date.' '.$this->schedule->clock((string) $workspace->work_start), $workspace->timezone);
-        $end = Carbon::parse($date.' '.$this->schedule->clock((string) $workspace->work_end), $workspace->timezone);
+        $hours = $workspace->hoursOn($date);
+        $start = Carbon::parse($date.' '.$this->schedule->clock($hours['work_start']), $workspace->timezone);
+        $end = Carbon::parse($date.' '.$this->schedule->clock($hours['work_end']), $workspace->timezone);
 
         return [
             max(0, intdiv($day->check_in_at->getTimestamp() - $start->getTimestamp(), 60)),
@@ -90,19 +91,19 @@ class AttendanceTally
      */
     public function days(Workspace $workspace, string $from, string $to, array $people, Collection $leave): array
     {
-        $allowance = max(0, (int) $workspace->break_allowance_minutes);
         $found = [];
 
         $this->ledger->days($workspace, new LedgerFilter(Carbon::parse($from), Carbon::parse($to), $people))
-            ->chunkById(self::CHUNK, function (Collection $days) use ($workspace, $leave, $allowance, &$found) {
+            ->chunkById(self::CHUNK, function (Collection $days) use ($workspace, $leave, &$found) {
                 foreach ($this->attendance->figures($days, $leave) as $figures) {
                     /** @var AttendanceDay $day */
                     $day = $figures['day'];
+                    $date = $day->work_date->toDateString();
                     $off = $day->getRelation('leave');
                     $free = $day->non_working_day || filled($day->holiday_name) || $off?->units === LeaveDay::FULL;
                     [$late, $early] = $this->punctuality($workspace, $day, $free || $off !== null, $this->settled($day));
 
-                    $found[$day->user_id][$day->work_date->toDateString()] = [
+                    $found[$day->user_id][$date] = [
                         'worked' => $figures['worked'],
                         'overtime' => $figures['overtime'],
                         'kind' => match (true) {
@@ -111,8 +112,8 @@ class AttendanceTally
                             default => 'work',
                         },
                         // Nobody works through half a day without noticing: a short one had no break to miss.
-                        'missing_break' => $day->fromMachine() && $workspace->windowMinutes() < $figures['worked'] * 2
-                            ? max(0, $allowance - $figures['breaks'])
+                        'missing_break' => $day->fromMachine() && $workspace->windowMinutes($date) < $figures['worked'] * 2
+                            ? max(0, $workspace->hoursOn($date)['break_allowance_minutes'] - $figures['breaks'])
                             : 0,
                         'late' => (int) $late,
                         'early' => (int) $early,

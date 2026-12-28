@@ -81,6 +81,11 @@ class Workspace extends Model
         return $this->hasMany(Holiday::class);
     }
 
+    public function specialHours(): HasMany
+    {
+        return $this->hasMany(SpecialHours::class)->orderBy('starts_on');
+    }
+
     public function leaveTypes(): HasMany
     {
         return $this->hasMany(LeaveType::class);
@@ -167,21 +172,50 @@ class Workspace extends Model
         return substr((string) $value, 0, 5);
     }
 
-    public function windowMinutes(): int
+    /**
+     * The office hours of a date: the special ones that apply then, or the normal ones. Whatever is about
+     * one day has to ask with its date. Without one, these are the normal hours.
+     *
+     * @return array{name: ?string, work_start: string, work_end: string, break_allowance_minutes: int}
+     */
+    public function hoursOn(?string $date = null): array
     {
-        return max(0, $this->clockMinutes($this->work_end) - $this->clockMinutes($this->work_start));
+        $this->loadMissing('specialHours');
+        $hours = $date === null ? null : $this->specialHours->first(fn (SpecialHours $hours) => $hours->covers($date));
+
+        return [
+            'name' => $hours?->name,
+            'work_start' => (string) ($hours ?? $this)->work_start,
+            'work_end' => (string) ($hours ?? $this)->work_end,
+            'break_allowance_minutes' => max(0, (int) ($hours ?? $this)->break_allowance_minutes),
+        ];
     }
 
-    public function standardDayMinutes(): int
+    /** "09:00–17:00" */
+    public function hoursLabel(?string $date = null): string
+    {
+        $hours = $this->hoursOn($date);
+
+        return $this->clockLabel($hours['work_start']).'–'.$this->clockLabel($hours['work_end']);
+    }
+
+    public function windowMinutes(?string $date = null): int
+    {
+        $hours = $this->hoursOn($date);
+
+        return max(0, $this->clockMinutes($hours['work_end']) - $this->clockMinutes($hours['work_start']));
+    }
+
+    public function standardDayMinutes(?string $date = null): int
     {
         $fallback = (int) config('smackchat.standard_day_minutes', 480);
-        $window = $this->windowMinutes();
+        $window = $this->windowMinutes($date);
 
         if ($window <= 0) {
             return $fallback;
         }
 
-        return max(0, $window - max(0, (int) ($this->break_allowance_minutes ?? 0)));
+        return max(0, $window - $this->hoursOn($date)['break_allowance_minutes']);
     }
 
     /**
@@ -189,13 +223,13 @@ class Workspace extends Model
      * in and the way out, so just the break it did record is taken off: an unrecorded one is still inside
      * the hours worked, and taking it off here as well would turn it into overtime.
      */
-    public function machineDayMinutes(int $recordedBreak): int
+    public function machineDayMinutes(int $recordedBreak, ?string $date = null): int
     {
-        $allowance = max(0, (int) ($this->break_allowance_minutes ?? 0));
+        $window = $this->windowMinutes($date);
 
-        return $this->windowMinutes() <= 0
-            ? $this->standardDayMinutes()
-            : max(0, $this->windowMinutes() - min($allowance, max(0, $recordedBreak)));
+        return $window <= 0
+            ? $this->standardDayMinutes($date)
+            : max(0, $window - min($this->hoursOn($date)['break_allowance_minutes'], max(0, $recordedBreak)));
     }
 
     private function clockMinutes(?string $value): int
