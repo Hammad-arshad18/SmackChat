@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Mail\InvitationMail;
 use App\Models\Asset;
 use App\Models\AssistantSetting;
 use App\Models\Invitation;
@@ -144,14 +145,9 @@ class MemberController extends ApiController
 
         $inviterName = $request->user()->name;
 
-        defer(function () use ($inviterName, $invitation, $workspace, $url) {
+        defer(function () use ($inviterName, $invitation, $url) {
             try {
-                Mail::raw(
-                    $inviterName.' invited you to '.$workspace->name.' on SmackChat. Join here: '.$url,
-                    function ($mail) use ($invitation, $workspace) {
-                        $mail->to($invitation->email)->subject('Join '.$workspace->name.' on SmackChat');
-                    }
-                );
+                Mail::to($invitation->email)->send(new InvitationMail($invitation, $inviterName, $url));
             } catch (\Throwable $exception) {
                 report($exception);
             }

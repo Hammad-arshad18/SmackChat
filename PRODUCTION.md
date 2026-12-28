@@ -143,6 +143,9 @@ business decisions that cannot live in the repository. Work top to bottom.
   the address can read it. `GET /api/mobile/server` shows what the app sees. Update
   the server before people get an app that asks for the address: an older server has
   no answer to that, and the app cannot connect to it.
+- **The app in invitation emails** — every invite has a Google Play link and QR code.
+  Set `SMACKCHAT_PLAY_STORE=false` until the listing is public, or people get a
+  "not found" page.
 - **Call push for an app you build yourself** — a call rings a closed app the way a
   phone does only through the platform's own call push:
   - iOS (PushKit VoIP → CallKit): an APNs auth key (.p8) from the Apple

@@ -5,6 +5,13 @@ return [
     // Empty: the app shows the address alone.
     'server_name' => env('SMACKCHAT_SERVER_NAME'),
 
+    // The Android app, for the invitation email. It is the same app for every company. The QR
+    // code of this address is public/brand/play-store-qr.png: make it again if this changes.
+    'play_store' => [
+        'listed' => (bool) env('SMACKCHAT_PLAY_STORE', true),
+        'url' => 'https://play.google.com/store/apps/details?id=com.webosolutions.smackchat',
+    ],
+
     'standard_day_minutes' => 8 * 60,
     // Until this long after midnight a machine punch belongs to the evening before, and a
     // machine day is still open. 240 is 04:00.
