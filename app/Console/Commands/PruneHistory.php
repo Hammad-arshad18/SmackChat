@@ -9,6 +9,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendancePunch;
 use App\Models\AuditEvent;
 use App\Models\Message;
+use App\Models\Notice;
 use App\Models\RegistrationChallenge;
 use App\Services\ChatFiles;
 use App\Services\FileMover;
@@ -98,6 +99,7 @@ class PruneHistory extends Command
         $talks = AssistantConversation::query()
             ->where('updated_at', '<', now()->subDays(config('smackchat.assistant.retention_days')))
             ->delete();
+        Notice::query()->where('created_at', '<', now()->subDays(60))->delete();
         AssistantUsage::query()->where('day', '<', now()->subYear()->toDateString())->delete();
 
         $uploads = $chatFiles->sweep();

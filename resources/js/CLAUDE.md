@@ -49,6 +49,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 - All styles are in `resources/css/app.css`. Find the existing block for a component and extend it; match the tokens already used there.
 - A `display: grid` without columns grows to fit its widest child. Give one that holds chips, names or previews `grid-template-columns: minmax(0, 1fr)`, or it runs out of its dialog, drawer or sidebar.
+- The sidebar (`WorkspaceNav.vue`): the menu is inside `.nav-scroll` with the conversations. Do not take it out: a fixed menu left them no room on a low screen. A new page needs a `key` of its own (letters only) and is folded under More; `front: true` is for the few that everyone opens every day. People arrange it themselves (`MenuOrder.vue`, `lib/menu.js`), so never rename a key. A folded page shows itself while it is open or has a count. Check it at a height of 735px.
 - Under `max-width: 1080px` the thread is a full-screen sheet and the channel composer is hidden. Check both widths after any chat layout change.
 - The document never scrolls: `.app-shell` is the screen, and each page scrolls inside it. A new scroll area gets `position: relative`, or `.sr-only` labels and the inputs of switches inside it are laid out against the document. Check a new page with enough in it to scroll: `document.scrollingElement.scrollHeight` must equal `innerHeight`. `tests/Unit/AppFrameTest.php` guards the frame.
 - Light, dark, and system themes all need to work. `theme.js` holds the PrimeVue preset.
@@ -64,6 +65,16 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 ## Assets
 
 `views/AssetsView.vue` has the tabs (`components/assets/`), `AssetView.vue` one asset, `GatePassView.vue` one gate pass. The words are in `lib/assets.js`. Each control asks for its own permission (`office.can('assets.assign')`), and prices are neither shown nor sent without `assets.prices`. A page loads through `useAssetRefresh` (`assets.js`), which looks again on `smack-assets` and polls slowly. After a change of your own, call `office.refreshMembers()`: the count in the menu comes with it. Text that offers earlier entries is `SuggestField.vue`, not an editable `Select`, whose list covers the next field.
+
+## Approvals and the bell
+
+`views/ApprovalsView.vue` lists every kind with the words of `lib/approvals.js` and opens the dialog of that kind (`LeaveDecisionDialog`, `PayRequestDialog`, `SupplyDecisionDialog`, `SupplyMoneyDialog`); a payroll opens its own page. `stores/notices.js` has what the person was told: `receive` for a live one, `sync` with what `GET /members` says. Both raise `smack-notice` on `window`, and `Shell.vue` says it.
+
+## Supplies
+
+`views/SuppliesView.vue` is the lists, `SupplyRequestView.vue` one request, `components/supplies/SupplyForm.vue` asking. What the viewer may do comes from the server in `request.can`. Times on a signature are shown with `stampTime`, by the clock of the company, so that they match the printed form.
+
+A page that reloads on a live event uses `useRefresh(events, load)` from `refresh.js`; `useAssetRefresh` is that for assets. A `MoneyField` or `InputNumber` says what was typed when it is left, so do not disable the submit button until it has a value: the first press would do nothing.
 
 ## Assistant
 

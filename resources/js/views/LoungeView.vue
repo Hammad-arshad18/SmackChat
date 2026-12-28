@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
+import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import api, { errorText } from '@/api';
 import ShiftWidget from '@/components/ShiftWidget.vue';
 import { awayLabel, leftLabel } from '@/lib/leave';
@@ -323,6 +324,7 @@ async function startDm(person) {
                     </div>
                     <Button v-if="totalUnread" label="Mark all read" link size="small" @click="office.markAllRead()" />
                 </header>
+                <ApprovalsHint :count="office.approvals.waiting" />
                 <div v-if="catchUp.length" class="catchup-list">
                     <button v-for="channel in catchUp.slice(0, 4)" :key="channel.id" type="button" class="catchup-row" @click="open(channel.slug)">
                         <span class="conv-icon" :class="`type-${channel.type}`">

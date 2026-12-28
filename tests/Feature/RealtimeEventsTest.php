@@ -79,6 +79,23 @@ class RealtimeEventsTest extends TestCase
         $this->hears('channel.changed', fn () => $this->patchJson($this->url("channels/{$slug}"), ['topic' => 'Budget']));
     }
 
+    public function test_a_menu_is_arranged_for_oneself_and_nobody_else_hears_it(): void
+    {
+        $this->bag->events = [];
+        $menu = ['people', 'today', 'more', 'payroll'];
+        $this->actingAs($this->worker)->patchJson('/api/me', ['menu' => $menu])->assertOk()->assertJsonPath('user.menu', $menu);
+        $this->assertSame([], $this->bag->events);
+        $this->actingAs($this->worker)->getJson('/api/me')->assertJsonPath('user.menu', $menu);
+        $this->actingAs($this->owner)->getJson('/api/me')->assertJsonPath('user.menu', null);
+
+        // Something else that is saved leaves it alone.
+        $this->actingAs($this->worker)->patchJson('/api/me', ['status_text' => 'Lunch'])->assertOk()->assertJsonPath('user.menu', $menu);
+        foreach ([['today', 'today'], ['<b>'], [['x']], 'today'] as $wrong) {
+            $this->actingAs($this->worker)->patchJson('/api/me', ['menu' => $wrong])->assertUnprocessable();
+        }
+        $this->actingAs($this->worker)->patchJson('/api/me', ['menu' => null])->assertOk()->assertJsonPath('user.menu', null);
+    }
+
     public function test_a_new_device_asks_for_keys_and_shared_keys_are_announced(): void
     {
         $this->bag->events = [];

@@ -60,6 +60,14 @@ final class Permissions
 
     public const ASSETS_SETUP = 'assets.setup';
 
+    public const SUPPLIES_VIEW = 'supplies.view';
+
+    public const SUPPLIES_PAY = 'supplies.pay';
+
+    public const SUPPLIES_ISSUE = 'supplies.issue';
+
+    public const SUPPLIES_SETUP = 'supplies.setup';
+
     public const CHAT_MODERATE = 'chat.moderate';
 
     public const WORKSPACE_MANAGE = 'workspace.manage';
@@ -97,6 +105,10 @@ final class Permissions
         self::ASSETS_PASSES,
         self::ASSETS_PRICES,
         self::ASSETS_SETUP,
+        self::SUPPLIES_VIEW,
+        self::SUPPLIES_PAY,
+        self::SUPPLIES_ISSUE,
+        self::SUPPLIES_SETUP,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];
@@ -115,6 +127,8 @@ final class Permissions
         self::ASSETS_ASSIGN => self::ASSETS_VIEW,
         self::ASSETS_PASSES => self::ASSETS_VIEW,
         self::ASSETS_PRICES => self::ASSETS_VIEW,
+        self::SUPPLIES_PAY => self::SUPPLIES_VIEW,
+        self::SUPPLIES_ISSUE => self::SUPPLIES_VIEW,
     ];
 
     /**

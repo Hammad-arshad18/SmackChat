@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ApprovalController;
 use App\Http\Controllers\Api\AssetController;
 use App\Http\Controllers\Api\AssetSettingsController;
 use App\Http\Controllers\Api\AssistantController;
@@ -25,6 +26,7 @@ use App\Http\Controllers\Api\MobileAuthController;
 use App\Http\Controllers\Api\MobileServerController;
 use App\Http\Controllers\Api\MyPayController;
 use App\Http\Controllers\Api\NativePushController;
+use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\PayRequestsController;
 use App\Http\Controllers\Api\PayrollController;
@@ -37,6 +39,8 @@ use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
 use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\StorageSettingsController;
+use App\Http\Controllers\Api\SupplyRequestController;
+use App\Http\Controllers\Api\SupplySettingsController;
 use App\Http\Controllers\Api\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -319,6 +323,23 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/gate-passes/{pass}/receive', [GatePassController::class, 'receive'])->middleware('throttle:messages');
         Route::post('/gate-passes/{pass}/cancel', [GatePassController::class, 'cancel'])->middleware('throttle:presence');
         Route::get('/gate-passes/{pass}/pdf', [GatePassController::class, 'pdf'])->middleware('throttle:attachments');
+
+        Route::get('/approvals', [ApprovalController::class, 'index']);
+        Route::get('/notices', [NoticeController::class, 'index']);
+        Route::post('/notices/read', [NoticeController::class, 'read'])->middleware('throttle:messages');
+
+        Route::get('/supplies', [SupplyRequestController::class, 'index']);
+        Route::post('/supplies', [SupplyRequestController::class, 'store'])->middleware('throttle:messages');
+        Route::get('/supplies/options', [SupplyRequestController::class, 'options']);
+        Route::get('/supplies/settings', [SupplySettingsController::class, 'show']);
+        Route::put('/supplies/settings', [SupplySettingsController::class, 'update'])->middleware('throttle:presence');
+        Route::get('/supplies/{supply}', [SupplyRequestController::class, 'show']);
+        Route::post('/supplies/{supply}/decide', [SupplyRequestController::class, 'decide'])->middleware('throttle:presence');
+        Route::post('/supplies/{supply}/release', [SupplyRequestController::class, 'release'])->middleware('throttle:presence');
+        Route::post('/supplies/{supply}/issue', [SupplyRequestController::class, 'issue'])->middleware('throttle:presence');
+        Route::post('/supplies/{supply}/receive', [SupplyRequestController::class, 'receive'])->middleware('throttle:presence');
+        Route::post('/supplies/{supply}/cancel', [SupplyRequestController::class, 'cancel'])->middleware('throttle:presence');
+        Route::get('/supplies/{supply}/pdf', [SupplyRequestController::class, 'pdf'])->middleware('throttle:attachments');
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);
         Route::post('/billing/standard', [BillingController::class, 'standard']);

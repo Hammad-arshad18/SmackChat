@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import BellPanel from '@/components/BellPanel.vue';
 import BrandMark from '@/components/BrandMark.vue';
 import ChannelPosting from '@/components/ChannelPosting.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
@@ -10,10 +11,12 @@ import AgentAsk from '@/components/AgentAsk.vue';
 import AssistantFloat from '@/components/AssistantFloat.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
 import { ASSISTANT } from '@/lib/assistant';
+import { noticeKind } from '@/lib/notices';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
 import { startOutbox } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
+import { useNoticeStore } from '@/stores/notices';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import {
@@ -24,13 +27,13 @@ import {
     requestAppPermissions,
 } from '@/permissions';
 import { ensurePush, isViewingMessage, pushActive, pushError, showAlert } from '@/push';
-import { timeAgo } from '@/time';
 
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 const auth = useAuthStore();
 const office = useOfficeStore();
+const notices = useNoticeStore();
 const ui = useUiStore();
 const ready = ref(false);
 const navOpen = ref(false);
@@ -68,10 +71,12 @@ const pageTitle = computed(() => {
 
     if (route.path.endsWith('/attendance')) return 'Attendance';
     if (route.path.endsWith('/leave')) return 'Leave';
+    if (route.path.endsWith('/approvals')) return 'Approvals';
     if (route.meta.payroll) return 'Payroll';
     if (route.params.pass) return 'Gate pass';
     if (route.params.asset) return 'Asset';
     if (route.path.endsWith('/assets')) return 'Assets';
+    if (route.meta.supplies) return 'Supplies';
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.path.endsWith('/members/access')) return 'Access';
@@ -172,6 +177,8 @@ onMounted(() => {
     load(route.params.slug);
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('smack-message', onOfficeMessage);
+    window.addEventListener('smack-notice', onNotice);
+    window.addEventListener('focus', readOpenPage);
     heartbeat.start();
     ensurePush().then((ok) => {
         if (ok) {
@@ -191,10 +198,10 @@ watch(() => route.params.slug, (slug, previous) => {
 
 /**
  * A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open. `ownerOnly`: the owner.
- * The assistant's page is there while an owner or admin has it turned on, and payroll and assets while the company uses them.
+ * The assistant's page is there while an owner or admin has it turned on, and payroll, assets and supplies while the company uses them.
  */
 const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
-    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.assistant && !office.workspace.assistant?.enabled)
+    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.assistant && !office.workspace.assistant?.enabled)
         || (route.meta.payroll && !office.workspace.payroll?.enabled) || (route.meta.needs && !office.can(route.meta.needs)))));
 
 /* An owner may have added this person to a workspace since the page loaded. */
@@ -221,9 +228,49 @@ onBeforeUnmount(() => {
     heartbeat.stop();
     window.removeEventListener('keydown', onGlobalKey);
     window.removeEventListener('smack-message', onOfficeMessage);
+    window.removeEventListener('smack-notice', onNotice);
+    window.removeEventListener('focus', readOpenPage);
     document.title = 'SmackChat — your team\'s day, in one place';
     office.reset();
 });
+
+const bellCount = computed(() => office.totalUnread + notices.unread);
+// Its page is open, so it is read. Also for one that came while the page was open.
+function readOpenPage() {
+    if (notices.unread && document.hasFocus()) notices.opened(route.path);
+}
+watch([() => route.path, () => notices.unread], readOpenPage);
+
+/** Something was asked of this person or answered, just now or while the line was away. */
+function onNotice(event) {
+    const fresh = event.detail.notices;
+    if (ui.preferences.messageSounds) chime();
+
+    if (document.visibilityState === 'visible' && document.hasFocus()) {
+        const said = fresh.length > 3 ? [{ id: 'many', type: '', body: `${fresh.length} new notifications`, url: null }] : fresh;
+        said.forEach((notice) => {
+            const id = `notice-${notice.id}`;
+            toast.add({
+                id,
+                severity: 'info',
+                summary: noticeKind(notice.type).label,
+                detail: notice.body,
+                life: 6000,
+                onClick: () => {
+                    toast.dismiss(id);
+                    if (!notice.url) return;
+                    notices.read([notice.id]).catch(() => {});
+                    router.push(notice.url);
+                },
+            });
+        });
+
+        return;
+    }
+
+    // The tag is that of the push, so a device that gets both shows one.
+    fresh.slice(0, 3).forEach((notice) => showAlert(office.workspace?.name || 'SmackChat', { body: notice.body, tag: notice.tag, data: { url: notice.url } }));
+}
 
 const alerted = new Set();
 
@@ -394,7 +441,7 @@ async function createWorkspace() {
 
 async function markAllRead() {
     try {
-        await office.markAllRead();
+        await Promise.all([office.totalUnread ? office.markAllRead() : null, notices.read()]);
         notifications.value?.hide?.();
         toast.add({ severity: 'success', summary: 'All caught up', life: 2000 });
     } catch (error) {
@@ -557,7 +604,7 @@ function openNotifications(event) {
                         <em v-if="office.today?.work_label && shiftState === 'completed'">{{ office.today.work_label }}</em>
                     </RouterLink>
 
-                    <OverlayBadge v-if="office.totalUnread" :value="office.totalUnread" severity="danger" class="notify-badge">
+                    <OverlayBadge v-if="bellCount" :value="bellCount" severity="danger" class="notify-badge">
                         <Button icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
                     </OverlayBadge>
                     <Button v-else icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
@@ -595,41 +642,7 @@ function openNotifications(event) {
         </Drawer>
 
         <Popover ref="notifications">
-            <div class="notif-panel">
-                <div class="notif-head">
-                    <div>
-                        <strong>Catch up</strong>
-                        <small>{{ office.totalUnread ? `${office.totalUnread} unread across ${office.catchUp.length} conversation${office.catchUp.length === 1 ? '' : 's'}` : 'You are all caught up' }}</small>
-                    </div>
-                    <Button v-if="office.totalUnread" label="Mark read" link size="small" @click="markAllRead" />
-                </div>
-                <div v-if="office.catchUp.length" class="notif-list">
-                    <button
-                        v-for="channel in office.catchUp"
-                        :key="channel.id"
-                        type="button"
-                        class="notif-row"
-                        @click="router.push(`/w/${office.slug}/c/${channel.slug}`)"
-                    >
-                        <span class="conv-icon" :class="`type-${channel.type}`">
-                            <i :class="channel.type === 'dm' ? 'pi pi-user' : channel.type === 'private' ? 'pi pi-lock' : 'pi pi-hashtag'" />
-                        </span>
-                        <span>
-                            <strong>{{ channel.label }}</strong>
-                            <small>{{ channel.excerpt || 'New messages' }}</small>
-                        </span>
-                        <span class="unread-count">{{ channel.unread }}</span>
-                    </button>
-                </div>
-                <div v-else class="notif-empty">
-                    <i class="pi pi-check-circle" />
-                    <p>Nothing needs you right now. Enjoy the quiet.</p>
-                </div>
-                <div class="notif-foot">
-                    <span>Last update {{ timeAgo(new Date().toISOString()) }}</span>
-                    <Button label="Open inbox" link size="small" @click="router.push(`/w/${office.slug}`)" />
-                </div>
-            </div>
+            <BellPanel @close="notifications?.hide?.()" @read="markAllRead" />
         </Popover>
 
         <Dialog v-model:visible="channelOpen" modal :style="{ width: '30rem' }" class="smack-dialog">

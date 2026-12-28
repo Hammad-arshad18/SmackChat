@@ -10,13 +10,16 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
+use App\Services\Approvals;
 use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\FileMover;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
+use App\Services\Notices;
 use App\Services\Payroll\PayrollStatus;
+use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
@@ -29,7 +32,7 @@ use Illuminate\Validation\Rule;
 
 class MemberController extends ApiController
 {
-    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave, PayrollStatus $payroll, AssetService $assets)
+    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave, PayrollStatus $payroll, AssetService $assets, SupplyRequests $supplies, Approvals $approvals, Notices $notices)
     {
         $workspace = $this->workspace($request);
         $viewer = $this->membership($request);
@@ -73,6 +76,9 @@ class MemberController extends ApiController
                 'expires_at' => $invitation->expires_at->toIso8601String(),
             ]);
 
+        $payrollStatus = $payroll->status($workspace, $viewer);
+        $leaveToDecide = $leave->waitingFor($workspace, $request->user())->count();
+
         return response()->json([
             'members' => $members,
             'invitations' => $invitations,
@@ -81,9 +87,13 @@ class MemberController extends ApiController
                 'role' => $viewer->role,
                 'permissions' => $viewer->effectivePermissions(),
             ],
-            'payroll' => $payroll->status($workspace, $viewer),
+            'payroll' => $payrollStatus,
             'assets' => $assets->status($workspace, $viewer),
-            'leave_to_decide' => $leave->waitingFor($workspace, $request->user())->count(),
+            'supplies' => $supplies->status($workspace, $viewer),
+            'leave_to_decide' => $leaveToDecide,
+            'approvals' => $approvals->status($workspace, $viewer, $request->user(), $leaveToDecide, $payrollStatus),
+            // The bell: a tab without live events finds out here.
+            'notices' => $notices->status($workspace, $request->user()->id),
             // Here as well, so an open tab learns that it was turned on or off.
             'assistant' => AssistantSetting::for($workspace)->status(),
         ]);
@@ -366,7 +376,7 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies)
     {
         $block = (bool) ($request->validate(['block_on_machine' => ['sometimes', 'boolean']])['block_on_machine'] ?? true);
         $workspaceModel = $this->workspace($request);
@@ -392,11 +402,12 @@ class MemberController extends ApiController
             );
         }
 
-        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block) {
+        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies) {
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
             $leave->removePerson($workspaceModel, $user, $request->user());
+            $supplies->personLeft($workspaceModel, $user);
             // Their machine punches stay with the company, but no longer make days here.
             $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
             // What they earned stays with the company, and a final settlement can still be made.

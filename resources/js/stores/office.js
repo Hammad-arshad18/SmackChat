@@ -9,6 +9,7 @@ import { isViewingMessage } from '@/push';
 import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
 import { useAssistantStore } from '@/stores/assistant';
 import { useAuthStore } from '@/stores/auth';
+import { useNoticeStore } from '@/stores/notices';
 
 let channelRefreshTimer = null;
 let memberRefreshTimer = null;
@@ -17,6 +18,7 @@ let floorTimer = null;
 let leaveTimer = null;
 let payrollTimer = null;
 let assetTimer = null;
+let supplyTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -108,6 +110,13 @@ function queueAssetRefresh(store) {
     assetTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-assets')), 300 + Math.random() * 1200);
 }
 
+/** The same for supplies requests. */
+function queueSupplyRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(supplyTimer);
+    supplyTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-supplies')), 300 + Math.random() * 1200);
+}
+
 function queueKeyShare(store) {
     clearTimeout(keyShareTimer);
     keyShareTimer = setTimeout(() => shareWithNewDevices(store), 300 + Math.random() * 1500);
@@ -120,8 +129,8 @@ export const useOfficeStore = defineStore('office', {
         members: [],
         invitations: [],
         today: null,
-        /** Leave requests waiting for this person's answer. */
-        leaveToDecide: 0,
+        /** What waits for this person's decision, of every kind, and whether they ever decide on anything. */
+        approvals: { shown: false, waiting: 0 },
         floorRows: [],
         monthRows: [],
         loadedMonth: null,
@@ -167,7 +176,8 @@ export const useOfficeStore = defineStore('office', {
             this.channels = channels.data.channels;
             this.members = members.data.members;
             this.invitations = members.data.invitations;
-            this.leaveToDecide = members.data.leave_to_decide;
+            this.approvals = members.data.approvals;
+            useNoticeStore().sync(slug, members.data.notices).catch(() => {});
             this.today = today.data.day;
             this.floorRows = floor.data.rows || [];
             const userId = useAuthStore().user?.id;
@@ -303,6 +313,7 @@ export const useOfficeStore = defineStore('office', {
                     window.dispatchEvent(new CustomEvent('smack-call', { detail: { channelId, ...payload } }));
                 },
                 (channelId, place) => deliverRead(this, useAuthStore().user?.id, channelId, place),
+                (notice) => useNoticeStore().receive(notice),
             );
         },
         onOfficeEvent(event) {
@@ -320,6 +331,13 @@ export const useOfficeStore = defineStore('office', {
             }
             if (event === 'assets.changed') {
                 queueAssetRefresh(this);
+            }
+            // Told to too many people to say it to each of them.
+            if (event === 'notices.changed') {
+                queueMemberRefresh(this);
+            }
+            if (event === 'supplies.changed') {
+                queueSupplyRefresh(this);
             }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
@@ -342,7 +360,8 @@ export const useOfficeStore = defineStore('office', {
             const { data } = await api.get(`/workspaces/${this.slug}/members`);
             this.members = data.members;
             this.invitations = data.invitations;
-            this.leaveToDecide = data.leave_to_decide;
+            this.approvals = data.approvals;
+            useNoticeStore().sync(this.slug, data.notices).catch(() => {});
             // An owner or admin turned it on or off, or chose another model.
             if (this.workspace && JSON.stringify(this.workspace.assistant) !== JSON.stringify(data.assistant)) {
                 this.workspace = { ...this.workspace, assistant: data.assistant };
@@ -352,6 +371,9 @@ export const useOfficeStore = defineStore('office', {
             }
             if (this.workspace && JSON.stringify(this.workspace.assets) !== JSON.stringify(data.assets)) {
                 this.workspace = { ...this.workspace, assets: data.assets };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.supplies) !== JSON.stringify(data.supplies)) {
+                this.workspace = { ...this.workspace, supplies: data.supplies };
             }
             await this.applyAccess(data.viewer);
         },
@@ -433,7 +455,7 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer, supplyTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
             forgetConversations();
@@ -444,7 +466,8 @@ export const useOfficeStore = defineStore('office', {
             this.members = [];
             this.invitations = [];
             this.today = null;
-            this.leaveToDecide = 0;
+            this.approvals = { shown: false, waiting: 0 };
+            useNoticeStore().reset();
             this.floorRows = [];
             this.monthRows = [];
             this.loadedMonth = null;

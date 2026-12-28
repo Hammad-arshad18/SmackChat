@@ -69,10 +69,23 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - No price on the gate pass, in a push, a live event or the audit log. A push does not name the asset or the problem either.
 - Do not take money from anyone's pay for a lost or damaged asset. That is for the company to decide, under its own law.
 
+## Approvals and notifications
+
+- Decisions of every kind are on the Approvals page. Do not add a "waiting for you" list to another page: link there with `ApprovalsHint.vue`.
+- Tell people something through `Notices::send`, never by calling a push notifier or Ably directly, or the bell and the live pop-up miss it. When a request is decided or taken back, call `settled` for its tag.
+- A notice is words from `PushPayloads`: no amount, reason, note or item. It goes on the person's own channel, never on the workspace's events channel.
+
+## Supplies
+
+- A request changes only through `SupplyRequests`, inside its lock, and a new step has its own check of who may do it there. The page shows a button only when `can` in the answer says so.
+- Nobody but the owner decides on their own request, and only the owner chooses the approver.
+- The signature is what was true at the approval. Never change a name, title, time or code of it afterwards, and never print the box for a request that was not approved.
+- No item, amount or note in a push, a live event or the audit log.
+
 ## Assistant
 
 - No tool changes anything. A tool reads as the person who asks, or makes a suggestion that they confirm. Do not add one that writes, runs SQL, code or a command, opens a file, or calls an address the model gives.
-- Never a tool for: deleting anything, removing people, roles and permissions, invites, billing, assets and gate passes, payroll and anyone's pay, storage, API keys and tokens, exports, the audit log, correcting attendance, or the assistant's own settings.
+- Never a tool for: deleting anything, removing people, roles and permissions, invites, billing, assets and gate passes, supplies requests, payroll and anyone's pay, storage, API keys and tokens, exports, the audit log, correcting attendance, or the assistant's own settings.
 - A tool goes in `Toolbox` and in `AssistantTest::test_the_tools_are_exactly_these`. A new suggestion also needs its runner in `assistantActions.js`, which uses the API the app's own button uses.
 - Leave is decided by a person who may decide on that request, one card for each. The card has the days, what is left and the pay, and sends `over_days` with it, so an approval on old numbers is refused. The reason stays on the Leave page: not on the card, not to the model.
 - A lookup passes on named fields, never a whole answer. Not: ID, passport and visa numbers, addresses, birth dates, private contacts, documents, the reason or note of leave, whether leave was paid (their own aside), positions, IP addresses, invite links, or anything written in a chat.

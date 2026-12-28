@@ -9,10 +9,10 @@ use App\Models\Workspace;
 use App\Services\AuditLogger;
 use App\Services\LeaveBalances;
 use App\Services\LeaveCalendar;
+use App\Services\LeavePresenter;
 use App\Services\LeaveService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 
 /**
@@ -21,12 +21,10 @@ use Illuminate\Validation\Rule;
  */
 class LeaveController extends ApiController
 {
-    /** Everyone's approver, read once for a list. */
-    private ?Collection $members = null;
-
     public function __construct(
         private LeaveService $leave,
         private LeaveBalances $balances,
+        private LeavePresenter $presenter,
         private AuditLogger $audit,
     ) {}
 
@@ -159,32 +157,7 @@ class LeaveController extends ApiController
 
     private function present(Request $request, LeaveRequest $item): array
     {
-        $workspace = $this->workspace($request);
-        $this->members ??= $this->leave->members($workspace);
-        $decides = $item->status === LeaveRequest::PENDING && $this->leave->canDecide($this->membership($request), $workspace, $item, $this->members);
-        $approved = $item->status === LeaveRequest::APPROVED;
-
-        return [
-            'id' => $item->id,
-            'user' => ['id' => $item->user_id, 'name' => $item->user?->name, 'avatar_color' => $item->user?->avatar_color, 'avatar_url' => $item->user?->avatarUrl()],
-            'type' => $item->type->name,
-            'start_date' => $item->start_date->toDateString(),
-            'end_date' => $item->end_date->toDateString(),
-            'half' => $item->half,
-            'status' => $item->status,
-            'reason' => $item->reason,
-            'note' => $item->note,
-            'decided_by' => $item->decider?->name,
-            'paid_days' => $approved ? $item->days->sum('paid_units') / 2 : null,
-            'unpaid_days' => $approved ? $item->days->sum(fn ($day) => $day->units - $day->paid_units) / 2 : null,
-            'can_cancel' => $this->leave->canCancel($this->membership($request), $workspace, $item, $this->members),
-            'can_decide' => $decides,
-            // The numbers to decide on, as they stand now.
-            ...($decides ? [
-                ...$this->leave->quote($workspace, $item->user, $item->type, $item->start_date, $item->end_date, $item->half),
-                'available_days' => $this->balances->available($workspace, $item->type, $item->user, $item->start_date->year),
-            ] : []),
-        ];
+        return $this->presenter->present($this->workspace($request), $this->membership($request), $item);
     }
 
     /** Who is off in the next 30 days, for everyone. */

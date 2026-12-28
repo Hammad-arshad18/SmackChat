@@ -28,8 +28,7 @@ class LeaveService
         private LeaveBalances $balances,
         private ScheduleInspector $schedule,
         private AblyPublisher $ably,
-        private WebPushNotifier $web,
-        private NativePushNotifier $native,
+        private Notices $notices,
     ) {}
 
     // ---- who decides -------------------------------------------------------------------------
@@ -324,6 +323,7 @@ class LeaveService
             ->get();
         foreach ($open as $request) {
             $this->drop($request, $by->id);
+            $this->notices->settled($workspace, PushPayloads::leaveTag($request->id));
         }
 
         LeaveDay::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->whereDate('date', '>', $today)->delete();
@@ -381,24 +381,14 @@ class LeaveService
         $request->update(['status' => LeaveRequest::CANCELLED, 'cancelled_by' => $by, 'cancelled_at' => now()]);
     }
 
-    /** Open tabs look again, and the other person gets a push that says nothing private. */
+    /** Open tabs look again, and the other person is told, without anything private. */
     private function tell(Workspace $workspace, LeaveRequest $request, string $what, int $to, User $by): void
     {
         $this->ably->announce($workspace->id, 'leave.changed');
 
-        if ($to === $by->id) {
-            return;
+        if ($what !== 'asked') {
+            $this->notices->settled($workspace, PushPayloads::leaveTag($request->id));
         }
-
-        $payload = PushPayloads::leave($workspace, $request, $what, $by);
-        defer(function () use ($to, $payload) {
-            foreach ([$this->web, $this->native] as $notifier) {
-                try {
-                    $notifier->tell($to, $payload);
-                } catch (\Throwable $exception) {
-                    report($exception);
-                }
-            }
-        });
+        $this->notices->send($workspace, [$to], PushPayloads::leave($workspace, $request, $what, $by), $by->id);
     }
 }

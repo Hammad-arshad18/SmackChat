@@ -15,6 +15,7 @@ use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollStatus;
+use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
 use App\Support\UploadRules;
@@ -87,6 +88,7 @@ class WorkspaceController extends ApiController
                 'assistant' => AssistantSetting::for($workspace)->status(),
                 'payroll' => app(PayrollStatus::class)->status($workspace, $this->membership($request)),
                 'assets' => app(AssetService::class)->status($workspace, $this->membership($request)),
+                'supplies' => app(SupplyRequests::class)->status($workspace, $this->membership($request)),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

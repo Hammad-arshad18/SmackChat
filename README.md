@@ -64,6 +64,17 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Repairs:** follow-up notes, a reminder when something is late, what the repair cost, and back to the person who had it.
 - **Separate access:** seeing, editing, handing out, gate passes and prices are given one by one. Off until the company turns it on.
 
+### Approvals and notifications
+
+- **One page for every decision:** leave, advances, expenses, payrolls and supplies, with what is needed to decide.
+- **Live notifications:** a request or an answer pops up at once, stays in the bell, and reaches the phone.
+
+### Supplies
+
+- **Office supplies requests:** a form with quantity, urgency and remarks, and the usual items one press away.
+- **Digital approval:** the owner, or whoever the owner chooses, approves; their name, the time and a verification code sign the form.
+- **Until it is there:** the money released, in numbers and words, the items issued, and received. Prints as one form at any step. Off until the company turns it on.
+
 ### People and administration
 
 - **Roles and access:** owner, admin and member, plus single permissions the owner gives on one page, by person or by permission.

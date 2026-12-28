@@ -55,7 +55,7 @@ async function authorize(slug, callback) {
  * Connect for one workspace. A workspace may bring its own Ably app, so the
  * token request names the workspace; the server picks that office's key.
  */
-export function bindOffice(workspace, channels, userId, onMessage, onShift, onWorkspaceEvent, onCallEvent, onRead) {
+export function bindOffice(workspace, channels, userId, onMessage, onShift, onWorkspaceEvent, onCallEvent, onRead, onNotice) {
     stopRealtime();
 
     if (!workspace?.id) {
@@ -72,6 +72,7 @@ export function bindOffice(workspace, channels, userId, onMessage, onShift, onWo
         onWorkspaceEvent,
         onCallEvent,
         onRead,
+        onNotice,
     };
     failures = 0;
     // No key anywhere: polling is the plan, so there is nothing to ask for.
@@ -123,6 +124,8 @@ async function connect(office) {
 
     if (office.userId) {
         listen(`smackchat:ws:${office.workspaceId}:shift:${office.userId}`, 'shift', (message) => office.onShift(message.data));
+        // The same channel: nobody else can listen to it.
+        listen(`smackchat:ws:${office.workspaceId}:shift:${office.userId}`, 'notice', (message) => office.onNotice?.(message.data));
     }
 
     if (office.onWorkspaceEvent) {

@@ -3,9 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
 import LeaveRequestDialog from '@/components/LeaveRequestDialog.vue';
-import { LEAVE_STATUS, daysLabel, leaveDates, payLabel } from '@/lib/leave';
+import { LEAVE_STATUS, leaveDates, payLabel } from '@/lib/leave';
 import { createPoll } from '@/lib/poll';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -50,7 +51,6 @@ async function load(silent = false) {
         const { data: next } = await api.get(`/workspaces/${office.slug}/leave`, { params: { year: wanted } });
         if (wanted !== year.value) return true;
         data.value = next;
-        office.leaveToDecide = next.to_decide.length;
         failed.value = '';
 
         return true;
@@ -118,6 +118,7 @@ function cancel(row) {
         <Skeleton v-else-if="!data" height="16rem" border-radius="22px" />
 
         <template v-else>
+            <ApprovalsHint :count="data.to_decide.length" />
             <div v-if="data.balances.length" class="stat-strip">
                 <div v-for="row in data.balances" :key="row.type_id" class="stat-card leave-balance">
                     <div>
@@ -143,23 +144,6 @@ function cancel(row) {
 
             <div class="attendance-grid leave-grid">
                 <div class="leave-main">
-                    <section v-if="data.to_decide.length" class="panel">
-                        <header class="card-head">
-                            <div><p class="card-kicker">Needs you</p><h2>Waiting for your answer</h2></div>
-                        </header>
-                        <ul class="leave-list">
-                            <li v-for="row in data.to_decide" :key="row.id">
-                                <PersonAvatar :person="row.user" />
-                                <div class="setting-copy">
-                                    <strong>{{ row.user.name }}</strong>
-                                    <small>{{ row.type }} · {{ leaveDates(row.start_date, row.end_date, row.half) }} · {{ daysLabel(row.days) }}</small>
-                                    <small v-if="row.over_days" class="leave-over">{{ daysLabel(row.over_days) }} more than their quota</small>
-                                </div>
-                                <Button label="Review" size="small" :aria-label="`Review ${row.user.name}'s request`" @click="deciding = row" />
-                            </li>
-                        </ul>
-                    </section>
-
                     <section class="panel">
                         <header class="card-head">
                             <div><p class="card-kicker">You</p><h2>Your requests</h2></div>

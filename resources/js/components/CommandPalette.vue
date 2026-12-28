@@ -198,6 +198,12 @@ const actionItems = computed(() => {
             keywords: ['hours', 'timesheet', 'clock'],
             command: run(() => go(`/w/${office.slug}/attendance`)),
         },
+        ...(office.approvals.shown ? [{
+            label: 'Approvals',
+            icon: 'pi pi-verified',
+            keywords: ['approve', 'decide', 'requests', 'waiting', 'sign'],
+            command: run(() => go(`/w/${office.slug}/approvals`)),
+        }] : []),
         {
             label: 'Leave',
             icon: 'pi pi-calendar-minus',
@@ -215,6 +221,12 @@ const actionItems = computed(() => {
             icon: 'pi pi-box',
             keywords: ['gate pass', 'equipment', 'laptop', 'repair', 'inventory'],
             command: run(() => go(`/w/${office.slug}/assets`)),
+        }] : []),
+        ...(office.workspace?.supplies?.enabled ? [{
+            label: 'Supplies',
+            icon: 'pi pi-shopping-bag',
+            keywords: ['office supplies', 'request', 'coffee', 'stationery', 'pantry'],
+            command: run(() => go(`/w/${office.slug}/supplies`)),
         }] : []),
         {
             label: 'Schedule',
