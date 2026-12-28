@@ -4,7 +4,7 @@ namespace App\Support;
 
 /**
  * What the owner can let one person do on top of the member role, for example
- * HR reading everyone's attendance. Owners and admins already have all of it.
+ * HR reading everyone's attendance. Owners have all of it, and admins all but OWNER_GIVES.
  *
  * Billing, office tokens, the office place rule, the Ably key, roles and these
  * permissions themselves are the owner's and are not in the list on purpose.
@@ -36,9 +36,34 @@ final class Permissions
 
     public const EMPLOYEES_DOCUMENTS = 'employees.documents';
 
+    public const PAYROLL_VIEW = 'payroll.view';
+
+    public const PAYROLL_MANAGE = 'payroll.manage';
+
+    public const PAYROLL_APPROVE = 'payroll.approve';
+
+    public const PAYROLL_EXPORT = 'payroll.export';
+
+    public const PAYROLL_SETUP = 'payroll.setup';
+
+    public const PAYROLL_REQUESTS = 'payroll.requests';
+
     public const CHAT_MODERATE = 'chat.moderate';
 
     public const WORKSPACE_MANAGE = 'workspace.manage';
+
+    /**
+     * An admin does not have these by being one: what everybody earns is told only to those the owner
+     * names. They can be given to an admin as well as to a member.
+     */
+    public const OWNER_GIVES = [
+        self::PAYROLL_VIEW,
+        self::PAYROLL_MANAGE,
+        self::PAYROLL_APPROVE,
+        self::PAYROLL_EXPORT,
+        self::PAYROLL_SETUP,
+        self::PAYROLL_REQUESTS,
+    ];
 
     public const ALL = [
         self::ATTENDANCE_VIEW,
@@ -53,6 +78,7 @@ final class Permissions
         self::EMPLOYEES_VIEW,
         self::EMPLOYEES_EDIT,
         self::EMPLOYEES_DOCUMENTS,
+        ...self::OWNER_GIVES,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];
@@ -63,7 +89,21 @@ final class Permissions
         self::ATTENDANCE_CORRECT => self::ATTENDANCE_VIEW,
         self::EMPLOYEES_EDIT => self::EMPLOYEES_VIEW,
         self::EMPLOYEES_DOCUMENTS => self::EMPLOYEES_VIEW,
+        self::PAYROLL_MANAGE => self::PAYROLL_VIEW,
+        self::PAYROLL_APPROVE => self::PAYROLL_VIEW,
+        self::PAYROLL_EXPORT => self::PAYROLL_VIEW,
+        self::PAYROLL_SETUP => self::PAYROLL_VIEW,
     ];
+
+    /**
+     * What can be given to someone with this role: for an admin, only what the role does not bring.
+     *
+     * @return list<string>
+     */
+    public static function givenTo(string $role): array
+    {
+        return $role === 'admin' ? self::OWNER_GIVES : self::ALL;
+    }
 
     /**
      * Known permissions only, once each, in the order above, with what they need added.

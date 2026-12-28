@@ -50,7 +50,7 @@ class WorkspaceMember extends Model
         return in_array($this->role, [self::OWNER, self::ADMIN], true);
     }
 
-    /** Owners and admins may do all of it. A member may do what the owner gave them. */
+    /** The owner may do all of it, an admin most of it. Beyond that, what the owner gave them. */
     public function allows(string $permission): bool
     {
         return in_array($permission, $this->effectivePermissions(), true);
@@ -59,7 +59,11 @@ class WorkspaceMember extends Model
     /** @return array<int, string> */
     public function effectivePermissions(): array
     {
-        return $this->managesOffice() ? Permissions::ALL : $this->grantedPermissions();
+        return match ($this->role) {
+            self::OWNER => Permissions::ALL,
+            self::ADMIN => Permissions::normalize([...array_diff(Permissions::ALL, Permissions::OWNER_GIVES), ...$this->grantedPermissions()]),
+            default => $this->grantedPermissions(),
+        };
     }
 
     /**
@@ -69,6 +73,6 @@ class WorkspaceMember extends Model
      */
     public function grantedPermissions(): array
     {
-        return Permissions::normalize($this->permissions);
+        return array_values(array_intersect(Permissions::normalize($this->permissions), Permissions::givenTo($this->role)));
     }
 }

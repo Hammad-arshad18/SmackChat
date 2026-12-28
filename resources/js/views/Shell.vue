@@ -68,6 +68,7 @@ const pageTitle = computed(() => {
 
     if (route.path.endsWith('/attendance')) return 'Attendance';
     if (route.path.endsWith('/leave')) return 'Leave';
+    if (route.meta.payroll) return 'Payroll';
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.params.person) return 'Employee';
@@ -186,10 +187,11 @@ watch(() => route.params.slug, (slug, previous) => {
 
 /**
  * A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open.
- * The assistant's page is there while an owner or admin has it turned on.
+ * The assistant's page is there while an owner or admin has it turned on, and payroll while the company uses it.
  */
 const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
-    && ((route.meta.managersOnly && !office.manages) || (route.meta.assistant && !office.workspace.assistant?.enabled))));
+    && ((route.meta.managersOnly && !office.manages) || (route.meta.assistant && !office.workspace.assistant?.enabled)
+        || (route.meta.payroll && !office.workspace.payroll?.enabled) || (route.meta.needs && !office.can(route.meta.needs)))));
 
 /* An owner may have added this person to a workspace since the page loaded. */
 watch(workspaceOpen, (open) => {

@@ -87,8 +87,11 @@ export function timeAgo(iso) {
     return formatDay(iso);
 }
 
-export function money(cents) {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format((cents || 0) / 100);
+/** `decimals` is how many of the last digits of `amount` are after the point: 2 for cents. */
+export function money(amount, currency = 'USD', decimals = 2) {
+    return new Intl.NumberFormat(undefined, {
+        style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    }).format((amount || 0) / 10 ** decimals);
 }
 
 export function minutesLabel(minutes) {

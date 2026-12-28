@@ -253,6 +253,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     <p>{{ [employee.title, employee.department].filter(Boolean).join(' · ') || 'No job title yet' }}</p>
                     <p>{{ employee.email }}</p>
                 </div>
+                <Button v-if="office.workspace.payroll?.enabled && office.can('payroll.view')" label="Pay" icon="pi pi-wallet" size="small" severity="secondary" outlined class="employee-pay" @click="router.push({ path: `/w/${office.slug}/payroll`, query: { tab: 'people', person: route.params.person } })" />
                 <div v-if="can.edit_account" class="settings-actions">
                     <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Employee photo" hidden @change="uploadPhoto">
                     <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="photoBusy" @click="photoInput?.click()" />

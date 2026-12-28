@@ -4,7 +4,7 @@
 
 # SmackChat
 
-**Office chat, attendance and leave in one workspace.**
+**Office chat, attendance, leave and payroll in one workspace.**
 
 Encrypted messaging, calls, a time clock and employee records for one company, on your own server.
 
@@ -24,7 +24,7 @@ Encrypted messaging, calls, a time clock and employee records for one company, o
 
 ## Overview
 
-Each company gets a workspace with channels, direct messages and calls. The same workspace records who is at work, turns each checkout into a timesheet entry, and handles leave requests and employee records.
+Each company gets a workspace with channels, direct messages and calls. The same workspace records who is at work, turns each checkout into a timesheet entry, and handles leave requests, employee records and payroll.
 
 SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. The API also has bearer-token sign-in and native push for a mobile app.
 
@@ -47,9 +47,18 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Reports:** monthly overview, team summary and Excel export.
 - **Leave:** yearly quotas, half days, carry-over, approvals and a view of who is away.
 
+### Payroll
+
+- **Payslips from attendance:** salaries by the month, day or hour, with overtime, unpaid leave, absence and lateness by the company's own rules.
+- **Pay items:** allowances, taxes in steps and contributions, set up by the company. No country's rules are built in.
+- **Approval:** one person prepares, another approves, and the approver sees what changed since last time.
+- **Advances, loans and expenses:** asked for in the app, approved, and settled with the next payslip.
+- **Final settlements, several currencies, Excel files and a payment list.** SmackChat does not send money.
+- **Private by default:** only the owner sees payroll, admins included only when the owner gives it to them.
+
 ### People and administration
 
-- **Roles:** owner, admin and member, plus single permissions the owner can give to one member.
+- **Roles:** owner, admin and member, plus single permissions the owner can give to one person.
 - **Employee records:** work details and documents, with on-device reading of passports, IDs and visas.
 - **Company storage:** each company can connect its own Cloudflare R2 bucket.
 - **Audit log:** administrative changes, visible to the owner and admins.

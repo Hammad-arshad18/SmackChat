@@ -18,6 +18,8 @@ php artisan test --filter=test_name_or_class
 - `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, the days they become, and the machine export.
 - `Feature/BiotimeCommandsTest.php`: blocking, bringing back, adding and moving people on the attendance machines, and what the owner is mailed.
 - `Feature/LeaveTest.php`: leave types, quotas, approvers, privacy, and what leave does to attendance and the export.
+- `Feature/PayrollTest.php`: payslips from salaries, attendance and leave, the way from draft to paid, loans, expenses, settlements and files. `Tests\Support\PayrollOffice` sets a company up.
+- `Feature/PayrollAccessTest.php`: who may do what in payroll, and that no amount reaches a log, a push, an event or a readable column.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
 - `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.
@@ -27,7 +29,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/AssistantProvidersTest.php`: what is sent to each AI provider and read from its stream.
 - `Feature/SecurityTest.php`: proxy spoofing, login lockout, password reset, Ably capability, audit, export, deletion, backup, health.
 - `Unit/AppFrameTest.php`: that the styles keep the app to one screen.
-- `Unit/`: pure classes (`AttendanceCalculator`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`, `XlsxFile`).
+- `Unit/`: pure classes (`AttendanceCalculator`, `PayrollCalculator`, `PayPeriods`, `Money`, `LeaveLedger`, `E2eSealer`, `OpaqueId`, `OfficeNetwork`, `XlsxFile`).
 
 Add to the file that already covers the area. Name tests as a sentence: `test_only_sender_or_admin_can_delete_a_message`.
 

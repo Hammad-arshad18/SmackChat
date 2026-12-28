@@ -1,5 +1,5 @@
 /**
- * The words for each permission the owner can give a member. The keys, and what
+ * The words for each permission the owner can give someone. The keys, and what
  * each one opens, are in app/Support/Permissions.php; change both.
  */
 export const PERMISSION_GROUPS = [
@@ -31,6 +31,19 @@ export const PERMISSION_GROUPS = [
         ],
     },
     {
+        label: 'Payroll',
+        // Not part of being an admin: the owner gives these to admins as well.
+        ownerGives: true,
+        items: [
+            { key: 'payroll.view', label: 'See payroll', help: 'What everyone earns, their payslips, and the payroll reports.' },
+            { key: 'payroll.manage', label: 'Prepare payroll', help: 'Set salaries and bank details, prepare and submit a payroll, and mark it paid.', needs: 'payroll.view' },
+            { key: 'payroll.approve', label: 'Approve payroll', help: 'Approve what someone else submitted, or send it back.', needs: 'payroll.view' },
+            { key: 'payroll.export', label: 'Export payroll', help: 'Download the Excel files and the payment list, with bank account numbers.', needs: 'payroll.view' },
+            { key: 'payroll.setup', label: 'Set up payroll', help: 'Pay items, taxes, pay schedules, and the rules for overtime and deductions.', needs: 'payroll.view' },
+            { key: 'payroll.requests', label: 'Decide on advances and expenses', help: 'Approve or decline loans, advances, and expenses. Does not show salaries.' },
+        ],
+    },
+    {
         label: 'Chat and workspace',
         items: [
             { key: 'chat.moderate', label: 'Moderate chat', help: 'Delete anyone\'s messages. In private channels they are in, remove people and choose who can send.' },
@@ -38,6 +51,16 @@ export const PERMISSION_GROUPS = [
         ],
     },
 ];
+
+/** What the owner can give someone with this role. */
+export const groupsFor = (role) => (role === 'admin' ? PERMISSION_GROUPS.filter((group) => group.ownerGives) : PERMISSION_GROUPS);
+
+/** The part of a list that means something for this role. */
+export const permissionsFor = (role, permissions) => {
+    const keys = groupsFor(role).flatMap((group) => group.items.map((item) => item.key));
+
+    return role === 'owner' ? [] : (permissions || []).filter((key) => keys.includes(key));
+};
 
 const items = PERMISSION_GROUPS.flatMap((group) => group.items);
 

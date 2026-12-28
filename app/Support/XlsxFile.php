@@ -49,6 +49,9 @@ final class XlsxFile
         'hours' => 164,
         'short' => 165,
         'signed' => 166,
+        'money' => 167,
+        'money0' => 168,
+        'money3' => 169,
     ];
 
     /**
@@ -67,10 +70,17 @@ final class XlsxFile
         'hours' => ['plain', 'none', 'none', 'hours', ''],
         'signed' => ['plain', 'none', 'none', 'signed', ''],
         'whole' => ['plain', 'none', 'none', 'whole', ''],
+        // By how many decimals the currency has.
+        'money' => ['plain', 'none', 'none', 'money', ''],
+        'money0' => ['plain', 'none', 'none', 'money0', ''],
+        'money3' => ['plain', 'none', 'none', 'money3', ''],
         'alert' => ['alert', 'none', 'none', 'general', ''],
         'total' => ['bold', 'band', 'over', 'general', ''],
         'total_hours' => ['bold', 'band', 'over', 'hours', ''],
         'total_signed' => ['bold', 'band', 'over', 'signed', ''],
+        'total_money' => ['bold', 'band', 'over', 'money', ''],
+        'total_money0' => ['bold', 'band', 'over', 'money0', ''],
+        'total_money3' => ['bold', 'band', 'over', 'money3', ''],
         'grid_head' => ['head', 'head', 'box', 'general', 'horizontal="center" vertical="center" wrapText="1"'],
         'grid_worked' => ['plain', 'worked', 'box', 'short', 'horizontal="center"'],
         'grid_leave' => ['plain', 'leave', 'box', 'general', 'horizontal="center"'],
@@ -257,7 +267,7 @@ final class XlsxFile
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<numFmts count="3"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.00;[Red]\-0.00"/></numFmts>'
+            .'<numFmts count="6"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.00;[Red]\-0.00"/><numFmt numFmtId="167" formatCode="#,##0.00;[Red]\-#,##0.00"/><numFmt numFmtId="168" formatCode="#,##0;[Red]\-#,##0"/><numFmt numFmtId="169" formatCode="#,##0.000;[Red]\-#,##0.000"/></numFmts>'
             .'<fonts count="'.count(self::FONTS).'">'.implode('', self::FONTS).'</fonts>'
             .'<fills count="'.count(self::FILLS).'">'.$fills.'</fills>'
             .'<borders count="'.count(self::BORDERS).'">'.implode('', self::BORDERS).'</borders>'

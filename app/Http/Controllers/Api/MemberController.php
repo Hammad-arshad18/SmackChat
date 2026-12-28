@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\AssistantSetting;
 use App\Models\Invitation;
+use App\Models\PayAccount;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -13,6 +14,7 @@ use App\Services\BiotimeCommands;
 use App\Services\FileMover;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
+use App\Services\Payroll\PayrollStatus;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
@@ -25,7 +27,7 @@ use Illuminate\Validation\Rule;
 
 class MemberController extends ApiController
 {
-    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave)
+    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave, PayrollStatus $payroll)
     {
         $workspace = $this->workspace($request);
         $viewer = $this->membership($request);
@@ -77,6 +79,7 @@ class MemberController extends ApiController
                 'role' => $viewer->role,
                 'permissions' => $viewer->effectivePermissions(),
             ],
+            'payroll' => $payroll->status($workspace, $viewer),
             'leave_to_decide' => $leave->waitingFor($workspace, $request->user())->count(),
             // Here as well, so an open tab learns that it was turned on or off.
             'assistant' => AssistantSetting::for($workspace)->status(),
@@ -212,8 +215,8 @@ class MemberController extends ApiController
         abort_unless($known, 404);
         $person = User::query()->findOrFail($data['user_id']);
 
-        // An admin has every permission, so there is nothing to keep for one.
-        $permissions = $data['role'] === WorkspaceMember::MEMBER ? Permissions::normalize($data['permissions'] ?? []) : [];
+        // An admin has the rest by being one.
+        $permissions = array_values(array_intersect(Permissions::normalize($data['permissions'] ?? []), Permissions::givenTo($data['role'])));
 
         $added = DB::transaction(function () use ($workspace, $person, $data, $permissions, $provisioner) {
             // Locked, so the same person is not added twice by two clicks.
@@ -288,7 +291,7 @@ class MemberController extends ApiController
 
         abort_if($target->role === WorkspaceMember::OWNER, 422, 'The owner role cannot be changed.');
         $previous = $target->role;
-        // An admin has every permission. Back to member, they start with none rather than an old set.
+        // A new role starts with nothing extra, rather than with an old set.
         $target->update(['role' => $data['role'], ...($previous !== $data['role'] ? ['permissions' => null] : [])]);
 
         $audit->record('member.role_changed', $workspaceModel, $request->user(), [
@@ -307,7 +310,7 @@ class MemberController extends ApiController
         ]);
     }
 
-    /** Extra access for one member, on top of the role. The list sent replaces the one before. */
+    /** Extra access for one person, on top of the role. The list sent replaces the one before. */
     public function updatePermissions(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
     {
         $this->requireOwner($request);
@@ -322,7 +325,8 @@ class MemberController extends ApiController
             ->where('user_id', $user->id)
             ->firstOrFail();
 
-        abort_if($target->managesOffice(), 422, 'Owners and admins already have every permission.');
+        abort_if($target->role === WorkspaceMember::OWNER, 422, 'The owner already has every permission.');
+        abort_if(array_diff($data['permissions'], Permissions::givenTo($target->role)) !== [], 422, 'An admin already has that. Only payroll is given to admins separately.');
         $previous = $target->grantedPermissions();
         $next = Permissions::normalize($data['permissions']);
 
@@ -392,6 +396,9 @@ class MemberController extends ApiController
             $leave->removePerson($workspaceModel, $user, $request->user());
             // Their machine punches stay with the company, but no longer make days here.
             $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
+            // What they earned stays with the company, and a final settlement can still be made.
+            PayAccount::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->whereNull('left_on')
+                ->update(['left_on' => now()->timezone($workspaceModel->timezone)->toDateString()]);
 
             if ($user->current_workspace_id === $workspaceModel->id) {
                 $user->forceFill(['current_workspace_id' => null])->save();

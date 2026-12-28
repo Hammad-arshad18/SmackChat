@@ -85,6 +85,24 @@ class PermissionsTest extends TestCase
         $this->assertDatabaseHas('audit_events', ['action' => 'member.permissions_changed', 'actor_id' => $this->owner->id, 'subject_id' => $this->hr->id]);
     }
 
+    public function test_an_admin_gets_payroll_only_from_the_owner_and_loses_it_with_the_role(): void
+    {
+        $theirs = fn () => $this->actingAs($this->admin)->getJson($this->url())->json('workspace.permissions');
+        $this->assertSame([], array_intersect(Permissions::OWNER_GIVES, $theirs()));
+
+        $this->give([Permissions::PAYROLL_MANAGE], $this->admin);
+        $this->assertSame([Permissions::PAYROLL_VIEW, Permissions::PAYROLL_MANAGE], array_values(array_intersect(Permissions::OWNER_GIVES, $theirs())));
+        // Everything of the role is still there.
+        $this->assertSame([], array_diff(array_diff(Permissions::ALL, Permissions::OWNER_GIVES), $theirs()));
+        // An admin cannot give it on, to themself or anyone.
+        $this->actingAs($this->admin)->putJson($this->url("members/{$this->admin->id}/permissions"), ['permissions' => Permissions::OWNER_GIVES])->assertForbidden();
+
+        foreach (['member', 'admin'] as $role) {
+            $this->actingAs($this->owner)->patchJson($this->url("members/{$this->admin->id}"), ['role' => $role])->assertOk();
+            $this->assertSame([], array_intersect(Permissions::OWNER_GIVES, $theirs()));
+        }
+    }
+
     public function test_access_to_one_workspace_opens_nothing_in_another(): void
     {
         $other = app(WorkspaceProvisioner::class)->create(User::factory()->create(), 'Southwind', 'Asia/Dubai');
@@ -294,7 +312,8 @@ class PermissionsTest extends TestCase
         $this->assertArrayNotHasKey('permissions', $seen[0]);
 
         foreach ([$this->owner, $this->admin] as $manager) {
-            $this->actingAs($manager)->getJson($this->url())->assertJsonPath('workspace.permissions', Permissions::ALL);
+            $has = $manager->is($this->owner) ? Permissions::ALL : array_values(array_diff(Permissions::ALL, Permissions::OWNER_GIVES));
+            $this->actingAs($manager)->getJson($this->url())->assertJsonPath('workspace.permissions', $has);
             $members = collect($this->actingAs($manager)->getJson($this->url('members'))->json('members'))->keyBy('id');
             $this->assertSame([Permissions::ATTENDANCE_VIEW], $members[$this->hr->id]['permissions']);
             $this->assertSame([], $members[$this->worker->id]['permissions']);

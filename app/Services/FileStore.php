@@ -132,6 +132,21 @@ class FileStore
         });
     }
 
+    /** A small file as a whole, such as a logo to put in a PDF. Null when it is not there. */
+    public function contents(string $disk, string $path): ?string
+    {
+        $file = $this->gone($disk) ? null : $this->remote(fn () => $this->open($disk, $path));
+        if (! $file) {
+            return null;
+        }
+
+        try {
+            return (string) stream_get_contents($file[0]);
+        } finally {
+            fclose($file[0]);
+        }
+    }
+
     /** Within one disk. R2 does this itself, without the file passing through here. */
     public function duplicate(string $disk, string $from, string $to): void
     {

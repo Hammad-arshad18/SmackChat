@@ -23,6 +23,9 @@ business decisions that cannot live in the repository. Work top to bottom.
    office tokens. If it changes, every office needs a new connector token.
    It also decrypts the R2 keys of every company: without it no file in their
    buckets opens until each owner enters the keys again.
+   Payroll depends on it most: every salary, payslip and bank account is encrypted
+   with it, and nobody can enter those again. Without `APP_KEY` they are lost. To
+   change it, put the old key in `APP_PREVIOUS_KEYS` and leave it there.
    The backup does not contain files kept in a company's bucket, only their names.
    Only the newest is kept: each night's, and the one before each deploy, replaces
    the last. To go back to a day before that, copy it somewhere else in time, or
@@ -30,7 +33,8 @@ business decisions that cannot live in the repository. Work top to bottom.
 5. **Scheduler** — add one cron entry:
    `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1`.
    Without it, history pruning, audit retention, and backups never run, and
-   attendance machine days are never settled or posted to Timesheets.
+   attendance machine days are never settled or posted to Timesheets. Payslips that
+   a company shows on payday would not appear either.
 6. **Queue** — nothing is queued today; push and email run after the response
    using `defer()`. If you later move work to jobs, run `queue:work` under
    supervisor and add `php artisan queue:restart` to `deploy.sh`.
@@ -92,6 +96,9 @@ business decisions that cannot live in the repository. Work top to bottom.
   connects one, the scheduler moves them (`php artisan smackchat:move-files`,
   `--dry-run` to look first) and keeps the originals. Delete those with
   `php artisan smackchat:delete-old-copies` when you are satisfied.
+- **Payroll** — off until the owner turns it on in **Settings → Payroll**. Nothing is
+  needed in `.env`. No country's rules are built in: each company enters its own taxes
+  and rates, and should have them checked by an accountant. SmackChat does not send money.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
   `php artisan config:cache`. It takes the backups. Chat files and photos from
@@ -136,6 +143,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   data stored on the server.
 - Decide attendance retention (`SMACKCHAT_ATTENDANCE_RETENTION_DAYS`, `0` keeps
   forever; any other number also deletes imported machine history) and audit retention (`SMACKCHAT_AUDIT_RETENTION_DAYS`).
+- Payroll is kept for good, finished payslips also after someone deletes their account,
+  because most countries ask companies to keep them for years. Say so in your DPA.
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

@@ -52,6 +52,10 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 `ai.js` runs rewrite, draft, and summarize on the device: Chrome's built-in model first, then the Transformers.js worker in `workers/ai.worker.js`. `agent.js` turns an Ask AI request into up to three of those tasks, or into search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No text of this AI goes to the API. Keep it that way.
 
+## Payroll
+
+`views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made. `smack-payroll` on `window` says that something changed.
+
 ## Assistant
 
 The company's chatbot is separate from the above and does go to an outside provider. Never send it anything from the composer, a draft or a chat.

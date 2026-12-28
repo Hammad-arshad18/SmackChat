@@ -19,8 +19,13 @@ use App\Http\Controllers\Api\MachineAccessController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MobileAuthController;
+use App\Http\Controllers\Api\MyPayController;
 use App\Http\Controllers\Api\NativePushController;
 use App\Http\Controllers\Api\OfficeController;
+use App\Http\Controllers\Api\PayRequestsController;
+use App\Http\Controllers\Api\PayrollController;
+use App\Http\Controllers\Api\PayrollSettingsController;
+use App\Http\Controllers\Api\PayTermsController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
@@ -213,6 +218,57 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/attendance/former', [AttendanceController::class, 'former']);
         Route::get('/attendance/export', [AttendanceController::class, 'export'])->middleware('throttle:exports');
         Route::get('/attendance/export/machine', [AttendanceController::class, 'machineExport'])->middleware('throttle:exports');
+
+        Route::prefix('payroll')->group(function () {
+            Route::get('/settings', [PayrollSettingsController::class, 'show']);
+            Route::put('/settings', [PayrollSettingsController::class, 'update'])->middleware('throttle:presence');
+            Route::post('/schedules', [PayrollSettingsController::class, 'storeSchedule'])->middleware('throttle:presence');
+            Route::put('/schedules/{schedule}', [PayrollSettingsController::class, 'updateSchedule'])->whereNumber('schedule')->middleware('throttle:presence');
+            Route::delete('/schedules/{schedule}', [PayrollSettingsController::class, 'destroySchedule'])->whereNumber('schedule')->middleware('throttle:presence');
+            Route::post('/items', [PayrollSettingsController::class, 'storeItem'])->middleware('throttle:presence');
+            Route::put('/items/order', [PayrollSettingsController::class, 'orderItems'])->middleware('throttle:presence');
+            Route::put('/items/{item}', [PayrollSettingsController::class, 'updateItem'])->whereNumber('item')->middleware('throttle:presence');
+            Route::delete('/items/{item}', [PayrollSettingsController::class, 'destroyItem'])->whereNumber('item')->middleware('throttle:presence');
+
+            Route::get('/people', [PayTermsController::class, 'index']);
+            Route::get('/people/{user}', [PayTermsController::class, 'show'])->whereNumber('user');
+            Route::post('/people/{user}/terms', [PayTermsController::class, 'storeTerms'])->whereNumber('user')->middleware('throttle:messages');
+            Route::delete('/people/{user}/terms/{term}', [PayTermsController::class, 'destroyTerms'])->whereNumber(['user', 'term'])->middleware('throttle:presence');
+            Route::put('/people/{user}/account', [PayTermsController::class, 'updateAccount'])->whereNumber('user')->middleware('throttle:messages');
+
+            Route::get('/runs', [PayrollController::class, 'index']);
+            Route::post('/runs', [PayrollController::class, 'store'])->middleware('throttle:presence');
+            Route::get('/runs/{payroll}', [PayrollController::class, 'show']);
+            Route::put('/runs/{payroll}', [PayrollController::class, 'update'])->middleware('throttle:messages');
+            Route::put('/runs/{payroll}/slips/{slip}', [PayrollController::class, 'updateSlip'])->whereNumber('slip')->middleware('throttle:messages');
+            Route::post('/runs/{payroll}/entries', [PayrollController::class, 'storeEntry'])->middleware('throttle:messages');
+            Route::delete('/runs/{payroll}/entries/{entry}', [PayrollController::class, 'destroyEntry'])->whereNumber('entry')->middleware('throttle:messages');
+            Route::get('/runs/{payroll}/corrections', [PayrollController::class, 'corrections']);
+            Route::post('/runs/{payroll}/submit', [PayrollController::class, 'submit'])->middleware('throttle:presence');
+            Route::post('/runs/{payroll}/approve', [PayrollController::class, 'approve'])->middleware('throttle:presence');
+            Route::post('/runs/{payroll}/send-back', [PayrollController::class, 'sendBack'])->middleware('throttle:presence');
+            Route::post('/runs/{payroll}/reopen', [PayrollController::class, 'reopen'])->middleware('throttle:presence');
+            Route::post('/runs/{payroll}/cancel', [PayrollController::class, 'cancel'])->middleware('throttle:presence');
+            Route::post('/runs/{payroll}/pay', [PayrollController::class, 'pay'])->middleware('throttle:presence');
+            Route::get('/runs/{payroll}/export', [PayrollController::class, 'export'])->middleware('throttle:exports');
+            Route::get('/runs/{payroll}/payments', [PayrollController::class, 'payments'])->middleware('throttle:exports');
+            Route::get('/reports', [PayrollController::class, 'report']);
+            Route::get('/reports/export', [PayrollController::class, 'exportReport'])->middleware('throttle:exports');
+
+            Route::get('/requests', [PayRequestsController::class, 'index']);
+            Route::post('/loans', [PayRequestsController::class, 'storeLoan'])->middleware('throttle:presence');
+            Route::post('/loans/{loan}/decide', [PayRequestsController::class, 'decideLoan'])->whereNumber('loan')->middleware('throttle:presence');
+            Route::post('/loans/{loan}/cancel', [PayRequestsController::class, 'cancelLoan'])->whereNumber('loan')->middleware('throttle:presence');
+            Route::post('/loans/{loan}/repay', [PayRequestsController::class, 'repayLoan'])->whereNumber('loan')->middleware('throttle:presence');
+            Route::post('/expenses', [PayRequestsController::class, 'storeExpense'])->middleware('throttle:uploads');
+            Route::post('/expenses/{expense}/decide', [PayRequestsController::class, 'decideExpense'])->whereNumber('expense')->middleware('throttle:presence');
+            Route::delete('/expenses/{expense}', [PayRequestsController::class, 'destroyExpense'])->whereNumber('expense')->middleware('throttle:presence');
+            Route::get('/expenses/{expense}/receipt', [PayRequestsController::class, 'receipt'])->whereNumber('expense')->middleware('throttle:attachments');
+
+            Route::get('/mine', [MyPayController::class, 'show']);
+            Route::get('/payslips/{payslip}', [MyPayController::class, 'slip']);
+            Route::get('/payslips/{payslip}/pdf', [MyPayController::class, 'pdf'])->middleware('throttle:attachments');
+        });
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);
         Route::post('/billing/standard', [BillingController::class, 'standard']);

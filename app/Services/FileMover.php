@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
+use App\Models\ExpenseClaim;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
 use App\Models\User;
@@ -32,14 +33,14 @@ class FileMover
 
     public function __construct(private FileStore $store) {}
 
-    /** @return array{chat: int, documents: int, photos: int, logo: int} */
+    /** @return array{chat: int, documents: int, receipts: int, photos: int, logo: int} */
     public function waiting(Workspace $workspace): array
     {
         $bucket = $this->store->activeBucket($workspace);
 
         return $bucket
             ? array_map(fn (array $kind) => $kind['query']->count(), $this->kinds($workspace, $bucket))
-            : ['chat' => 0, 'documents' => 0, 'photos' => 0, 'logo' => 0];
+            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'photos' => 0, 'logo' => 0];
     }
 
     /**
@@ -175,6 +176,7 @@ class FileMover
 
         return Attachment::query()->where('disk', $disk)->count()
             + EmployeeDocument::query()->where('disk', $disk)->count()
+            + ExpenseClaim::query()->where('disk', $disk)->whereNotNull('path')->count()
             + User::query()->where('avatar_disk', $disk)->whereNotNull('avatar_path')->count()
             + Workspace::query()->where('logo_disk', $disk)->whereNotNull('logo_path')->count();
     }
@@ -259,6 +261,13 @@ class FileMover
                 'path' => 'path',
                 'type' => fn (EmployeeDocument $file) => $file->mime(),
                 'to' => fn (EmployeeDocument $file) => FileStore::newPath($file->folder(), $file->extension),
+            ],
+            'receipts' => [
+                'query' => ExpenseClaim::query()->whereNotNull('path')->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'disk' => 'disk',
+                'path' => 'path',
+                'type' => fn (ExpenseClaim $file) => $file->mime(),
+                'to' => fn (ExpenseClaim $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'photos' => [
                 ...$this->photo(),

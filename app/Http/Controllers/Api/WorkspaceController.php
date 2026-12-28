@@ -13,6 +13,7 @@ use App\Services\CallIceServers;
 use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
+use App\Services\Payroll\PayrollStatus;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
 use App\Support\UploadRules;
@@ -79,6 +80,7 @@ class WorkspaceController extends ApiController
                 'plan_activated_at' => optional($workspace->plan_activated_at)?->toIso8601String(),
                 'realtime' => $ably->status($workspace),
                 'assistant' => AssistantSetting::for($workspace)->status(),
+                'payroll' => app(PayrollStatus::class)->status($workspace, $this->membership($request)),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

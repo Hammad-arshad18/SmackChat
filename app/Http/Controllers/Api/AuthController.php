@@ -15,6 +15,7 @@ use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeRecord;
+use App\Models\ExpenseClaim;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\Message;
@@ -29,6 +30,7 @@ use App\Services\BiotimeCommands;
 use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
+use App\Services\Payroll\PayrollExport;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use Illuminate\Auth\Events\PasswordReset;
@@ -294,6 +296,7 @@ class AuthController extends ApiController
                 ->where('user_id', $user->id)
                 ->get()
                 ->map(fn (EmployeeRecord $record) => ['workspace_id' => $record->workspace_id, ...$record->details()]),
+            'payroll' => app(PayrollExport::class)->of($user),
             'leave_requests' => LeaveRequest::query()
                 ->with(['type', 'days'])
                 ->where('user_id', $user->id)
@@ -367,6 +370,9 @@ class AuthController extends ApiController
             ->where('user_id', $user->id)
             ->orWhereIn('workspace_id', $ownedAlone->modelKeys())
             ->get(['disk', 'path']);
+        $receipts = ExpenseClaim::query()->whereNotNull('path')
+            ->where(fn ($query) => $query->where('user_id', $user->id)->orWhereIn('workspace_id', $ownedAlone->modelKeys()))
+            ->get(['disk', 'path']);
         $theirs = fn ($query) => $query
             ->where('user_id', $user->id)
             ->orWhereHas('channel', fn ($channels) => $channels->whereIn('workspace_id', $ownedAlone->modelKeys()));
@@ -374,6 +380,7 @@ class AuthController extends ApiController
             ->toBase()
             ->concat($theirs(AttachmentUpload::query())->get(['disk', 'path']))
             ->concat($documents)
+            ->concat($receipts)
             ->map(fn ($file) => [$file->disk, $file->path])
             ->concat($ownedAlone->where('logo_path', '!=', null)->map(fn (Workspace $workspace) => [$workspace->logo_disk, $workspace->logo_path]))
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))

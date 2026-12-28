@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
+use App\Models\ExpenseClaim;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
 use App\Models\User;
@@ -193,7 +194,7 @@ class CompanyStorageTest extends TestCase
 
         $disk = $this->connected();
         $this->getJson($this->url('storage'))
-            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'photos' => 1, 'logo' => 1])
+            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'photos' => 1, 'logo' => 1])
             ->assertJsonPath('storage.files', 0);
 
         $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
@@ -225,6 +226,25 @@ class CompanyStorageTest extends TestCase
         $this->assertCount(1, Storage::disk('local')->allFiles());
         $this->assertSame([], Storage::disk('r2')->allFiles());
         $this->assertSame(1, StaleFile::query()->count());
+    }
+
+    public function test_expense_receipts_go_to_the_bucket_and_older_ones_follow(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')->putJson($this->url('payroll/settings'), ['enabled' => true])->assertOk();
+        $send = fn () => $this->post($this->url('payroll/expenses'), [
+            'category' => 'Travel', 'spent_on' => now()->subDay()->toDateString(), 'currency' => 'USD', 'amount' => 500, 'receipt' => UploadedFile::fake()->image('taxi.png'),
+        ], ['Accept' => 'application/json'])->assertCreated()->json('expense.id');
+        $older = $send();
+        $disk = $this->connected();
+        $newer = $send();
+        $this->assertSame($disk, ExpenseClaim::query()->find($newer)->disk);
+        $this->getJson($this->url('storage'))->assertJsonPath('storage.waiting.receipts', 1);
+
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->assertSame($disk, ExpenseClaim::query()->find($older)->disk);
+        $this->get($this->url("payroll/expenses/{$older}/receipt"))->assertOk()->assertHeader('Content-Type', 'image/png');
+        // They hold the bucket: it cannot be given up while they are in it.
+        $this->deleteJson($this->url('storage'))->assertConflict();
     }
 
     public function test_an_original_that_could_not_be_deleted_is_deleted_at_night(): void
