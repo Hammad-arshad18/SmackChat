@@ -24,7 +24,7 @@ Encrypted messaging, calls, a time clock and employee records for one company, o
 
 ## Overview
 
-Each company gets a workspace with channels, direct messages and calls. The same workspace records who is at work, turns each checkout into a timesheet entry, and handles leave requests, employee records and payroll.
+Each company gets a workspace with channels, direct messages and calls. The same workspace records who is at work, turns each checkout into a timesheet entry, and handles leave requests, employee records, payroll and company assets.
 
 SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. The API also has bearer-token sign-in and native push for a mobile app.
 
@@ -57,9 +57,16 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Final settlements, several currencies, Excel files and a payment list.** SmackChat does not send money.
 - **Private by default:** only the owner sees payroll, admins included only when the owner gives it to them.
 
+### Assets
+
+- **What the company owns:** purchase details, photos and invoices, who uses each item now and who had it before.
+- **Gate passes:** a numbered pass to print and sign whenever something leaves the office, for a repair, another office or someone's home.
+- **Repairs:** follow-up notes, a reminder when something is late, what the repair cost, and back to the person who had it.
+- **Separate access:** seeing, editing, handing out, gate passes and prices are given one by one. Off until the company turns it on.
+
 ### People and administration
 
-- **Roles:** owner, admin and member, plus single permissions the owner can give to one person.
+- **Roles and access:** owner, admin and member, plus single permissions the owner gives on one page, by person or by permission.
 - **Employee records:** work details and documents, with on-device reading of passports, IDs and visas.
 - **Company storage:** each company can connect its own Cloudflare R2 bucket.
 - **Audit log:** administrative changes, visible to the owner and admins.

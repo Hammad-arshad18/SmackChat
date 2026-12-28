@@ -31,6 +31,8 @@ const links = computed(() => [
     { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
     { label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave`, count: office.leaveToDecide },
     ...(office.workspace.payroll?.enabled ? [{ label: 'Payroll', icon: 'pi pi-wallet', to: `/w/${office.slug}/payroll`, count: office.workspace.payroll.waiting }] : []),
+    // Someone who has nothing of the company's and does not manage it has nothing to see there.
+    ...(office.workspace.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{ label: 'Assets', icon: 'pi pi-box', to: `/w/${office.slug}/assets`, count: office.workspace.assets.waiting, countLabel: 'to look at' }] : []),
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
     ...(office.workspace.assistant?.enabled ? [{ label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),
@@ -167,7 +169,7 @@ function toggleUserMenu(event) {
                 <i :class="link.icon" />
                 <span>{{ link.label }}</span>
                 <span v-if="link.badge" class="live-pill">{{ link.badge }}</span>
-                <span v-if="link.count" class="unread-count side-count" :aria-label="`${link.count} waiting for your answer`">{{ link.count }}</span>
+                <span v-if="link.count" class="unread-count side-count" :aria-label="`${link.count} ${link.countLabel || 'waiting for your answer'}`">{{ link.count }}</span>
             </RouterLink>
         </nav>
 

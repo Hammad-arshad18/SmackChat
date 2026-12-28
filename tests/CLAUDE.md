@@ -21,6 +21,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/LeaveTest.php`: leave types, quotas, approvers, privacy, and what leave does to attendance and the export.
 - `Feature/PayrollTest.php`: payslips from salaries, attendance and leave, the way from draft to paid, loans, expenses, settlements and files. `Tests\Support\PayrollOffice` sets a company up.
 - `Feature/PayrollAccessTest.php`: who may do what in payroll, and that no amount reaches a log, a push, an event or a readable column.
+- `Feature/AssetsTest.php`: handovers, gate passes from going out to coming back, what each of the asset permissions opens, prices, turning it off, and late reminders.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
 - `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.

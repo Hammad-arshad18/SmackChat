@@ -101,6 +101,8 @@ business decisions that cannot live in the repository. Work top to bottom.
 - **Payroll** — off until the owner turns it on in **Settings → Payroll**. Nothing is
   needed in `.env`. No country's rules are built in: each company enters its own taxes
   and rates, and should have them checked by an accountant. SmackChat does not send money.
+- **Assets** — off until the owner or an admin turns it on in **Settings → Assets**. Nothing is
+  needed in `.env`. Late gate passes are reminded of by the scheduler.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
   `php artisan config:cache`. It takes the backups. Chat files and photos from
@@ -147,6 +149,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   forever; any other number also deletes imported machine history) and audit retention (`SMACKCHAT_AUDIT_RETENTION_DAYS`).
 - Payroll is kept for good, finished payslips also after someone deletes their account,
   because most countries ask companies to keep them for years. Say so in your DPA.
+- The history of an asset keeps the names of the people who had it, also after someone
+  deletes their account. Say so in your DPA.
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

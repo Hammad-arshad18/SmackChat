@@ -29,9 +29,6 @@ const inviteForm = ref({ email: '', role: 'member' });
 const latestInvite = ref(null);
 const busy = ref(false);
 const roleBusy = ref(false);
-const accessOpen = ref(false);
-const accessBusy = ref(false);
-const accessChoice = ref([]);
 const leaver = ref(null);
 const blockToo = ref(true);
 const removing = ref('');
@@ -239,33 +236,7 @@ async function updateRole(role) {
 }
 
 const extraAccess = (person) => (person ? permissionsFor(person.role, person.permissions) : []);
-const accessChanged = computed(() => String(accessChoice.value) !== String(extraAccess(selectedPerson.value)));
-
-function openAccess() {
-    accessChoice.value = [...extraAccess(selectedPerson.value)];
-    accessOpen.value = true;
-}
-
-async function saveAccess() {
-    accessBusy.value = true;
-    try {
-        const { data } = await api.put(`/workspaces/${office.slug}/members/${selectedPerson.value.id}/permissions`, { permissions: accessChoice.value });
-        selectedPerson.value.permissions = data.member.permissions;
-        accessOpen.value = false;
-        toast.add({
-            severity: 'success',
-            summary: selectedPerson.value.name,
-            detail: data.member.permissions.length ? 'Extra access saved.' : 'No extra access now.',
-            person: selectedPerson.value,
-            life: 2400,
-        });
-        await office.refreshMembers();
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Extra access', detail: errorText(error), life: 3500 });
-    } finally {
-        accessBusy.value = false;
-    }
-}
+const openAccess = (person) => router.push({ path: `/w/${office.slug}/members/access`, query: person ? { person: person.ref } : {} });
 
 function canRemove(person) {
     if (person.role === 'owner') return false;
@@ -277,8 +248,12 @@ function canRemove(person) {
 async function askRemove(person) {
     removing.value = 'asking';
     let machine = null;
+    let assets = [];
     try {
-        machine = (await api.get(`/workspaces/${office.slug}/members/${person.id}/machine`)).data;
+        const about = `/workspaces/${office.slug}/members/${person.id}`;
+        const answers = await Promise.all([api.get(`${about}/machine`), api.get(`${about}/assets`)]);
+        machine = answers[0].data;
+        assets = answers[1].data.assets;
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Remove person', detail: errorText(error), life: 3200 });
 
@@ -287,7 +262,7 @@ async function askRemove(person) {
         removing.value = '';
     }
     blockToo.value = true;
-    leaver.value = { person, machine };
+    leaver.value = { person, machine, assets };
 }
 
 async function removeLeaver() {
@@ -324,7 +299,7 @@ function removePerson(person) {
         return;
     }
     confirm.require({
-        message: 'Leave this workspace? You can only rejoin with an invite.',
+        message: `Leave this workspace? You can only rejoin with an invite.${office.workspace.assets?.mine ? ' You still have something of the company to return.' : ''}`,
         header: 'Leave workspace',
         icon: 'pi pi-sign-out',
         rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
@@ -370,6 +345,7 @@ function revoke(invite) {
                 <p class="lede">Find a teammate, see who is around, and manage the people who share this workspace.</p>
             </div>
             <div class="page-tools">
+                <Button v-if="office.isOwner" label="Access" icon="pi pi-key" severity="secondary" outlined @click="openAccess()" />
                 <Button
                     v-if="ownsAnother"
                     label="Add from another workspace"
@@ -678,7 +654,7 @@ function revoke(invite) {
                         <small>{{ extraAccess(selectedPerson).length ? extraAccess(selectedPerson).map(permissionLabel).join(', ') : selectedPerson.role === 'admin' ? 'None. Admins do not see payroll unless you give it to them.' : 'None. Give this person only what their job needs, without making them an admin.' }}</small>
                     </div>
                     <div class="setting-control">
-                        <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess" />
+                        <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess(selectedPerson)" />
                     </div>
                 </div>
 
@@ -730,6 +706,10 @@ function revoke(invite) {
                 </div>
             </template>
             <template v-if="leaver">
+                <div v-if="leaver.assets.length" class="settings-note">
+                    <i class="pi pi-box" />
+                    <span>They still have {{ leaver.assets.slice(0, 5).map((asset) => `${asset.name} (${asset.tag})`).join(', ') }}{{ leaver.assets.length > 5 ? ` and ${leaver.assets.length - 5} more` : '' }}. Take back what you can now. The rest stays under Assets as to be returned.</span>
+                </div>
                 <div v-if="leaver.machine.on_machine && leaver.machine.takes_changes" class="machine-block">
                     <Checkbox v-model="blockToo" binary input-id="block-too" aria-describedby="block-too-help" />
                     <label for="block-too">Also block them on the attendance machine
@@ -748,21 +728,6 @@ function revoke(invite) {
             <template #footer>
                 <Button label="Cancel" text severity="secondary" @click="leaver = null" />
                 <Button label="Remove" severity="danger" :loading="removing === 'removing'" @click="removeLeaver" />
-            </template>
-        </Dialog>
-
-        <Dialog v-model:visible="accessOpen" modal :style="{ width: '36rem' }" class="smack-dialog access-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-key" /></span>
-                    <div><strong>Extra access for {{ selectedPerson?.name }}</strong><small>{{ selectedPerson?.role === 'admin' ? 'Admins have everything else already. Payroll is up to you.' : 'They stay a member. Everything here is on top of that.' }}</small></div>
-                </div>
-            </template>
-            <AccessSwitches v-model="accessChoice" :role="selectedPerson?.role" />
-            <p class="fine">Billing, roles, office tokens, and the office check-in guard stay with the owner.</p>
-            <template #footer>
-                <Button label="Cancel" text severity="secondary" @click="accessOpen = false" />
-                <Button label="Save access" icon="pi pi-check" :loading="accessBusy" :disabled="!accessChanged" @click="saveAccess" />
             </template>
         </Dialog>
     </div>

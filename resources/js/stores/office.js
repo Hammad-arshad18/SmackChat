@@ -16,6 +16,7 @@ let keyShareTimer = null;
 let floorTimer = null;
 let leaveTimer = null;
 let payrollTimer = null;
+let assetTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -98,6 +99,13 @@ function queuePayrollRefresh(store) {
     queueMemberRefresh(store);
     clearTimeout(payrollTimer);
     payrollTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-payroll')), 300 + Math.random() * 1200);
+}
+
+/** The same for assets. */
+function queueAssetRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(assetTimer);
+    assetTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-assets')), 300 + Math.random() * 1200);
 }
 
 function queueKeyShare(store) {
@@ -310,6 +318,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'payroll.changed') {
                 queuePayrollRefresh(this);
             }
+            if (event === 'assets.changed') {
+                queueAssetRefresh(this);
+            }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
             }
@@ -338,6 +349,9 @@ export const useOfficeStore = defineStore('office', {
             }
             if (this.workspace && JSON.stringify(this.workspace.payroll) !== JSON.stringify(data.payroll)) {
                 this.workspace = { ...this.workspace, payroll: data.payroll };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.assets) !== JSON.stringify(data.assets)) {
+                this.workspace = { ...this.workspace, assets: data.assets };
             }
             await this.applyAccess(data.viewer);
         },
@@ -419,7 +433,7 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
             forgetConversations();

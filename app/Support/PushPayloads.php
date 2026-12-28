@@ -151,6 +151,27 @@ class PushPayloads
         ];
     }
 
+    /**
+     * Which gate pass, but not what is on it or what is wrong with it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function asset(Workspace $workspace, string $what, string $path, string $tag, string $name): array
+    {
+        return [
+            'type' => 'asset',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'given' => $name.' gave you an asset to use',
+                'problem' => $name.' reported a problem with an asset',
+                default => $name.' is late: something on it should be back by now',
+            },
+            'url' => '/w/'.$workspace->slug.'/assets'.$path,
+            'tag' => 'smack-asset-'.$tag,
+            'workspace' => $workspace->slug,
+        ];
+    }
+
     public static function ringSeconds(): int
     {
         return max(30, (int) config('smackchat.call_ring_seconds', 75));

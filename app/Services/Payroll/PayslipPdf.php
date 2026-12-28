@@ -11,19 +11,18 @@ use App\Models\PayslipDesign;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\FileStore;
+use App\Services\Paper;
 use App\Support\Colour;
 use App\Support\Duration;
 use App\Support\Money;
 use Dompdf\Dompdf;
-use Dompdf\Options;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
-use Throwable;
 
 /** One payslip on paper. Made each time it is asked for, and never kept. */
 class PayslipPdf
 {
-    public function __construct(private FileStore $files) {}
+    public function __construct(private FileStore $files, private Paper $paper) {}
 
     /** What a page without a letterhead has, in millimetres and otherwise as in PayslipDesign. */
     private const STANDARD = ['top' => 11.6, 'bottom' => 8.5, 'left' => 13.8, 'right' => 13.8, 'accent' => '#0e7c66', 'font' => 'sans', 'look' => 'filled', 'title' => 'right', 'company' => true];
@@ -67,23 +66,13 @@ class PayslipPdf
     {
         $design = [...self::STANDARD, ...($chosen->design ?? [])];
         [$across, $down] = PayslipDesign::PAPERS[$chosen->paper ?? 'a4'];
-        $options = new Options([
-            // The page is ours, but names and notes in it are not: nothing is fetched and nothing runs.
-            'isRemoteEnabled' => false,
-            'isPhpEnabled' => false,
-            'isJavascriptEnabled' => false,
-            'defaultFont' => 'DejaVu Sans',
-            'tempDir' => sys_get_temp_dir(),
-            'fontCache' => sys_get_temp_dir(),
-            'chroot' => base_path('vendor/dompdf'),
-        ]);
         $payroll = $slip->payroll;
         $record = $slip->user_id ? EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $slip->user_id)->first(['employee_number', 'department']) : null;
         $lines = collect($slip->figures['lines']);
         $totals = $slip->figures['totals'];
         $other = $lines->whereIn('kind', ['expense', 'advance', 'repayment', 'rounding'])->map($this->signed(...));
 
-        $pdf = new Dompdf($options);
+        $pdf = new Dompdf($this->paper->options());
         $pdf->loadHtml(view('payslip', [
             'workspace' => $workspace,
             'slip' => $slip,
@@ -93,7 +82,7 @@ class PayslipPdf
             'final' => $payroll->isFinal(),
             'job' => collect([$slip->user?->title, $record?->department])->filter()->unique()->implode(' · '),
             // The letterhead has its own.
-            'logo' => $letterhead === null ? $this->logo($workspace) : null,
+            'logo' => $letterhead === null ? $this->paper->logo($workspace) : null,
             'letterhead' => $letterhead === null ? null : 'data:image/jpeg;base64,'.base64_encode($letterhead),
             'page' => ['width' => $across, 'height' => $down],
             'design' => [...$design, 'accent' => Colour::readable($design['accent'])],
@@ -122,8 +111,7 @@ class PayslipPdf
             ]),
             'employer' => $lines->where('kind', 'employer'),
             'totals' => $totals,
-            // Helvetica has the letters of Western Europe. The rest is in DejaVu, which has more of them.
-            'wide' => fn (?string $text) => mb_convert_encoding(mb_convert_encoding((string) $text, 'Windows-1252', 'UTF-8'), 'UTF-8', 'Windows-1252') !== (string) $text,
+            'wide' => Paper::wide(...),
             // The currency stands in the headings, so that the figures line up.
             'amount' => fn (int $amount) => ($amount < 0 ? '–' : '').Str::after(Money::format(abs($amount), $slip->currency), ' '),
         ])->render(), 'UTF-8');
@@ -184,30 +172,5 @@ class PayslipPdf
             'Absent' => $days($time['absent_units']),
             'Late' => $hours($time['late_minutes']),
         ]);
-    }
-
-    /** As part of the page, or none: a payslip without a logo is better than no payslip. */
-    private function logo(Workspace $workspace): ?string
-    {
-        if (! $workspace->logo_path) {
-            return null;
-        }
-
-        try {
-            $bytes = $this->files->contents($workspace->logo_disk, $workspace->logo_path);
-            $picture = $bytes ? imagecreatefromstring($bytes) : false;
-            if (! $picture) {
-                return null;
-            }
-            // Always the same format and a small one, whatever was uploaded.
-            $small = imagescale($picture, min(320, imagesx($picture)));
-            imagesavealpha($small, true);
-            ob_start();
-            imagepng($small);
-
-            return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
-        } catch (Throwable) {
-            return null;
-        }
     }
 }

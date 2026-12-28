@@ -77,6 +77,11 @@ const router = createRouter({
                     meta: { title: 'People — SmackChat' },
                 },
                 {
+                    path: 'members/access',
+                    component: () => import('@/views/AccessView.vue'),
+                    meta: { title: 'Access — SmackChat', ownerOnly: true },
+                },
+                {
                     path: 'members/:person',
                     component: () => import('@/views/EmployeeView.vue'),
                     meta: { title: 'Employee — SmackChat' },
@@ -90,6 +95,21 @@ const router = createRouter({
                     path: 'payroll/:payroll',
                     component: () => import('@/views/PayrollRunView.vue'),
                     meta: { title: 'Payroll — SmackChat', payroll: true, needs: 'payroll.view' },
+                },
+                {
+                    path: 'assets',
+                    component: () => import('@/views/AssetsView.vue'),
+                    meta: { title: 'Assets — SmackChat', assets: true },
+                },
+                {
+                    path: 'assets/passes/:pass',
+                    component: () => import('@/views/GatePassView.vue'),
+                    meta: { title: 'Gate pass — SmackChat', assets: true, needs: 'assets.view' },
+                },
+                {
+                    path: 'assets/:asset',
+                    component: () => import('@/views/AssetView.vue'),
+                    meta: { title: 'Asset — SmackChat', assets: true, needs: 'assets.view' },
                 },
                 {
                     path: 'assistant/:conversation?',

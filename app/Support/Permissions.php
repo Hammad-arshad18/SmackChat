@@ -48,6 +48,18 @@ final class Permissions
 
     public const PAYROLL_REQUESTS = 'payroll.requests';
 
+    public const ASSETS_VIEW = 'assets.view';
+
+    public const ASSETS_MANAGE = 'assets.manage';
+
+    public const ASSETS_ASSIGN = 'assets.assign';
+
+    public const ASSETS_PASSES = 'assets.passes';
+
+    public const ASSETS_PRICES = 'assets.prices';
+
+    public const ASSETS_SETUP = 'assets.setup';
+
     public const CHAT_MODERATE = 'chat.moderate';
 
     public const WORKSPACE_MANAGE = 'workspace.manage';
@@ -79,6 +91,12 @@ final class Permissions
         self::EMPLOYEES_EDIT,
         self::EMPLOYEES_DOCUMENTS,
         ...self::OWNER_GIVES,
+        self::ASSETS_VIEW,
+        self::ASSETS_MANAGE,
+        self::ASSETS_ASSIGN,
+        self::ASSETS_PASSES,
+        self::ASSETS_PRICES,
+        self::ASSETS_SETUP,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];
@@ -93,6 +111,10 @@ final class Permissions
         self::PAYROLL_APPROVE => self::PAYROLL_VIEW,
         self::PAYROLL_EXPORT => self::PAYROLL_VIEW,
         self::PAYROLL_SETUP => self::PAYROLL_VIEW,
+        self::ASSETS_MANAGE => self::ASSETS_VIEW,
+        self::ASSETS_ASSIGN => self::ASSETS_VIEW,
+        self::ASSETS_PASSES => self::ASSETS_VIEW,
+        self::ASSETS_PRICES => self::ASSETS_VIEW,
     ];
 
     /**

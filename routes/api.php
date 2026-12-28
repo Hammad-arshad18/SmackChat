@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AssetController;
+use App\Http\Controllers\Api\AssetSettingsController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantSettingsController;
 use App\Http\Controllers\Api\AttachmentController;
@@ -12,6 +14,7 @@ use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\E2eController;
 use App\Http\Controllers\Api\EmployeeController;
+use App\Http\Controllers\Api\GatePassController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\LeaveSettingsController;
@@ -285,6 +288,35 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/payslips/{payslip}', [MyPayController::class, 'slip']);
             Route::get('/payslips/{payslip}/pdf', [MyPayController::class, 'pdf'])->middleware('throttle:attachments');
         });
+
+        Route::get('/assets', [AssetController::class, 'index']);
+        Route::post('/assets', [AssetController::class, 'store'])->middleware('throttle:messages');
+        Route::get('/assets/options', [AssetController::class, 'options']);
+        Route::get('/assets/settings', [AssetSettingsController::class, 'show']);
+        Route::put('/assets/settings', [AssetSettingsController::class, 'update'])->middleware('throttle:presence');
+        Route::get('/assets/mine', [AssetController::class, 'mine']);
+        Route::get('/assets/{asset}', [AssetController::class, 'show']);
+        Route::put('/assets/{asset}', [AssetController::class, 'update'])->middleware('throttle:messages');
+        Route::delete('/assets/{asset}', [AssetController::class, 'destroy'])->middleware('throttle:presence');
+        Route::post('/assets/{asset}/give', [AssetController::class, 'give'])->middleware('throttle:messages');
+        Route::post('/assets/{asset}/take-back', [AssetController::class, 'takeBack'])->middleware('throttle:messages');
+        Route::post('/assets/{asset}/problem', [AssetController::class, 'report'])->middleware('throttle:uploads');
+        Route::delete('/assets/{asset}/problem', [AssetController::class, 'solve'])->middleware('throttle:messages');
+        Route::post('/assets/{asset}/retire', [AssetController::class, 'retire'])->middleware('throttle:messages');
+        Route::post('/assets/{asset}/restore', [AssetController::class, 'restore'])->middleware('throttle:messages');
+        Route::post('/assets/{asset}/files', [AssetController::class, 'storeFile'])->middleware('throttle:uploads');
+        Route::get('/assets/{asset}/files/{file}', [AssetController::class, 'file'])->middleware('throttle:attachments');
+        Route::delete('/assets/{asset}/files/{file}', [AssetController::class, 'destroyFile'])->middleware('throttle:uploads');
+        Route::get('/members/{user}/assets', [AssetController::class, 'ofMember'])->whereNumber('user');
+
+        Route::get('/gate-passes', [GatePassController::class, 'index']);
+        Route::post('/gate-passes', [GatePassController::class, 'store'])->middleware('throttle:messages');
+        Route::get('/gate-passes/{pass}', [GatePassController::class, 'show']);
+        Route::put('/gate-passes/{pass}', [GatePassController::class, 'update'])->middleware('throttle:messages');
+        Route::post('/gate-passes/{pass}/notes', [GatePassController::class, 'note'])->middleware('throttle:messages');
+        Route::post('/gate-passes/{pass}/receive', [GatePassController::class, 'receive'])->middleware('throttle:messages');
+        Route::post('/gate-passes/{pass}/cancel', [GatePassController::class, 'cancel'])->middleware('throttle:presence');
+        Route::get('/gate-passes/{pass}/pdf', [GatePassController::class, 'pdf'])->middleware('throttle:attachments');
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);
         Route::post('/billing/standard', [BillingController::class, 'standard']);

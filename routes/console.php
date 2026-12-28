@@ -10,5 +10,6 @@ Schedule::command('smackchat:close-days')->everyFiveMinutes()->withoutOverlappin
 Schedule::command('smackchat:build-attendance')->everyMinute()->withoutOverlapping(10);
 Schedule::command('smackchat:check-connectors')->everyFiveMinutes();
 Schedule::command('smackchat:show-payslips')->hourly();
+Schedule::command('smackchat:remind-gate-passes')->hourly();
 // Last: it may take minutes, and what comes after it in the same run would wait.
 Schedule::command('smackchat:move-files')->everyMinute()->withoutOverlapping(15);

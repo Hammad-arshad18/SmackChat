@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\KeepsAvatars;
 use App\Http\Controllers\Api\Concerns\SignsPeopleIn;
 use App\Mail\RegistrationCodeMail;
+use App\Models\Asset;
+use App\Models\AssetFile;
 use App\Models\AssistantAction;
 use App\Models\AssistantConversation;
 use App\Models\AssistantMessage;
@@ -309,6 +311,17 @@ class AuthController extends ApiController
                 ->get()
                 ->map(fn (EmployeeRecord $record) => ['workspace_id' => $record->workspace_id, ...$record->details()]),
             'payroll' => app(PayrollExport::class)->of($user),
+            'assets' => Asset::query()
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Asset $asset) => [
+                    'workspace_id' => $asset->workspace_id,
+                    'tag' => $asset->tag,
+                    'name' => $asset->name,
+                    'serial' => $asset->serial,
+                    'since' => $asset->held_since?->toDateString(),
+                ]),
             'leave_requests' => LeaveRequest::query()
                 ->with(['type', 'days'])
                 ->where('user_id', $user->id)
@@ -393,6 +406,7 @@ class AuthController extends ApiController
             ->concat($theirs(AttachmentUpload::query())->get(['disk', 'path']))
             ->concat($documents)
             ->concat($receipts)
+            ->concat(AssetFile::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
             ->concat(PayslipDesign::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
             ->map(fn ($file) => [$file->disk, $file->path])
             ->concat($ownedAlone->where('logo_path', '!=', null)->map(fn (Workspace $workspace) => [$workspace->logo_disk, $workspace->logo_path]))

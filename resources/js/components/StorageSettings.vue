@@ -168,7 +168,7 @@ function disconnect() {
             <header class="settings-card-head">
                 <div>
                     <h2>Company storage</h2>
-                    <p>Chat files, employee documents, expense receipts, the letterhead, the logo and profile photos are kept in your company's own Cloudflare R2 bucket.</p>
+                    <p>Chat files, employee documents, expense receipts, photos and invoices of assets, the letterhead, the logo and profile photos are kept in your company's own Cloudflare R2 bucket.</p>
                 </div>
                 <Tag :value="storage.connected ? 'Your R2 bucket' : 'SmackChat server'" :severity="storage.connected ? 'success' : 'warn'" />
             </header>
