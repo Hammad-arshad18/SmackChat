@@ -30,6 +30,7 @@ class CallController extends ApiController
         $access->assertCanView($channel, $request->user());
 
         abort_if($channel->type === Channel::ATTENDANCE, 422, 'Huddles are not available in Timesheets.');
+        abort_unless($channel->type === Channel::DM || config('smackchat.channel_calls'), 422, 'Calls are for direct messages.');
 
         $before = $calls->liveCall($channel)?->id;
         $call = $calls->start($channel, $request->user(), $data['kind'] ?? Call::AUDIO);

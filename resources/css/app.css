@@ -3471,6 +3471,334 @@ kbd {
     white-space: nowrap;
 }
 
+/* A poll is a card on the page's own surface, also in the viewer's own green bubble. */
+.msg-bubble.has-poll,
+.msg-row.mine .msg-bubble.has-poll {
+    width: min(26rem, 100%);
+    padding: 13px 14px 8px;
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--text);
+}
+
+.msg-row.mine .msg-bubble.has-poll {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+}
+
+.msg-row:has(.has-poll) .msg-main {
+    flex: 1;
+}
+
+.msg-row:has(.has-poll) {
+    width: min(100%, 32rem);
+}
+
+.msg-row.mine .msg-bubble.has-poll:not(.is-emoji-only) .msg-tools {
+    border-top-color: color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.msg-row.mine .msg-bubble.has-poll:not(.is-emoji-only) .msg-tools .p-button {
+    color: var(--muted-strong);
+}
+
+.msg-row.mine .msg-bubble.has-poll:not(.is-emoji-only) .msg-tools .p-button:hover {
+    color: var(--text);
+    background: var(--surface-2) !important;
+}
+
+.msg-row.mine .msg-bubble.has-poll:not(.is-emoji-only) .msg-tools .p-button.p-button-danger {
+    color: var(--danger);
+}
+
+.poll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+.poll-head {
+    display: grid;
+    gap: 5px;
+}
+
+.poll .poll-kind {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+    color: var(--muted-strong);
+    font-size: 0.7rem;
+}
+
+.poll-kind > i {
+    color: var(--primary);
+    font-size: 0.78rem;
+}
+
+.poll-kind > span:first-of-type {
+    color: var(--primary);
+    font-weight: 700;
+    margin-left: -3px;
+}
+
+.poll-kind > span + span::before {
+    content: "·";
+    margin-right: 8px;
+}
+
+.poll-kind .pi-eye-slash {
+    font-size: 0.68rem;
+}
+
+.poll-head h3 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1rem;
+    line-height: 1.32;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+}
+
+.msg-bubble .poll-options,
+.poll-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poll-option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 11px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.84rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease;
+}
+
+.poll-option:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+}
+
+.poll-option:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.poll-option:disabled {
+    cursor: default;
+}
+
+.poll-option.mine {
+    border-color: var(--primary);
+}
+
+.poll-option > * {
+    position: relative;
+}
+
+.poll-option > .poll-bar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--surface-4);
+    transition: width 0.35s ease;
+}
+
+.poll-option.mine > .poll-bar,
+.poll-option.ahead > .poll-bar {
+    background: color-mix(in srgb, var(--primary) 20%, var(--surface));
+}
+
+.poll-option > .sr-only {
+    position: absolute;
+}
+
+.poll-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--muted);
+    border-radius: 99px;
+    background: var(--surface);
+}
+
+.poll-option.several .poll-mark {
+    border-radius: 5px;
+}
+
+.poll-option.mine .poll-mark {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--surface);
+}
+
+.poll-mark i {
+    font-size: 0.6rem;
+    font-weight: 700;
+}
+
+.poll.closed .poll-option:not(.mine) .poll-mark {
+    display: none;
+}
+
+.poll-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.poll-text small {
+    display: block;
+    color: var(--muted-strong);
+    font-size: 0.68rem;
+}
+
+.poll-option.ahead .poll-text {
+    font-weight: 650;
+}
+
+.poll-option .pi-trophy {
+    color: var(--primary);
+    font-size: 0.8rem;
+}
+
+.poll-count {
+    flex: none;
+    color: var(--muted-strong);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.poll-count strong {
+    margin-right: 3px;
+    color: var(--text);
+    font-size: 0.8rem;
+}
+
+.poll-add {
+    display: flex;
+    gap: 6px;
+}
+
+.poll-add .p-button {
+    flex: none;
+}
+
+.poll .poll-note {
+    margin: 0;
+    color: var(--muted-strong);
+    font-size: 0.74rem;
+}
+
+.poll-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 12px;
+    color: var(--muted-strong);
+    font-size: 0.72rem;
+}
+
+.poll-foot button {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--primary);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.poll-foot button:hover {
+    text-decoration: underline;
+}
+
+.poll-voters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.poll-voters h3 {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 7px;
+    font-size: 0.86rem;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+.poll-voters h3 span:last-child {
+    color: var(--muted-strong);
+}
+
+.poll-voters ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poll-voters li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.poll-form-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poll-form-options li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.poll-form-options .p-button {
+    flex: none;
+}
+
+.poll-form-add {
+    justify-self: start;
+}
+
+.poll-form-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+}
+
+.poll-form .field-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.75rem;
+}
+
 .jump-latest {
     position: sticky;
     bottom: 12px;

@@ -60,6 +60,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   credentials, caches them, and sends them with the workspace and with each
   call start and join. Without any TURN server, calls between phones on
   mobile data often fail to connect.
+  Calls are for direct messages. `SMACKCHAT_CHANNEL_CALLS=true` brings them back
+  to channels, with groups on the archive plan.
   There is no media server: every participant sends one stream to every other
   participant, so keep `SMACKCHAT_CALL_GROUP_LIMIT` at 8 or lower. The free
   plan is one-to-one; groups belong to the archive plan. Tapping a call push

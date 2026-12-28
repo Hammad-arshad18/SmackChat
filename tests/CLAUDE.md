@@ -10,10 +10,11 @@ php artisan test --filter=test_name_or_class
 
 - `Feature/OfficeChatTest.php`: chat, attachments, attendance, schedule, people, plans.
 - `Feature/ChannelPostingTest.php`: who can send in a private channel, and what the others can still do.
+- `Feature/PollsTest.php`: voting, who may see the count and the names, closing, and options people add.
 - `Feature/MessageHistoryTest.php`: paging a conversation, catching up on it, and where reading stopped.
 - `Feature/ReadReceiptsTest.php`: who has seen a message, and what does not count as seeing.
 - `Feature/AttendanceLedgerTest.php`: one person's month, ledger pages and filters, totals, and SmackChat's export.
-- `Feature/CallsTest.php`: huddles and signaling.
+- `Feature/CallsTest.php`: huddles and signaling. Its `setUp` turns `smackchat.channel_calls` on, which customers have off.
 - `Feature/OfficePresenceTest.php`: the office place rule on punches, sign-in, and who may change it.
 - `Feature/MachineAttendanceTest.php`: offices, connector tokens, machine punches, the days they become, and the machine export.
 - `Feature/BiotimeCommandsTest.php`: blocking, bringing back, adding and moving people on the attendance machines, and what the owner is mailed.

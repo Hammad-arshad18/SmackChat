@@ -34,9 +34,10 @@ const props = defineProps({
     channel: { type: String, default: '' },
     allowAttachments: { type: Boolean, default: true },
     contextMessages: { type: Array, default: () => [] },
+    allowPoll: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['send', 'typing']);
+const emit = defineEmits(['send', 'typing', 'poll']);
 
 const office = useOfficeStore();
 const toast = useToast();
@@ -1014,6 +1015,16 @@ onBeforeUnmount(() => {
                     v-tooltip.top="'Attach images, video, or files'"
                     :disabled="attachments.length >= maxFiles || uploading"
                     @click="pickFiles"
+                />
+                <Button
+                    v-if="allowPoll"
+                    icon="pi pi-chart-bar"
+                    text
+                    rounded
+                    size="small"
+                    aria-label="Create a poll"
+                    v-tooltip.top="'Create a poll'"
+                    @click="emit('poll')"
                 />
                 <span class="toolbar-divider" />
                 <Button

@@ -38,6 +38,7 @@ class ChannelPostingTest extends TestCase
         parent::setUp();
 
         Storage::fake('local');
+        config(['smackchat.channel_calls' => true]);
         [$this->owner, $this->admin, $this->speaker, $this->reader] = User::factory()->count(4)->create()->all();
         $provisioner = app(WorkspaceProvisioner::class);
         $this->workspace = $provisioner->create($this->owner, 'Northwind Studio', 'Asia/Dubai');

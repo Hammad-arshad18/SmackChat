@@ -224,7 +224,7 @@ export const useOfficeStore = defineStore('office', {
             const message = next?.message;
             const channel = this.channels.find((item) => item.id === message?.channel_id);
 
-            if (next?.event === 'message.reacted') {
+            if (['message.reacted', 'poll.changed'].includes(next?.event)) {
                 return;
             }
 

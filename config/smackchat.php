@@ -54,6 +54,8 @@ return [
 
     // Huddles. The free (standard) plan is one-to-one; the archive plan adds
     // group huddles. Media is peer to peer, so this is a seat cap for the mesh.
+    // Off: calls are for direct messages, and no channel can be rung.
+    'channel_calls' => (bool) env('SMACKCHAT_CHANNEL_CALLS', false),
     'call_group_limit' => (int) env('SMACKCHAT_CALL_GROUP_LIMIT', 8),
     'call_stale_seconds' => (int) env('SMACKCHAT_CALL_STALE_SECONDS', 120),
     // A call nobody answered ends after this many seconds (the server side of

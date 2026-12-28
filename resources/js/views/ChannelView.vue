@@ -26,6 +26,9 @@ import MessageBody from '@/components/MessageBody.vue';
 import MessageReaders from '@/components/MessageReaders.vue';
 import MessageRow from '@/components/MessageRow.vue';
 import PendingMessage from '@/components/PendingMessage.vue';
+import PollCard from '@/components/PollCard.vue';
+import PollComposer from '@/components/PollComposer.vue';
+import { ballotOf } from '@/lib/ballot';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
@@ -71,6 +74,7 @@ const composerRef = ref(null);
 const threadComposerRef = ref(null);
 const typing = ref('');
 const editing = ref(null);
+const pollOpen = ref(false);
 const detailsOpen = ref(false);
 const searchOpen = ref(false);
 const searchQuery = ref('');
@@ -139,9 +143,12 @@ const listsReaders = computed(() => !isDm.value && Boolean(chat.state.receipts?.
 const canPost = computed(() => Boolean(current.value) && current.value.can_post !== false);
 const cannotPost = computed(() => (current.value ? 'Only chosen people can send messages here. You can read and react.' : 'You can no longer open this conversation.'));
 const narrow = window.matchMedia('(max-width: 1080px)');
-const channelCall = computed(() => (current.value ? calls.callFor(current.value.id) : null));
+// Calls are for two people. A channel has them only when the server allows it.
+const hasCalls = computed(() => isDm.value || Boolean(office.workspace.calls?.channels && current.value && current.value.type !== 'attendance'));
+const channelCall = computed(() => (hasCalls.value ? calls.callFor(current.value.id) : null));
 // Starting a huddle rings everyone, so it goes with sending. Joining one does not.
-const canHuddle = computed(() => Boolean(current.value) && current.value.type !== 'attendance' && (canPost.value || Boolean(channelCall.value)));
+const canHuddle = computed(() => hasCalls.value && (canPost.value || Boolean(channelCall.value)));
+const canPoll = computed(() => ['public', 'private'].includes(current.value?.type) && !editing.value);
 const callNoun = computed(() => (isDm.value ? 'call' : 'huddle'));
 const mentionPeople = computed(() => {
     if (!current.value || current.value.type === 'public') {
@@ -995,7 +1002,12 @@ async function send({ document, attachments }) {
         return;
     }
 
-    sendMessage({ slug, channelId: current.value.id, label: current.value.label, document, attachments });
+    await post({ document, attachments });
+}
+
+/** A poll waits in the outbox like any other message. */
+async function post(message) {
+    sendMessage({ slug, channelId: current.value.id, label: current.value.label, ...message });
     unreadFrom.value = null;
     // Written while reading old messages: it belongs at the end, so go there.
     if (history.hasNewer) await chat.show().catch(() => {});
@@ -1051,7 +1063,7 @@ async function react(message, emoji) {
 }
 
 function isEmojiOnly(message) {
-    if (!message || message.deleted || message.attachments?.length) {
+    if (!message || message.deleted || message.poll || message.attachments?.length) {
         return false;
     }
     const text = message.text || (message.document ? plainText(message.document) : '');
@@ -1259,6 +1271,22 @@ function prompt(text) {
     composerRef.value?.insertText(text);
 }
 
+let pollTimer = null;
+
+/**
+ * Someone voted on a poll whose count is not for everyone yet, so the event does not say it. Whoever
+ * may see it asks, at different moments: everyone in the channel hears the same event.
+ */
+function onPollChanged(event) {
+    const { event: name, message } = event.detail || {};
+    if (name !== 'poll.changed' || pollTimer || message?.channel_id !== current.value?.id || message.poll?.results_shown) return;
+    if (!chat.find(message.id)?.poll?.results_shown) return;
+    pollTimer = setTimeout(() => {
+        pollTimer = null;
+        if (here()) catchUp().catch(() => {});
+    }, 2000 + Math.random() * 6000);
+}
+
 function announceIncoming(message) {
     if (!message || message.user?.id === auth.user.id) {
         return;
@@ -1302,6 +1330,7 @@ onMounted(async () => {
     document.addEventListener('visibilitychange', onLook);
     window.addEventListener('smack-keys', onKeys);
     window.addEventListener('smack-live', setupTyping);
+    window.addEventListener('smack-message', onPollChanged);
 
     try {
         await load();
@@ -1318,6 +1347,8 @@ onBeforeUnmount(() => {
     poll.stop();
     window.removeEventListener('smack-keys', onKeys);
     window.removeEventListener('smack-live', setupTyping);
+    window.removeEventListener('smack-message', onPollChanged);
+    clearTimeout(pollTimer);
     clearTimeout(keyRetry);
     clearTimeout(typingTimer);
     clearTimeout(searchTimer);
@@ -1567,10 +1598,12 @@ onBeforeUnmount(() => {
                     :channel="props.channel"
                     :initial="editing?.document || null"
                     :allow-attachments="!editing"
+                    :allow-poll="canPoll"
                     :submit-label="composerSubmit"
                     :draft-key="editing ? '' : `channel-${office.slug}-${props.channel}`"
                     :context-messages="channelAiMessages"
                     @send="send"
+                    @poll="pollOpen = true"
                     @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
                 />
             </footer>
@@ -1663,7 +1696,8 @@ onBeforeUnmount(() => {
                             <div><strong>{{ thread.user?.name }}</strong><time>{{ formatClock(thread.created_at) }}</time></div>
                         </div>
                         <div class="thread-parent-body" :class="{ 'is-emoji-only': isEmojiOnly(thread) }">
-                            <MessageBody v-if="thread.document" :node="thread.document" />
+                            <PollCard v-if="ballotOf(thread)" :message="thread" :can-post="canPost" />
+                            <MessageBody v-else-if="thread.document" :node="thread.document" />
                             <p v-else-if="thread.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
                             <MessageAttachments
                                 v-if="thread.attachments?.length"
@@ -1825,6 +1859,8 @@ onBeforeUnmount(() => {
         <Popover ref="readersPop" aria-label="Who has seen this" @hide="closedReaders">
             <MessageReaders v-if="readersFor" :receipts="chat.state.receipts" :message-id="readersFor" />
         </Popover>
+
+        <PollComposer v-model:visible="pollOpen" :channel="current?.label" @send="post" />
 
         <Drawer v-model:visible="detailsOpen" position="right" class="details-drawer">
             <template #header>
