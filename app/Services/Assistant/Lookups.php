@@ -175,6 +175,8 @@ class Lookups
         return [
             ...collect($schedule)->only(['timezone', 'work_start', 'work_end', 'break_allowance_minutes', 'today'])->all(),
             'work_days' => array_map(fn (int $day) => $days[$day] ?? $day, $schedule['work_days']),
+            // Instead of the hours above, on those dates.
+            'special_hours' => array_map(fn (array $hours) => collect($hours)->except('id')->all(), array_slice($schedule['special_hours'], -self::MOST_PEOPLE)),
             'holidays' => array_map(fn (array $holiday) => [
                 'name' => $holiday['name'],
                 'date' => $holiday['observed_on'],

@@ -16,6 +16,7 @@ import { ASSISTANT } from '@/lib/assistant';
 import AssistantSettings from '@/components/AssistantSettings.vue';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
+import PayrollSettings from '@/components/PayrollSettings.vue';
 import StorageSettings from '@/components/StorageSettings.vue';
 import { RINGTONES, previewRingtone } from '@/lib/ringtone';
 import { disablePush, ensurePush } from '@/push';
@@ -61,6 +62,7 @@ const allSections = [
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
+    { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup' },
     // Its set-up is for the owner and admins. Its button is for everyone, once it is on.
     { id: 'assistant', label: ASSISTANT, icon: 'tock-icon', shown: () => office.manages || Boolean(office.workspace?.assistant?.enabled) },
     { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
@@ -771,6 +773,8 @@ async function deleteAccount() {
 
                     <LeaveSettings v-else-if="current.id === 'leave'" />
 
+                    <PayrollSettings v-else-if="current.id === 'payroll'" />
+
                     <AssistantSettings v-else-if="current.id === 'assistant'" />
 
                     <StorageSettings v-else-if="current.id === 'storage'" />
@@ -871,7 +875,7 @@ async function deleteAccount() {
                             </div>
 
                             <dl class="settings-facts">
-                                <div><dt>Office hours</dt><dd>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}</dd></div>
+                                <div><dt>Office hours</dt><dd>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}<template v-if="office.workspace.hours_name"> ({{ office.workspace.hours_name }})</template></dd></div>
                                 <div><dt>Working days</dt><dd>{{ office.workspace.work_days?.length || 5 }} days a week</dd></div>
                                 <div><dt>Expected day</dt><dd>{{ minutesLabel(office.workspace.standard_day_minutes || 480) }}</dd></div>
                                 <div><dt>Break allowance</dt><dd>{{ office.workspace.break_allowance_minutes ? minutesLabel(office.workspace.break_allowance_minutes) : 'None' }}</dd></div>

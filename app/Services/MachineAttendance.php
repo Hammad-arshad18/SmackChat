@@ -233,6 +233,14 @@ class MachineAttendance
             ->when($until, fn ($q) => $q->where('attendance_punches.work_date', '<=', $until)));
     }
 
+    /** The office hours of these dates changed, and with them which touch was the way out. */
+    public function enqueueDates(Workspace $workspace, string $from, string $until): void
+    {
+        $this->enqueueWhere($workspace->id, null, fn ($query) => $query
+            ->where('attendance_punches.work_date', '>=', $from)
+            ->where('attendance_punches.work_date', '<=', $until.' 23:59:59'));
+    }
+
     private function enqueueWhere(int $workspaceId, ?int $userId, callable $filter): void
     {
         $query = DB::table('attendance_punches')
@@ -400,7 +408,7 @@ class MachineAttendance
         $workspace->loadMissing('holidays');
         $open = $this->inspector->describe($workspace, Carbon::parse($date.' 12:00:00', $workspace->timezone))['office_open'];
 
-        return $open ? Carbon::parse($date.' '.$this->inspector->clock($workspace->work_end), $workspace->timezone) : null;
+        return $open ? Carbon::parse($date.' '.$this->inspector->clock($workspace->hoursOn($date)['work_end']), $workspace->timezone) : null;
     }
 
     /**

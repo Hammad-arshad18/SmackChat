@@ -15,6 +15,7 @@ let memberRefreshTimer = null;
 let keyShareTimer = null;
 let floorTimer = null;
 let leaveTimer = null;
+let payrollTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -92,6 +93,13 @@ function queueLeaveRefresh(store) {
     leaveTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-leave')), 300 + Math.random() * 1200);
 }
 
+/** What waits for this person comes with the members; an open payroll page looks again too. */
+function queuePayrollRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(payrollTimer);
+    payrollTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-payroll')), 300 + Math.random() * 1200);
+}
+
 function queueKeyShare(store) {
     clearTimeout(keyShareTimer);
     keyShareTimer = setTimeout(() => shareWithNewDevices(store), 300 + Math.random() * 1500);
@@ -114,7 +122,7 @@ export const useOfficeStore = defineStore('office', {
     getters: {
         slug: (state) => state.workspace?.slug,
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
-        /** Owners and admins can do all of lib/permissions.js; a member, what the owner gave them. */
+        /** The owner can do all of lib/permissions.js, an admin all but payroll. Beyond that, what the owner gave them. */
         can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
         /** False when this person's office uses only the attendance machine. */
         punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
@@ -299,6 +307,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'leave.changed') {
                 queueLeaveRefresh(this);
             }
+            if (event === 'payroll.changed') {
+                queuePayrollRefresh(this);
+            }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
             }
@@ -324,6 +335,9 @@ export const useOfficeStore = defineStore('office', {
             // An owner or admin turned it on or off, or chose another model.
             if (this.workspace && JSON.stringify(this.workspace.assistant) !== JSON.stringify(data.assistant)) {
                 this.workspace = { ...this.workspace, assistant: data.assistant };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.payroll) !== JSON.stringify(data.payroll)) {
+                this.workspace = { ...this.workspace, payroll: data.payroll };
             }
             await this.applyAccess(data.viewer);
         },
@@ -405,7 +419,7 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             stopRealtime();
             forgetConversations();

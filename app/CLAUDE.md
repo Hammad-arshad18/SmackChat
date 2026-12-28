@@ -5,7 +5,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Request path
 
 - Workspace routes sit under `workspaces/{workspace}` with the `workspace` middleware (`EnsureWorkspaceMember`). It resolves the slug, rejects non-members, and puts `workspace` and `membership` on the request.
-- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or a member given it), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
+- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or someone given it; payroll has to be given to an admin too), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
 - Channel visibility goes through `ChannelAccess::assertCanView`. Call it on every path that reads or writes a channel, including attachments and calls.
 - Sending goes through `ChannelAccess::assertCanPost` as well: a private channel can keep it for chosen people.
 - New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `assistant`, `login`). They are keyed by user, and by IP only for login.
@@ -44,6 +44,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Attendance
 
 `AttendanceService::punch` owns the state machine. `OfficePresence` decides whether a person is at the approved place (GPS radius, office IPs, either, or both) for punches and guarded sign-in. Machine punches go through `MachineAttendance`, not `punch`. Totals come from `AttendanceCalculator`; working-day and holiday rules from `ScheduleInspector`. Timestamps are stored in app time; the work date and schedule are worked out in the workspace timezone. `Carbon::timezone()` mutates, so copy before converting a value that will be saved.
+
+## Payroll
+
+`Services/Payroll/`: `PayrollBuilder` gathers what a draft is made of and calls `Support/PayrollCalculator`, `PayrollService` changes the state inside one lock for each company, `PayRequests` handles loans and expenses, `PayrollPresenter` makes the JSON, `PayrollWorkbook` and `PayslipPdf` the files. Read "Payroll" in `Rules.md` first.
 
 ## Assistant
 

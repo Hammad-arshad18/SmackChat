@@ -299,6 +299,23 @@ class AttendanceService
     }
 
     /**
+     * The office hours of these dates changed. Hours, overtime and lateness are worked out when they are
+     * asked for, but whether a shift was outside the hours is kept on the day.
+     */
+    public function hoursChanged(Workspace $workspace, string $from, string $until): void
+    {
+        $outside = fn (?Carbon $at) => $at !== null && $this->inspector->describe($workspace, $at)['outside_hours'];
+
+        AttendanceDay::query()->where('workspace_id', $workspace->id)
+            ->where('work_date', '>=', $from)->where('work_date', '<=', $until.' 23:59:59')
+            ->where('non_working_day', false)->whereNull('holiday_name')
+            ->chunkById(500, fn (Collection $days) => $days->each(function (AttendanceDay $day) use ($workspace, $outside) {
+                $day->setRelation('workspace', $workspace);
+                $day->update(['outside_hours' => $outside($day->check_in_at) || $outside($day->check_out_at)]);
+            }));
+    }
+
+    /**
      * Many days of one workspace, with the leave looked up once.
      *
      * @param  Collection<int, AttendanceDay>  $days
@@ -348,7 +365,7 @@ class AttendanceService
                 'day' => $day,
                 'worked' => $totals['work_minutes'],
                 'breaks' => $totals['break_minutes'],
-                'overtime' => $this->calculator->portions($totals['work_minutes'], $this->standardMinutes($day), $off)['overtime_minutes'],
+                'overtime' => $this->calculator->portions($totals['work_minutes'], $this->standardMinutes($day, $totals['break_minutes']), $off)['overtime_minutes'],
                 // What an average day is made of: finished, and on a day they had to work in full.
                 'full_workday' => $day->status === 'completed' && $totals['work_minutes'] > 0 && ! $off && ! $this->leaveOn($day),
             ];
@@ -357,8 +374,10 @@ class AttendanceService
 
     public function presentDay(AttendanceDay $day): array
     {
+        $summary = $this->summary($day);
+
         return [
-            ...$this->summary($day),
+            ...$summary,
             'check_in_latitude' => $day->check_in_latitude,
             'check_in_longitude' => $day->check_in_longitude,
             'check_out_latitude' => $day->check_out_latitude,
@@ -370,7 +389,7 @@ class AttendanceService
             'presence_verified' => $day->check_in_latitude !== null
                 && $day->check_in_longitude !== null
                 && $day->check_in_ip !== null,
-            'standard_day_minutes' => $this->standardMinutes($day),
+            'standard_day_minutes' => $this->standardMinutes($day, $summary['break_minutes']),
             'office_id' => $day->office_id,
             'version' => $day->updated_at?->getTimestampMs(),
             'events' => $day->relationLoaded('events')
@@ -389,7 +408,7 @@ class AttendanceService
         $totals = $this->totalsFor($day);
         $counted = $totals['work_minutes'];
         $break = $totals['break_minutes'];
-        $portions = $this->calculator->portions($counted, $this->standardMinutes($day), $this->offDay($day));
+        $portions = $this->calculator->portions($counted, $this->standardMinutes($day, $break), $this->offDay($day));
 
         return [
             'id' => $day->id,
@@ -599,10 +618,18 @@ class AttendanceService
         return $day->getRelation('leave');
     }
 
-    /** A standard day for this person: half of it when they are off for the other half. */
-    private function standardMinutes(AttendanceDay $day): int
+    /**
+     * A standard day for this person: half of it when they are off for the other half.
+     *
+     * @param  int  $breakMinutes  the break recorded on that day
+     */
+    private function standardMinutes(AttendanceDay $day, int $breakMinutes): int
     {
-        $standard = $day->workspace?->standardDayMinutes() ?? (int) config('smackchat.standard_day_minutes', 480);
+        $standard = match (true) {
+            $day->workspace === null => (int) config('smackchat.standard_day_minutes', 480),
+            $day->fromMachine() => $day->workspace->machineDayMinutes($breakMinutes, $day->work_date->toDateString()),
+            default => $day->workspace->standardDayMinutes($day->work_date->toDateString()),
+        };
 
         return $this->leaveOn($day)?->units === LeaveDay::HALF ? LeaveDay::minutesLeft($standard, LeaveDay::HALF) : $standard;
     }
@@ -621,7 +648,7 @@ class AttendanceService
         $localIn = $day->check_in_at->copy()->timezone($workspace->timezone);
         $localOut = $day->check_out_at->copy()->timezone($workspace->timezone);
         $day->setRelation('workspace', $workspace);
-        $standard = $this->standardMinutes($day);
+        $standard = $this->standardMinutes($day, (int) $day->break_minutes);
         $leave = $this->leaveOn($day);
         $lines = [
             $user->name.' checked out on '.$day->work_date->format('D j M').'.',
@@ -646,7 +673,7 @@ class AttendanceService
         } elseif ($day->non_working_day) {
             $lines[] = 'This shift landed on a day outside the working week.';
         } elseif ($day->outside_hours) {
-            $lines[] = 'Some of this shift sat outside '.$workspace->clockLabel($workspace->work_start).'–'.$workspace->clockLabel($workspace->work_end).'.';
+            $lines[] = 'Some of this shift sat outside '.$workspace->hoursLabel($day->work_date->toDateString()).'.';
         }
 
         $result = $this->messages->post(

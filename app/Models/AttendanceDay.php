@@ -82,6 +82,16 @@ class AttendanceDay extends Model
         return $this->hasMany(AttendanceEvent::class);
     }
 
+    /**
+     * Whether the hours come from an attendance machine, which may not have seen the breaks. In an office
+     * with both, a day made with the buttons alone is an ordinary one: people press for their breaks.
+     */
+    public function fromMachine(): bool
+    {
+        return $this->source === 'machine'
+            || ($this->source === 'both' && $this->events->contains(fn (AttendanceEvent $event) => $event->source !== 'app'));
+    }
+
     /** Still changing: a machine day before its cutoff. */
     public function isProvisional(): bool
     {

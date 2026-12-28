@@ -82,6 +82,16 @@ const router = createRouter({
                     meta: { title: 'Employee — SmackChat' },
                 },
                 {
+                    path: 'payroll',
+                    component: () => import('@/views/PayrollView.vue'),
+                    meta: { title: 'Payroll — SmackChat', payroll: true },
+                },
+                {
+                    path: 'payroll/:payroll',
+                    component: () => import('@/views/PayrollRunView.vue'),
+                    meta: { title: 'Payroll — SmackChat', payroll: true, needs: 'payroll.view' },
+                },
+                {
                     path: 'assistant/:conversation?',
                     component: () => import('@/views/AssistantView.vue'),
                     meta: { title: `${ASSISTANT} — SmackChat`, assistant: true },

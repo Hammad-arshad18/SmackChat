@@ -1,10 +1,11 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import DocumentScan from '@/components/DocumentScan.vue';
+import PayPerson from '@/components/payroll/PayPerson.vue';
 import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay, shownValue } from '@/lib/employees';
 import { NUMBER_FIELD } from '@/lib/identity';
 import { useAuthStore } from '@/stores/auth';
@@ -37,6 +38,8 @@ const upload = reactive({ file: null, name: '', category: 'other', expires_on: '
 /* The address holds a token, never the person's number. */
 const person = computed(() => office.members.find((member) => member.ref === route.params.person) || null);
 const base = computed(() => `/workspaces/${office.slug}/employees/${person.value?.id}`);
+const paySection = ref(null);
+const seesPay = computed(() => Boolean(office.workspace?.payroll?.enabled) && office.can('payroll.view'));
 const isMe = computed(() => person.value?.id === auth.user?.id);
 const managers = computed(() => office.members.filter((member) => member.id !== person.value?.id).map((member) => ({ value: member.id, label: member.name })));
 const editable = (field) => Boolean(field.account ? can.value.edit_account : can.value.fields?.includes(field.key));
@@ -60,6 +63,7 @@ function clean(value) {
     return text === '' || text === undefined ? null : text;
 }
 
+let shownFor = null;
 watch(() => person.value?.id, load, { immediate: true });
 // Access can change while this page is open.
 watch(() => String(office.workspace?.permissions), () => load());
@@ -79,12 +83,18 @@ async function load() {
         apply(data);
         Object.assign(form, typed);
         filled.value = scanned;
+        const first = shownFor !== person.value?.id;
+        shownFor = person.value?.id;
         failed.value = '';
+        // Sent here for the pay, which is below their details.
+        if (first && route.hash === '#pay') nextTick(showPay);
     } catch (error) {
         employee.value = null;
         failed.value = errorText(error);
     }
 }
+
+const showPay = () => paySection.value?.scrollIntoView({ block: 'start' });
 
 function apply(data) {
     employee.value = data.employee;
@@ -253,6 +263,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     <p>{{ [employee.title, employee.department].filter(Boolean).join(' · ') || 'No job title yet' }}</p>
                     <p>{{ employee.email }}</p>
                 </div>
+                <Button v-if="seesPay" label="Pay" icon="pi pi-wallet" size="small" severity="secondary" outlined class="employee-pay" @click="showPay" />
                 <div v-if="can.edit_account" class="settings-actions">
                     <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Employee photo" hidden @change="uploadPhoto">
                     <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="photoBusy" @click="photoInput?.click()" />
@@ -309,6 +320,16 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     <Button type="submit" label="Save details" icon="pi pi-check" :loading="saving" :disabled="!formReady" />
                 </div>
             </form>
+
+            <section v-if="seesPay" ref="paySection" class="panel settings-card" aria-labelledby="employee-pay-title">
+                <header class="settings-card-head">
+                    <div>
+                        <h2 id="employee-pay-title">Pay</h2>
+                        <p>The same as in Payroll, where the rules for everyone are. Only people with payroll access see this.</p>
+                    </div>
+                </header>
+                <PayPerson :key="person.id" :row="{ user: person, member: true }" />
+            </section>
 
             <section v-if="can.documents" class="panel settings-card">
                 <header class="settings-card-head">

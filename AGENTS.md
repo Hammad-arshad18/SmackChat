@@ -10,7 +10,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 
 - Sign in, or register with an email code (`AuthController`). A new account creates a workspace (`WorkspaceProvisioner`).
 - Roles: owner, admin, member. Owner runs billing and is on Timesheets from the start.
-- Extra access: the owner can give one member single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. See "Permissions".
+- Extra access: the owner can give someone single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. Admins have all of them but payroll, which the owner gives to them like to anyone else. See "Permissions".
 - Channels: `public`, `private`, `dm` (slug `dm-{pair}`, `dm_key` is the two user ids), `attendance` (the Timesheets ledger).
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - A private channel can keep sending for chosen people (`channels.posting` = `everyone` or `chosen`, `channel_user.can_post`). See "Who can send".
@@ -18,6 +18,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Threads, reactions, edit, delete, copy. Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
+- Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
 - Plans: `standard` keeps history `SMACKCHAT_RETENTION_DAYS` (90). `archive` is forever at `SMACKCHAT_ARCHIVE_PRICE_CENTS` (700) per person. Not a real card charge. `smackchat:prune-history` deletes old standard-plan rows.
 - Polls in public and private channels. See "Polls".
 - Calls: WebRTC audio/video from the header of a direct message. The server is only the switchboard. Channels have none: `SMACKCHAT_CHANNEL_CALLS` (`smackchat.channel_calls`, off) hides the buttons (`workspace.calls.channels`) and `POST /calls` answers 422 for a channel. Turned on, a channel has huddles: free `standard` is one-to-one, `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). What this file says about huddles is for that case. In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
@@ -38,6 +39,8 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/c/:channel` | `ChannelView.vue` |
 | `/w/:slug/attendance` | `AttendanceView.vue` |
 | `/w/:slug/leave` | `LeaveView.vue` |
+| `/w/:slug/payroll` | `PayrollView.vue`, while payroll is on (`payroll` in the router, enforced in `Shell.vue`). `?tab=` and `?person=` say what is open |
+| `/w/:slug/payroll/:payroll` | `PayrollRunView.vue`, needs `payroll.view` |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
@@ -67,7 +70,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
 - Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
 - An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
-- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `payroll.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
 - The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
 - When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
@@ -108,7 +111,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 Every stored file goes through `FileStore`, the only class that keeps, reads or deletes one. The rule is in `Rules.md`.
 
 - `storage_buckets` (`StorageBucket`) has a company's R2 bucket: account, bucket and both keys encrypted. One is `active`. `FileStore::diskFor($workspace)` gives its disk, `bucket:{id}`, or `local` while the company has none.
-- What a file's `disk` says: `bucket:{id}`, `local` (`storage/app/private`), or `r2`, the server's own bucket from `R2_*`, which holds backups, and chat files and photos from before companies had their own. Nothing new of a company goes to `r2`. Columns: `attachments.disk`, `attachment_uploads.disk`, `employee_documents.disk`, `users.avatar_disk`, `workspaces.logo_disk`.
+- What a file's `disk` says: `bucket:{id}`, `local` (`storage/app/private`), or `r2`, the server's own bucket from `R2_*`, which holds backups, and chat files and photos from before companies had their own. Nothing new of a company goes to `r2`. Columns: `attachments.disk`, `attachment_uploads.disk`, `employee_documents.disk`, `expense_claims.disk`, `users.avatar_disk`, `workspaces.logo_disk`.
 - `GET|PUT|DELETE /workspaces/{slug}/storage` (`StorageSettingsController`), owner only. `BucketCheck` writes, reads and deletes a small file before keys are saved. New keys for the same bucket change its row; another bucket becomes a new one, and the former stays readable until it is empty. Disconnecting is 409 while files are in it or in a former one.
 - `direct` on a bucket: a browser got through to it (`POST` then `PUT …/storage/browser-check`), so its CORS policy is in place. Then `workspace.uploads.direct` is true and apps upload and download chat files straight. Otherwise files go through this server and still end up in the bucket. Employee documents, logos and photos always go through this server. `FileStore::response` asks the bucket once for a file: it is a 404 when there is none, so do not ask `exists` or `size` before it.
 - `smackchat:move-files` (every minute, `FileMover`) brings a company's older files into its bucket. A row points at the copy only after the copy was checked. Originals stay, listed in `stale_files`, until `smackchat:delete-old-copies`; deleting a file deletes its original as well. Moving, connecting and disconnecting lock the workspace row, so nothing is moved into a bucket that was just replaced. A source that does not answer is skipped and the rest goes on. A round with nothing but missing or failed files rests for an hour (`--now` does not wait).
@@ -141,10 +144,10 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 ## Permissions
 
-`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `payroll.view`, `payroll.manage`, `payroll.approve`, `payroll.export`, `payroll.setup`, `payroll.requests`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
 
-- `workspace_members.permissions` (JSON) holds only what was given. Owners and admins have all of them without it. `PUT /members/{user}/permissions` replaces the list; owner only, members only, written to the audit log.
-- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`. A role change clears the list, so an old set never comes back.
+- `workspace_members.permissions` (JSON) holds only what was given. Owners have all of them without it, and admins all but `Permissions::OWNER_GIVES` (payroll), which the owner can give to an admin too. `PUT /members/{user}/permissions` replaces the list; owner only, for members and admins, written to the audit log. For an admin anything outside `OWNER_GIVES` is a 422.
+- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`; every payroll permission but `payroll.requests` brings `payroll.view`. A role change clears the list, so an old set never comes back.
 - `leave.manage` opens leave types and quotas. It does not choose approvers (owner and admins do) and does not show other people's requests.
 - The assistant's settings are for the owner and admins (`requireManager`) and are not a permission: they decide where the company's data goes and what it pays.
 - Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
@@ -170,6 +173,13 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 Punch actions: `check_in`, `break_in`, `break_out`, `check_out`. Checkout writes the day's hours into Timesheets. Schedule defaults: Mon–Fri, 09:00–17:00, workspace timezone. Holidays can repeat yearly. Logic: `AttendanceService`, `AttendanceCalculator`, `ScheduleInspector`.
 
+Special hours (`special_hours`, `SpecialHours.vue` on the Schedule page, `POST|PUT|DELETE /special-hours`, needs `schedule.manage`) are office hours between two dates, such as shorter ones in Ramadan. Two never overlap, and they apply to the whole workspace. The working week and holidays stay as they are.
+
+- `Workspace::hoursOn($date)` says which hours a date has; `windowMinutes`, `standardDayMinutes` and `machineDayMinutes` take a date too. Without a date they are the normal hours.
+- Late, early, overtime, leave, expected hours and the attendance machine's end of day all follow the hours of the day itself. A change also reaches days that were already worked: `outside_hours` is set again and machine days are rebuilt.
+- `GET /workspaces/{slug}` gives today's hours, with `hours_name` while special ones apply. `GET /schedule` gives the normal ones, `special_hours`, and today's in `today`.
+- Pay: a month's salary stays the same and an hour keeps its normal worth. Past the shorter day is overtime. Paid days off of someone paid by the hour count the hours of that date.
+
 Office presence (`OfficePresence`, set on the Schedule page, owner only):
 
 - `location_restricted` turns the rule on for all four punches. `location_mode` says what counts: `location` (inside the radius), `network` (an approved public IP), `either`, or `both`. Offices from before the modes are `both`.
@@ -183,6 +193,7 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 - The SmackChat Connector, a Windows app in its own repository (`SmackChat-Connector`), reads BioTime 8.5 on the office network and calls `/api/connector/*`. Its `docs/api.md` is the contract; change both sides together. This server never calls the office.
 - `offices.attendance_type`: `app` (buttons), `machine` (the buttons are refused with 422), `both`. Someone with no `workspace_members.office_id` is in the workspace's first office. Every workspace has at least one office.
 - An office token (`ConnectorTokens`) is a JWT with no `exp`. `jti` is looked up on every call, so cancelling works at once. It locks to the first computer that uses it and opens only `/api/connector/*`. The signing key is drawn from `APP_KEY`: changing `APP_KEY` cancels every office token.
+- The break allowance shortens the standard day, but a machine often records only the way in and out. On a day with machine punches (`AttendanceDay::fromMachine`) only the break that was recorded is taken off the standard day, up to the allowance (`Workspace::machineDayMinutes`). Otherwise lunch would count as overtime. Days made with the buttons alone keep the allowance. It is worked out on read, so it holds for old days too.
 - `attendance_punches` keeps every original punch and is never edited. `MachineAttendance::rebuild` works a day out from all its punches each time, so arrival order does not matter. While a day runs, punches alternate in and out and `completed` with `provisional: true` only means "out right now". After the cutoff (04:00, `attendance_cutoff_minutes`) the first is the check-in and the last that counted the check-out, and `smackchat:close-days` posts it to Timesheets once. Breaks count only when the machine recorded a break.
 - Once the office's working hours have ended (`work_end`, on a day the office is open) a punch is always a check-out, never a way back in. Another within 5 minutes of being out changes nothing; a later one moves the check-out to its own time, so the time between is worked. The cutoff then settles the same hours the day showed. On a day off there is no end of day and punches go on alternating.
 - The Attendance page loads what it shows: `GET attendance?month=&user_id=` one person's month, `attendance/summary` (per person, per date, totals) for Everyone and Team, `attendance/ledger` one page of days. Ledger, summary and export take the same filters: `from` and `to` (a year at most) or `month`, `people[]`, `status`. Without `attendance.view` all of them answer with the viewer's own days, whoever is asked for. `attendance/former` names people who left and still have days.
@@ -230,6 +241,28 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - Everyone sees who is away, the type and the dates. The reason and the note are for the person, their approver, the owner and admins. Whether a day was paid is also shown to people given `attendance.view` or `attendance.export`, who do the payroll. Reason and note are encrypted, and never in the audit log or a push; a push does not name the type either.
 - Leaving the workspace cancels what has not started and keeps the past. Leave is never pruned: carry-over depends on it.
 
+## Payroll
+
+`PayrollSettingsController`, `PayslipDesignController`, `PayTermsController`, `PayrollController`, `PayRequestsController` and `MyPayController`, under `/workspaces/{slug}/payroll`. All but `GET|PUT settings` is a 404 while it is off. No country is built in: the company enters its own taxes, contributions and rates. SmackChat never moves money; it makes the payment list and notes what was paid.
+
+- An amount is a whole number of the currency's smallest unit everywhere, in the API too (`app/Support/Money.php`, `lib/payroll.js`: 0, 2 or 3 decimals). Every amount, bank detail, reason and note is an encrypted column, so totals are added up in PHP.
+- `PayrollCalculator` works out one payslip from what it is given and knows no database. Order: basic pay and time not worked, earnings, deductions before tax, tax and deductions after it, expenses, loans. A salary and a fixed item are per month; a shorter period gets its share (`PayPeriods::share`).
+- `pay_terms` is what someone earns from a date on. A raise is a new row, and a change inside a period splits it. `items` holds their own amounts of pay items (`pay_items`), or `off`.
+- Who is in a regular payroll: members whose newest terms are on its schedule. Attendance and leave are read for the same dates (`AttendanceTally`, which the attendance export uses too). A day that is still open counts no hours.
+- States: `draft`, `submitted`, `approved`, `paid`, and `cancelled` before anything is paid (`PayrollService`). Each change locks the company's `payroll_settings` row. `submit` works everything out once more, and answers 409 when a figure changed or `version` is not the one that was seen. `approve` takes `version` too.
+- Whoever submitted cannot approve, unless `one_person` is on. The owner always can.
+- `payrolls.frozen` keeps the rules and items a payroll was worked out with, `rates` its exchange rates (typed in, never fetched), and `payslips.account` the bank details as they were submitted. Approved figures are never worked out again. When attendance, leave or terms of the last payroll changed since, `GET runs/{ref}/corrections` suggests the difference for the next draft; a person adds it.
+- A draft reserves what it takes: `pay_loan_payments` rows and `expense_claims.payslip_id`. Two open drafts cannot take the same installment, and cancelling or leaving someone out gives it back. An installment never takes net pay below zero.
+- `detail()` in `PayrollPresenter` lists problems (`blocks` stops submitting) and what is not like the person's last payslip, with who changed it and whether that was themself.
+- A payslip is shown to its person when `payrolls.released_at` is set: on approval, on payday (`smackchat:show-payslips`, hourly) or once paid, by `show_payslips`. A held one is not. Reopening hides it again.
+- A final settlement (`kind: settlement`) starts after the last payroll that has the person, ends on their last day, and adds unused leave, end-of-service pay by the company's own steps, and what is left of loans. It works for someone who already left the workspace.
+- Loans and expenses: asked for by everyone, decided with `payroll.requests`, which shows no salaries. Only the owner decides on their own.
+- People never change their own bank details. Whoever has `payroll.manage` sees and changes them; others with `payroll.view` get the last four characters.
+- A company can put payslips on its own letterhead (`payslip_designs`, `PayslipDesign`, Settings → Payroll → Payslip design, `/payroll/designs`, needs `payroll.setup`). The browser makes a picture of a PDF's first page; `Letterhead` stores it as a JPEG and measures the empty part of the page and its main colour. A design is only margins, colour, font, look, title side and whether to print the company name (`PayslipDesign::changed` checks them all). One is in use at most, one waits beside it, and nothing changes on a payslip before `POST …/use`. Payslips that are opened again are on the letterhead of now.
+- `POST …/designs/{id}/ask` lets the company's own AI (the provider and key of Tock) choose the design. `PayslipDesigner` sends the letterhead, the measurements and what the person typed, or no picture when the model has no `sees` in `config/smackchat.php`. It cannot go below the measured margins, writes nothing on the page, and counts as one of the person's daily messages.
+- The PDF (`payslip.blade.php`, `PayslipPdf`) is made by dompdf each time and never kept. It shows only the last four characters of the account number, and says so while the payroll is not approved. Text is in Helvetica, or whole in DejaVu Sans when Helvetica lacks a letter. Arabic letters are not joined and Chinese and Japanese ones are missing.
+- Payroll is never pruned. Leaving the workspace keeps all of it. Deleting an account deletes terms, bank details, loans, expenses and receipts; finished payslips stay, with the name (`payslips.name`) and no `user_id`.
+
 ## Assistant
 
 A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are in `Rules.md`.
@@ -269,12 +302,13 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
 | Reading documents | `DocumentScan.vue`, `resources/js/lib/scan.js`, `scanPage.js`, `identity.js` |
 | Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
-| Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
+| Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `AttendanceTally`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
 | Attendance exports | `AttendanceWorkbook`, `MachineWorkbook`, `app/Support/XlsxFile.php`, `XlsxSheet.php` |
 | Changing who is on a machine | `BiotimeCommands`, `BiotimeCommand`, `MachineAccessController`, `MachineAccess.vue`, `MachineOffices.vue`, `resources/js/lib/machine.js` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
-| Schedule | `ScheduleController` |
+| Schedule | `ScheduleController`, `SpecialHours`, `SpecialHours.vue`, `resources/js/lib/schedule.js` |
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
+| Payroll | `app/Services/Payroll/*`, `PayrollCalculator`, `PayrollRules`, `PayPeriods`, `Money`, `PayrollView.vue`, `PayrollRunView.vue`, `resources/js/components/payroll/*`, `PayrollSettings.vue`, `resources/js/lib/payroll.js`, `resources/views/payslip.blade.php` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
@@ -283,7 +317,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `BiotimeCommandsTest`, `LeaveTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 
@@ -301,7 +335,7 @@ Serve is often `127.0.0.1:8001` when `:8000` is another app. Vite is port 5173. 
 ## Production ops
 
 - `PRODUCTION.md` is the launch checklist. Read it before the first customer.
-- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` and `smackchat:close-polls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
+- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` and `smackchat:close-polls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:show-payslips` (hourly, on payday), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
 - No trusted proxy by default. Add real proxy IPs in `bootstrap/app.php`; never `'*'` (office presence and rate limits read the client IP).
 - `SECURITY`: password reset at `/api/forgot-password` and `/api/reset-password`; account export/delete at `/api/me/export` and `DELETE /api/me`; audit at `GET /api/workspaces/{slug}/audit` (owner/admin).
 - Tests: `SecurityTest` covers proxy spoofing, login lockout, reset, Ably capability, audit, export, deletion, backup, health.

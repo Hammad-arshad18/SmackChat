@@ -124,6 +124,33 @@ class PushPayloads
         ];
     }
 
+    /**
+     * Never an amount, and not what an expense or a loan is for.
+     *
+     * @return array<string, mixed>
+     */
+    public static function payroll(Workspace $workspace, string $what, string $tag, ?User $by = null): array
+    {
+        $name = $by?->name ?? 'Someone';
+
+        return [
+            'type' => 'payroll',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'payslip' => 'Your payslip is ready',
+                'submitted' => $name.' submitted a payroll for approval',
+                'sent-back' => $name.' sent a payroll back',
+                'approved' => $name.' approved a payroll',
+                'asked' => $name.' sent a request to payroll',
+                'request-approved' => 'Your request was approved',
+                default => 'Your request was declined',
+            },
+            'url' => '/w/'.$workspace->slug.'/payroll',
+            'tag' => 'smack-payroll-'.$tag,
+            'workspace' => $workspace->slug,
+        ];
+    }
+
     public static function ringSeconds(): int
     {
         return max(30, (int) config('smackchat.call_ring_seconds', 75));

@@ -15,7 +15,10 @@ class OpenAiProvider implements ChatProvider
 
     public function ask(ChatRequest $request, callable $onText): ChatReply
     {
-        $input = array_map(fn (array $message) => ['role' => $message['role'], 'content' => $message['text']], $request->history);
+        $input = array_map(fn (array $message) => ['role' => $message['role'], 'content' => isset($message['image']) ? [
+            ['type' => 'input_image', 'image_url' => 'data:image/jpeg;base64,'.$message['image']],
+            ['type' => 'input_text', 'text' => $message['text']],
+        ] : $message['text']], $request->history);
 
         foreach ($request->rounds as $round) {
             // Its own items go back whole and in order: they hold its reasoning, encrypted.

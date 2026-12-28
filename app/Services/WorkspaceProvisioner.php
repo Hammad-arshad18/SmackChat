@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Channel;
+use App\Models\PayAccount;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -85,6 +86,7 @@ class WorkspaceProvisioner
             $user->forceFill(['current_workspace_id' => $workspace->id])->save();
         }
         DB::transaction(fn () => $this->machine->personJoined($workspace, $user));
+        PayAccount::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['left_on' => null]);
 
         $publicChannels = $workspace->channels()->where('type', Channel::PUBLIC)->get();
 

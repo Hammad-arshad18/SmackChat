@@ -230,6 +230,36 @@ class AssistantProvidersTest extends TestCase
         return [$first, $second, $pieces];
     }
 
+    public function test_a_picture_goes_along_as_each_provider_wants_it(): void
+    {
+        $asked = fn (string $model) => new ChatRequest(self::KEY, $model, 'Look.', [['role' => 'user', 'text' => 'What is this?', 'image' => 'anBlZw==']], [], [], 30, fn () => null);
+        $claude = $this->claude([$this->events([
+            ['type' => 'message_start', 'message' => $this->claudeMessage()],
+            ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn', 'stop_sequence' => null], 'usage' => ['output_tokens' => 1]],
+            ['type' => 'message_stop'],
+        ])]);
+        $claude->ask($asked('claude-haiku-5-5'), fn () => null);
+        $this->assertSame([
+            ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => 'anBlZw==']],
+            ['type' => 'text', 'text' => 'What is this?'],
+        ], $this->sent[0]['body']['messages'][0]['content']);
+
+        Http::fake([
+            'api.openai.com/*' => Http::response($this->events([['type' => 'response.completed', 'response' => ['status' => 'completed', 'output' => []]]])),
+            'opencode.ai/*' => Http::response($this->events([['choices' => [['delta' => ['content' => 'A page'], 'finish_reason' => 'stop']]]])),
+        ]);
+        app(OpenAiProvider::class)->ask($asked('gpt-6-luna'), fn () => null);
+        app(OpenCodeProvider::class)->ask($asked('some-model'), fn () => null);
+        Http::assertSent(fn (Request $request) => ($request['input'][0]['content'] ?? null) === [
+            ['type' => 'input_image', 'image_url' => 'data:image/jpeg;base64,anBlZw=='],
+            ['type' => 'input_text', 'text' => 'What is this?'],
+        ]);
+        Http::assertSent(fn (Request $request) => ($request['messages'][1]['content'] ?? null) === [
+            ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,anBlZw==']],
+            ['type' => 'text', 'text' => 'What is this?'],
+        ]);
+    }
+
     private function request(string $model, array $rounds = [], ?\Closure $tick = null): ChatRequest
     {
         return new ChatRequest(self::KEY, $model, 'Be brief.', [['role' => 'user', 'text' => 'How long did I work?']], [[

@@ -637,7 +637,7 @@ function pickDay(cell) {
                             <Divider />
                             <div class="today-meta">
                                 <div><span>Working days</span><strong>{{ office.workspace.work_days?.length || 5 }}</strong></div>
-                                <div><span>Office hours</span><strong>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}</strong></div>
+                                <div><span>Office hours</span><strong>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}<template v-if="office.workspace.hours_name"> ({{ office.workspace.hours_name }})</template></strong></div>
                                 <div><span>Timezone</span><strong>{{ office.workspace.timezone }}</strong></div>
                             </div>
                         </section>

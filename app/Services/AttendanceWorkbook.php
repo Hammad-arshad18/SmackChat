@@ -6,6 +6,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\EmployeeRecord;
 use App\Models\LeaveDay;
+use App\Models\SpecialHours;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -41,6 +42,7 @@ class AttendanceWorkbook
         private ScheduleInspector $schedule,
         private AttendanceService $attendance,
         private LeaveCalendar $leave,
+        private AttendanceTally $tally,
     ) {}
 
     /**
@@ -83,7 +85,7 @@ class AttendanceWorkbook
                 $people = $this->people($workspace, $filter, $read['people'], $leave, $records);
                 $today = now()->timezone($workspace->timezone)->toDateString();
                 foreach ($people as $id => $person) {
-                    $people[$id]['absent'] = $this->absent($working, $today, $person, $read['cells'][$id] ?? [], $person['leave']);
+                    $people[$id]['absent'] = $this->tally->absent($working, $today, $person['joined'], $read['cells'][$id] ?? [], $person['leave']);
                 }
 
                 $this->summary($summary, $workspace, $filter, array_keys($working), $people, $records !== null);
@@ -144,9 +146,8 @@ class AttendanceWorkbook
                 $off = $day->relationLoaded('leave') ? $day->getRelation('leave') : null;
                 $dayOff = $day->non_working_day || filled($day->holiday_name) || $off?->units === LeaveDay::FULL;
                 $expected = $dayOff ? 0 : (int) $shown['standard_day_minutes'];
-                // Until then the day's hours can still change, so they are not held against anyone.
-                $settled = $day->status === 'completed' && ! $day->missing_checkout && ! $shown['provisional'];
-                [$late, $early] = $this->punctuality($workspace, $day, $dayOff || $off !== null, $settled);
+                $settled = $this->tally->settled($day);
+                [$late, $early] = $this->tally->punctuality($workspace, $day, $dayOff || $off !== null, $settled);
                 $record = $records?->get($id);
 
                 $ledger->row([
@@ -195,12 +196,14 @@ class AttendanceWorkbook
                     ]);
                 }
 
-                $people[$id] ??= ['user' => $day->user, 'worked' => 0, 'regular' => 0, 'overtime' => 0, 'breaks' => 0, 'present' => 0, 'late' => 0, 'late_minutes' => 0, 'early' => 0, 'early_minutes' => 0, 'missing' => 0, 'full_days' => 0, 'full_minutes' => 0];
+                $people[$id] ??= ['user' => $day->user, 'worked' => 0, 'regular' => 0, 'overtime' => 0, 'breaks' => 0, 'present' => 0, 'late' => 0, 'late_minutes' => 0, 'early' => 0, 'early_minutes' => 0, 'missing' => 0, 'full_days' => 0, 'full_minutes' => 0, 'machine_extra' => 0];
                 $people[$id]['worked'] += $worked;
                 $people[$id]['regular'] += (int) $shown['regular_minutes'];
                 $people[$id]['overtime'] += (int) $shown['overtime_minutes'];
                 $people[$id]['breaks'] += (int) $shown['break_minutes'];
                 $people[$id]['present']++;
+                // A machine day asks for more hours when its break was not recorded.
+                $people[$id]['machine_extra'] += $dayOff || $worked === 0 ? 0 : $expected - LeaveDay::minutesLeft($workspace->standardDayMinutes($date), $off?->units ?? 0);
                 $people[$id]['late'] += $late ? 1 : 0;
                 $people[$id]['late_minutes'] += (int) $late;
                 $people[$id]['early'] += $early ? 1 : 0;
@@ -266,43 +269,13 @@ class AttendanceWorkbook
                 'department' => $records?->get($id)?->department,
                 'leave' => $leaveOf->get($id, collect()),
                 'worked' => 0, 'regular' => 0, 'overtime' => 0, 'breaks' => 0, 'present' => 0, 'late' => 0, 'late_minutes' => 0,
-                'early' => 0, 'early_minutes' => 0, 'missing' => 0, 'full_days' => 0, 'full_minutes' => 0,
+                'early' => 0, 'early_minutes' => 0, 'missing' => 0, 'full_days' => 0, 'full_minutes' => 0, 'machine_extra' => 0,
                 ...array_diff_key($read[$id] ?? [], ['user' => true]),
             ];
         }
         uasort($people, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
 
         return $people;
-    }
-
-    /**
-     * Working days someone neither came in nor was on leave: the date, and how much of it (1 or 0.5).
-     * Only for people who are in the workspace, from the day they joined, and never today or later.
-     *
-     * @param  array<string, int>  $working  office days, as keys
-     * @param  array<string, mixed>  $person
-     * @param  array<string, mixed>  $attended  the dates with an attendance day, as keys
-     * @param  Collection<int, LeaveDay>  $leave  theirs
-     * @return array<string, float>
-     */
-    private function absent(array $working, string $today, array $person, array $attended, Collection $leave): array
-    {
-        if ($person['joined'] === null) {
-            return [];
-        }
-        // Days brought in from the attendance machine can be older than the account.
-        $since = min([$person['joined'], ...array_keys($attended)]);
-        $units = $leave->mapWithKeys(fn (LeaveDay $day) => [$day->date->toDateString() => $day->units]);
-        $absent = [];
-
-        foreach (array_keys($working) as $date) {
-            if ($date < $since || $date >= $today || isset($attended[$date]) || ($units[$date] ?? 0) >= LeaveDay::FULL) {
-                continue;
-            }
-            $absent[$date] = 1 - ($units[$date] ?? 0) / LeaveDay::FULL;
-        }
-
-        return $absent;
     }
 
     /**
@@ -314,10 +287,13 @@ class AttendanceWorkbook
         $workingDays = count($workingDates);
 
         $sheet->row([$filter->wholeMonth() ? 'Month' : 'Dates', $this->period($filter)], ['bold']);
-        $sheet->row(['Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end)], ['bold']);
+        $sheet->row(['Office hours', $workspace->hoursLabel()], ['bold']);
         $sheet->row(['Standard day (hours)', $this->hours($workspace->standardDayMinutes())], ['bold', 'hours']);
+        if ($special = $this->specialHours($workspace, $filter)) {
+            $sheet->row(['Special hours', $special], ['bold']);
+        }
         $sheet->row(['Working days', $workingDays], ['bold']);
-        $sheet->row(['Expected hours each', $this->hours($workingDays * $workspace->standardDayMinutes())], ['bold', 'hours']);
+        $sheet->row(['Expected hours each', $this->hours($this->leave->expectedMinutes($workspace, $workingDates, collect()))], ['bold', 'hours']);
         $note = $sheet->row(['Expected hours are the office schedule for '.($filter->wholeMonth() ? 'this month' : 'these dates').'. Holidays, days off the working week, and each person\'s approved leave are left out. Difference is worked hours minus expected hours. The Guide sheet says how every other figure is worked out.'], 'note', 34);
         $sheet->merge($note, 1, 11);
         $sheet->gap();
@@ -335,7 +311,7 @@ class AttendanceWorkbook
         $total = array_fill_keys(['expected', 'worked', 'paid', 'unpaid', 'present', 'absent', 'late', 'late_minutes', 'early', 'early_minutes', 'missing', 'regular', 'overtime', 'breaks', 'full_days', 'full_minutes'], 0);
 
         foreach ($people as $person) {
-            $expected = $this->leave->expectedMinutes($workspace, $workingDates, $person['leave']);
+            $expected = $this->leave->expectedMinutes($workspace, $workingDates, $person['leave']) + $person['machine_extra'];
             $paid = $person['leave']->sum('paid_units') / 2;
             $unpaid = $person['leave']->sum('units') / 2 - $paid;
             $absent = array_sum($person['absent']);
@@ -493,6 +469,17 @@ class AttendanceWorkbook
         $sheet->filter(1, 5);
     }
 
+    /** The special hours that apply on some of these dates, in words. */
+    private function specialHours(Workspace $workspace, LedgerFilter $filter): string
+    {
+        $workspace->loadMissing('specialHours');
+
+        return $workspace->specialHours
+            ->filter(fn (SpecialHours $hours) => $hours->starts_on->toDateString() <= $filter->to->toDateString() && $hours->ends_on->toDateString() >= $filter->from->toDateString())
+            ->map(fn (SpecialHours $hours) => $hours->name.', '.$hours->starts_on->format('j M').' to '.$hours->ends_on->format('j M Y').': '.$workspace->hoursLabel($hours->starts_on->toDateString()))
+            ->implode('; ');
+    }
+
     /** @param  array<string, string>  $holidays */
     private function guide(XlsxSheet $sheet, Workspace $workspace, LedgerFilter $filter, User $by, array $holidays, bool $whole, bool $calendar): void
     {
@@ -512,7 +499,10 @@ class AttendanceWorkbook
         $line('Made on', now()->timezone($zone)->format('j M Y, H:i'));
         $line('Made by', $by->name);
         $line('Time zone', $zone.'. Every time in this file is office time.');
-        $line('Office hours', $workspace->clockLabel((string) $workspace->work_start).'–'.$workspace->clockLabel((string) $workspace->work_end));
+        $line('Office hours', $workspace->hoursLabel());
+        if ($special = $this->specialHours($workspace, $filter)) {
+            $line('Special hours', $special.'. Those dates are measured by these.');
+        }
         $line('Working week', $week ?: 'Not set');
         $line('Standard day', $this->hours($workspace->standardDayMinutes()).' hours'.($workspace->break_allowance_minutes ? ', after '.$workspace->break_allowance_minutes.' minutes of break' : ''));
         $line('Holidays in these dates', $holidays === [] ? 'None' : collect($holidays)->map(fn (string $name, string $date) => Carbon::parse($date)->format('j M').' '.$name)->implode('; '));
@@ -541,7 +531,7 @@ class AttendanceWorkbook
         $sheet->row(['How the figures are worked out'], 'label');
         $line('Worked', 'The time between check-in and check-out, without breaks. In hours, so 7.50 is seven and a half hours.');
         $line('Regular and overtime', 'Regular is worked time up to the standard day. Overtime is the rest. On a holiday, a day outside the working week or a full day of leave, all of it is overtime.');
-        $line('Expected', 'The standard day on a working day, half of it with half a day of leave, and nothing on a day off.');
+        $line('Expected', 'The standard day on a working day, half of it with half a day of leave, and nothing on a day off. On a day from an attendance machine only the break the machine recorded is taken off, because an unrecorded break is still inside the worked hours.');
         $line('Difference', 'Worked minus expected. On the Attendance sheet it is empty until the day is finished.');
         $line('Late by', 'Minutes between the start of office hours and the check-in, on a working day without leave.');
         $line('Left early by', 'Minutes between the check-out and the end of office hours, on a finished working day without leave.');
@@ -551,26 +541,6 @@ class AttendanceWorkbook
         $line('Average day', 'Hours of a finished day worked on a full working day, on average.');
         $line('Needs attention', 'What may still change a day: it is still open, has no check-out, waits for a manager to review it, or its machine has not settled it yet.');
         $line('Source', 'Where the day comes from: SmackChat\'s buttons, the attendance machine, or both. The machine\'s own punches are in the Machine export.');
-    }
-
-    /**
-     * How late someone came and how early they left, in minutes, or null where the question does not arise.
-     *
-     * @return array{0: ?int, 1: ?int}
-     */
-    private function punctuality(Workspace $workspace, AttendanceDay $day, bool $notExpected, bool $settled): array
-    {
-        if ($notExpected || $day->check_in_at === null || $workspace->windowMinutes() <= 0) {
-            return [null, null];
-        }
-        $date = $day->work_date->toDateString();
-        $start = Carbon::parse($date.' '.$this->schedule->clock((string) $workspace->work_start), $workspace->timezone);
-        $end = Carbon::parse($date.' '.$this->schedule->clock((string) $workspace->work_end), $workspace->timezone);
-
-        return [
-            max(0, intdiv($day->check_in_at->getTimestamp() - $start->getTimestamp(), 60)),
-            $settled && $day->check_out_at ? max(0, intdiv($end->getTimestamp() - $day->check_out_at->getTimestamp(), 60)) : null,
-        ];
     }
 
     /** @param  array<string, mixed>  $shown */

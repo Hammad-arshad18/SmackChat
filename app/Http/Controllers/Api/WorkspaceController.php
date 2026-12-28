@@ -13,6 +13,7 @@ use App\Services\CallIceServers;
 use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
+use App\Services\Payroll\PayrollStatus;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
 use App\Support\UploadRules;
@@ -47,6 +48,9 @@ class WorkspaceController extends ApiController
     {
         $workspace = $this->workspace($request);
         $seats = $workspace->members()->count();
+        // Today's, which special hours can make shorter. The normal ones are in the schedule.
+        $today = now()->timezone($workspace->timezone)->toDateString();
+        $hours = $workspace->hoursOn($today);
 
         return response()->json([
             'workspace' => [
@@ -58,15 +62,16 @@ class WorkspaceController extends ApiController
                 'plan' => $workspace->plan,
                 'role' => $this->membership($request)->role,
                 'permissions' => $this->membership($request)->effectivePermissions(),
-                'standard_day_minutes' => $workspace->standardDayMinutes(),
-                'break_allowance_minutes' => (int) ($workspace->break_allowance_minutes ?? 0),
-                'window_minutes' => $workspace->windowMinutes(),
+                'standard_day_minutes' => $workspace->standardDayMinutes($today),
+                'break_allowance_minutes' => $hours['break_allowance_minutes'],
+                'window_minutes' => $workspace->windowMinutes($today),
                 'retention_days' => config('smackchat.retention_days'),
                 'archive_price_cents' => config('smackchat.archive_price_cents'),
                 'seats' => $seats,
                 'monthly_cents' => $seats * config('smackchat.archive_price_cents'),
-                'work_start' => $workspace->clockLabel($workspace->work_start),
-                'work_end' => $workspace->clockLabel($workspace->work_end),
+                'work_start' => $workspace->clockLabel($hours['work_start']),
+                'work_end' => $workspace->clockLabel($hours['work_end']),
+                'hours_name' => $hours['name'],
                 'work_days' => $workspace->work_days,
                 'attendance' => $this->attendanceFor($workspace, $request->user()),
                 'location_restricted' => (bool) $workspace->location_restricted,
@@ -79,6 +84,7 @@ class WorkspaceController extends ApiController
                 'plan_activated_at' => optional($workspace->plan_activated_at)?->toIso8601String(),
                 'realtime' => $ably->status($workspace),
                 'assistant' => AssistantSetting::for($workspace)->status(),
+                'payroll' => app(PayrollStatus::class)->status($workspace, $this->membership($request)),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

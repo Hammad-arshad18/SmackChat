@@ -53,7 +53,7 @@ const dayPlan = computed(() => {
         ? `${minutesLabel(breakAllowanceMinutes.value)} break`
         : 'no break';
 
-    return hours ? `${hours} · ${work} · ${breakPart}` : `${work} · ${breakPart}`;
+    return [office.workspace?.hours_name, hours, work, breakPart].filter(Boolean).join(' · ');
 });
 // Out for now: a machine day settles after the cutoff, and coming back reopens it.
 const outForNow = computed(() => status.value === 'completed' && office.today?.provisional && office.today?.check_out_at);

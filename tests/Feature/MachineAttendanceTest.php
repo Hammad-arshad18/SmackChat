@@ -13,6 +13,7 @@ use App\Models\Message;
 use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\MachineAttendance;
 use App\Services\WorkspaceProvisioner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -277,6 +278,47 @@ class MachineAttendanceTest extends TestCase
             ->assertJsonPath('day.work_minutes', 480);
     }
 
+    public function test_a_break_the_machine_did_not_record_is_not_overtime(): void
+    {
+        $this->workspace->update(['work_end' => '18:00', 'break_allowance_minutes' => 60]);
+        $token = $this->machineOffice();
+        $check = function (array $times, int $worked, int $standard, int $overtime) use ($token) {
+            AttendancePunch::query()->delete();
+            AttendanceDay::query()->delete();
+            $this->at('20:00');
+            $this->punchAt($token, $times, live: true);
+            $this->today()
+                ->assertJsonPath('day.work_minutes', $worked)
+                ->assertJsonPath('day.standard_day_minutes', $standard)
+                ->assertJsonPath('day.overtime_minutes', $overtime);
+        };
+
+        $check(['09:00', '18:00'], 540, 540, 0);
+        $check(['09:00', '19:00'], 600, 540, 60);
+        // Recorded, in full or in part: only that much is taken off.
+        $check(['09:00', '13:00' => ['state' => '2'], '14:00' => ['state' => '3'], '18:00'], 480, 480, 0);
+        $check(['09:00', '13:00' => ['state' => '2'], '13:20' => ['state' => '3'], '18:00'], 520, 520, 0);
+        // A longer break than allowed does not shorten the day they owe.
+        $check(['09:00', '13:00' => ['state' => '2'], '15:00' => ['state' => '3'], '18:00'], 420, 480, 0);
+
+        // Closed that weekday: all of it is overtime, as before.
+        $this->workspace->update(['work_days' => [1, 2]]);
+        $check(['09:00', '18:00'], 540, 540, 540);
+    }
+
+    public function test_a_day_made_with_the_buttons_keeps_the_break_allowance(): void
+    {
+        $this->workspace->update(['work_end' => '18:00', 'break_allowance_minutes' => 60]);
+        $token = $this->machineOffice('both');
+        $this->at('09:00');
+        $this->press('check_in')->assertOk();
+        $this->at('18:30');
+        $this->today()->assertJsonPath('day.standard_day_minutes', 480);
+        // Out at the machine, which did not see the break.
+        $this->punchAt($token, ['18:00'], live: true);
+        $this->today()->assertJsonPath('day.work_minutes', 540)->assertJsonPath('day.overtime_minutes', 0);
+    }
+
     public function test_arrival_order_does_not_matter(): void
     {
         $token = $this->machineOffice();
@@ -363,6 +405,23 @@ class MachineAttendanceTest extends TestCase
         Artisan::call('smackchat:close-days');
         $this->assertSame(['20:30', 684], [$out(), AttendanceDay::query()->sole()->work_minutes]);
         $this->assertSame(1, $this->timesheets());
+    }
+
+    public function test_with_special_hours_the_day_ends_when_they_do(): void
+    {
+        $token = $this->machineOffice();
+        $this->at('15:10');
+        // Out for lunch and never touched back in, then the way home. By the normal hours that is a way back in.
+        $this->punchAt($token, ['09:00', '12:00', '15:05']);
+        $this->today()->assertJsonPath('day.status', 'open');
+
+        // Set in the middle of it, for today as well.
+        $this->actingAs($this->owner)->postJson($this->url('special-hours'), [
+            'name' => 'Ramadan', 'starts_on' => self::DAY, 'ends_on' => '2027-01-10', 'work_start' => '09:00', 'work_end' => '15:00', 'break_allowance_minutes' => 0,
+        ])->assertCreated();
+        app(MachineAttendance::class)->workQueue(5);
+        $this->today()->assertJsonPath('day.status', 'completed')->assertJsonPath('day.standard_day_minutes', 360);
+        $this->assertSame('15:05', AttendanceDay::query()->sole()->check_out_at->timezone('Asia/Dubai')->format('H:i'));
     }
 
     public function test_a_second_touch_on_the_way_out_adds_nothing_after_the_cutoff_either(): void

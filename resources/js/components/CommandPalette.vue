@@ -204,6 +204,12 @@ const actionItems = computed(() => {
             keywords: ['time off', 'holiday', 'vacation', 'sick', 'annual', 'absence'],
             command: run(() => go(`/w/${office.slug}/leave`)),
         },
+        ...(office.workspace?.payroll?.enabled ? [{
+            label: 'Payroll',
+            icon: 'pi pi-wallet',
+            keywords: ['payslip', 'salary', 'pay', 'advance', 'loan', 'expense'],
+            command: run(() => go(`/w/${office.slug}/payroll`)),
+        }] : []),
         {
             label: 'Schedule',
             icon: 'pi pi-calendar',

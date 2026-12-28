@@ -17,7 +17,10 @@ class OpenCodeProvider implements ChatProvider
     {
         $messages = [
             ['role' => 'system', 'content' => $request->system],
-            ...array_map(fn (array $message) => ['role' => $message['role'], 'content' => $message['text']], $request->history),
+            ...array_map(fn (array $message) => ['role' => $message['role'], 'content' => isset($message['image']) ? [
+                ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,'.$message['image']]],
+                ['type' => 'text', 'text' => $message['text']],
+            ] : $message['text']], $request->history),
         ];
 
         foreach ($request->rounds as $round) {

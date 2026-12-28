@@ -229,6 +229,21 @@ class AttendanceLedgerTest extends TestCase
         $this->assertStringContainsString('Asia/Dubai', $guide['Time zone']);
     }
 
+    public function test_a_machine_day_without_a_recorded_break_expects_the_whole_window(): void
+    {
+        $this->travelTo('2026-12-10 08:00:00');
+        $this->workspace->update(['work_end' => '18:00', 'break_allowance_minutes' => 60]);
+        $this->day($this->amal, '2026-11-02', 540, ['source' => 'machine', 'filed_at' => now()]);
+        $this->day($this->bilal, '2026-11-02', 480, ['break_minutes' => 60]);
+
+        $this->read('attendance/summary?month=2026-11')->assertJsonPath('totals.overtime', 0);
+        $file = $this->export('from=2026-11-02&to=2026-11-02', 'attendance-'.$this->workspace->slug.'-2026-11-02_2026-11-02.xlsx');
+        $summary = collect($file->getSheetByName('Summary')->toArray(null, false, false))->keyBy(1);
+        // Expected, worked, difference.
+        $this->assertEquals([9, 9, 0], array_slice($summary[$this->amal->email], 2, 3));
+        $this->assertEquals([8, 8, 0], array_slice($summary[$this->bilal->email], 2, 3));
+    }
+
     public function test_the_export_leaves_out_what_does_not_fit(): void
     {
         $this->day($this->amal, '2026-11-02', 480);

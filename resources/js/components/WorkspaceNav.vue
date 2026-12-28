@@ -30,6 +30,7 @@ const links = computed(() => [
     { label: 'Today', icon: 'pi pi-home', to: `/w/${office.slug}`, exact: true },
     { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
     { label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave`, count: office.leaveToDecide },
+    ...(office.workspace.payroll?.enabled ? [{ label: 'Payroll', icon: 'pi pi-wallet', to: `/w/${office.slug}/payroll`, count: office.workspace.payroll.waiting }] : []),
     { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
     ...(office.workspace.assistant?.enabled ? [{ label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),
