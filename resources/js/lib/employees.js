@@ -17,7 +17,8 @@ export const DOCUMENT_CATEGORIES = [
 /**
  * The employee page, section by section. The keys, and what each accepts, are in
  * EmployeeController and EmployeeRecord. `account` fields belong to the person's
- * account rather than to this workspace's record.
+ * account rather than to this workspace's record. `layout` and `double` are for wide
+ * screens: `half` shares its row, `pairs` puts each number above its own date.
  */
 export const EMPLOYEE_SECTIONS = [
     {
@@ -37,7 +38,7 @@ export const EMPLOYEE_SECTIONS = [
     {
         title: 'Personal',
         fields: [
-            { key: 'legal_name', label: 'Full legal name', max: 160 },
+            { key: 'legal_name', label: 'Full legal name', max: 160, double: true },
             { key: 'date_of_birth', label: 'Date of birth', type: 'date' },
             { key: 'gender', label: 'Gender', type: 'select', options: [option('female', 'Female'), option('male', 'Male'), option('other', 'Other')] },
             { key: 'marital_status', label: 'Marital status', type: 'select', options: [option('single', 'Single'), option('married', 'Married'), option('divorced', 'Divorced'), option('widowed', 'Widowed')] },
@@ -46,6 +47,7 @@ export const EMPLOYEE_SECTIONS = [
     },
     {
         title: 'Contact',
+        layout: 'half',
         fields: [
             { key: 'phone', label: 'Phone', type: 'tel', max: 40 },
             { key: 'personal_email', label: 'Personal email', type: 'email', max: 190 },
@@ -54,6 +56,7 @@ export const EMPLOYEE_SECTIONS = [
     },
     {
         title: 'Emergency contact',
+        layout: 'half',
         fields: [
             { key: 'emergency_name', label: 'Name', max: 120 },
             { key: 'emergency_relation', label: 'Relationship', max: 60 },
@@ -62,6 +65,7 @@ export const EMPLOYEE_SECTIONS = [
     },
     {
         title: 'ID and visa',
+        layout: 'pairs',
         fields: [
             { key: 'national_id', label: 'National ID number', max: 60 },
             { key: 'national_id_expires_on', label: 'National ID expires', type: 'date', expires: true },
