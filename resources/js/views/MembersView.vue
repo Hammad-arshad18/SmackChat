@@ -198,6 +198,14 @@ function openPerson(person) {
     personOpen.value = true;
 }
 
+/** On their own page, or in Payroll for someone who may see salaries and no employee details. */
+function openPay(person) {
+    personOpen.value = false;
+    router.push(office.can('employees.view') || person.id === auth.user.id
+        ? { path: `/w/${office.slug}/members/${person.ref}`, hash: '#pay' }
+        : { path: `/w/${office.slug}/payroll`, query: { tab: 'people', person: person.ref } });
+}
+
 async function startDm(person) {
     try {
         const { data } = await api.post(`/workspaces/${office.slug}/dms`, { user_id: person.id });
@@ -671,6 +679,16 @@ function revoke(invite) {
                     </div>
                     <div class="setting-control">
                         <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess" />
+                    </div>
+                </div>
+
+                <div v-if="office.workspace.payroll?.enabled && office.can('payroll.view')" class="setting access-summary">
+                    <div class="setting-copy">
+                        <strong>Pay</strong>
+                        <small>Salary, overtime, bank details, loans and payslips.</small>
+                    </div>
+                    <div class="setting-control">
+                        <Button label="Open" icon="pi pi-wallet" size="small" severity="secondary" outlined :aria-label="`Open the pay of ${selectedPerson.name}`" @click="openPay(selectedPerson)" />
                     </div>
                 </div>
 

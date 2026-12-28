@@ -61,6 +61,8 @@ const pay = (row) => (row.terms ? `${payMoney(row.terms.amount, row.terms.curren
             <Column header="Owes"><template #body="{ data: row }">{{ row.owes.map((part) => payMoney(part.amount, part.currency)).join(' + ') || '—' }}</template></Column>
             <template #empty><div class="table-empty"><i class="pi pi-users" /><p>Nobody by that name.</p></div></template>
         </DataTable>
-        <PayPerson v-if="open" :key="open.user.id" :row="open" @close="close" @changed="load" />
+        <Drawer v-if="open" :visible="true" position="right" class="pay-drawer" :header="open.user.name" @update:visible="close">
+            <PayPerson :key="open.user.id" :row="open" @changed="load" />
+        </Drawer>
     </section>
 </template>

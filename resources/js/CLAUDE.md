@@ -54,7 +54,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Payroll
 
-`views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made. `smack-payroll` on `window` says that something changed.
+`views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made. `PayPerson.vue` is one person's pay, in Payroll and on their page under People (`#pay`): change it there once. `smack-payroll` on `window` says that something changed.
 
 ## Assistant
 

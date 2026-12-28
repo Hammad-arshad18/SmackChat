@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
@@ -11,9 +11,12 @@ import { useUiStore } from '@/stores/ui';
 import { isoDateInZone } from '@/time';
 import { shortDay } from '@/lib/employees';
 
-/** One person: what they earn from when, where it is paid, their loans and payslips. */
+/**
+ * One person: what they earn from when, where it is paid, their loans and payslips. Shown beside the
+ * list in Payroll and on their own page under People. `row` is `{ user, member }`.
+ */
 const props = defineProps({ row: { type: Object, required: true } });
-const emit = defineEmits(['close', 'changed']);
+const emit = defineEmits(['changed']);
 const office = useOfficeStore();
 const ui = useUiStore();
 const router = useRouter();
@@ -37,7 +40,20 @@ onMounted(async () => {
     } catch (error) {
         failed.value = errorText(error);
     }
+    window.addEventListener('smack-payroll', refresh);
 });
+onBeforeUnmount(() => window.removeEventListener('smack-payroll', refresh));
+
+/** Someone else changed something in payroll. What is being typed in a dialog stays. */
+async function refresh() {
+    if (!data.value || busy.value) return;
+    try {
+        const { data: next } = await api.get(`${base.value}/people/${props.row.user.id}`);
+        if (!busy.value) data.value = next;
+    } catch {
+        // What is shown still stands. The next change asks again.
+    }
+}
 
 async function act(key, action, done) {
     busy.value = key;
@@ -185,66 +201,64 @@ function openPdf(slip) {
 </script>
 
 <template>
-    <Drawer :visible="true" position="right" class="pay-drawer" :header="row.user.name" @update:visible="emit('close')">
-        <p v-if="failed">{{ failed }}</p>
-        <Skeleton v-else-if="!data || !setup" height="14rem" />
-        <div v-else class="pay-person">
-            <section>
-                <header><h3>Salary</h3><Button v-if="manages && row.member" :label="data.terms.length ? 'Change' : 'Set salary'" size="small" severity="secondary" outlined @click="openTerms()" /></header>
-                <ul v-if="data.terms.length" class="leave-list">
-                    <li v-for="term in data.terms" :key="term.id">
-                        <div class="setting-copy">
-                            <strong>{{ pay(term) }}</strong>
-                            <small>From {{ shortDay(term.effective_from) }} · {{ termDetail(term) }}</small>
-                            <small v-if="term.note">{{ term.note }}</small>
-                        </div>
-                        <Tag v-if="term.id === current.id" value="Now" severity="success" />
-                        <Tag v-else-if="term.effective_from > today" value="Later" severity="info" />
-                        <Button v-if="manages" icon="pi pi-pencil" text rounded size="small" severity="secondary" :aria-label="`Edit the salary from ${shortDay(term.effective_from)}`" @click="openTerms(term)" />
-                        <Button v-if="manages" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Delete the salary from ${shortDay(term.effective_from)}`" @click="removeTerms(term)" />
-                    </li>
-                </ul>
-                <p v-else class="fine">Without a salary they are not in any payroll.</p>
-            </section>
+    <p v-if="failed">{{ failed }}</p>
+    <Skeleton v-else-if="!data || !setup" height="14rem" />
+    <div v-else class="pay-person">
+        <section>
+            <header><h3>Salary</h3><Button v-if="manages && row.member" :label="data.terms.length ? 'Change' : 'Set salary'" size="small" severity="secondary" outlined @click="openTerms()" /></header>
+            <ul v-if="data.terms.length" class="leave-list">
+                <li v-for="term in data.terms" :key="term.id">
+                    <div class="setting-copy">
+                        <strong>{{ pay(term) }}</strong>
+                        <small>From {{ shortDay(term.effective_from) }} · {{ termDetail(term) }}</small>
+                        <small v-if="term.note">{{ term.note }}</small>
+                    </div>
+                    <Tag v-if="term.id === current.id" value="Now" severity="success" />
+                    <Tag v-else-if="term.effective_from > today" value="Later" severity="info" />
+                    <Button v-if="manages" icon="pi pi-pencil" text rounded size="small" severity="secondary" :aria-label="`Edit the salary from ${shortDay(term.effective_from)}`" @click="openTerms(term)" />
+                    <Button v-if="manages" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Delete the salary from ${shortDay(term.effective_from)}`" @click="removeTerms(term)" />
+                </li>
+            </ul>
+            <p v-else class="fine">Without a salary they are not in any payroll.</p>
+        </section>
 
-            <section>
-                <header><h3>Bank details</h3><Button v-if="manages" label="Edit" size="small" severity="secondary" outlined aria-label="Edit bank details" @click="openAccount" /></header>
-                <p class="pay-account">{{ accountText }}</p>
-            </section>
+        <section>
+            <header><h3>Bank details</h3><Button v-if="manages" label="Edit" size="small" severity="secondary" outlined aria-label="Edit bank details" @click="openAccount" /></header>
+            <p class="pay-account">{{ accountText }}</p>
+        </section>
 
-            <section>
-                <header><h3>Advances and loans</h3><Button v-if="manages && row.member && data.terms.length" label="Add" size="small" severity="secondary" outlined aria-label="Add a loan" @click="openLoan" /></header>
-                <ul v-if="data.loans.length" class="leave-list">
-                    <li v-for="item in data.loans" :key="item.id">
-                        <div class="setting-copy">
-                            <strong>{{ labelOf(LOAN_KINDS, item.kind) }} · {{ payMoney(item.amount, item.currency) }}</strong>
-                            <small>{{ item.status === 'approved' ? `${payMoney(item.balance, item.currency)} left · ${payMoney(item.installment, item.currency)} each time` : item.reason || '' }}</small>
-                        </div>
-                        <Tag v-if="item.status !== 'approved'" :value="REQUEST_STATUS[item.status]?.label || 'Cancelled'" :severity="REQUEST_STATUS[item.status]?.severity || 'secondary'" />
-                        <Button v-if="manages && item.handed_over && item.balance" label="Paid back" size="small" text severity="secondary" @click="openRepay(item)" />
-                    </li>
-                </ul>
-                <p v-else class="fine">None.</p>
-            </section>
+        <section>
+            <header><h3>Advances and loans</h3><Button v-if="manages && row.member && data.terms.length" label="Add" size="small" severity="secondary" outlined aria-label="Add a loan" @click="openLoan" /></header>
+            <ul v-if="data.loans.length" class="leave-list">
+                <li v-for="item in data.loans" :key="item.id">
+                    <div class="setting-copy">
+                        <strong>{{ labelOf(LOAN_KINDS, item.kind) }} · {{ payMoney(item.amount, item.currency) }}</strong>
+                        <small>{{ item.status === 'approved' ? `${payMoney(item.balance, item.currency)} left · ${payMoney(item.installment, item.currency)} each time` : item.reason || '' }}</small>
+                    </div>
+                    <Tag v-if="item.status !== 'approved'" :value="REQUEST_STATUS[item.status]?.label || 'Cancelled'" :severity="REQUEST_STATUS[item.status]?.severity || 'secondary'" />
+                    <Button v-if="manages && item.handed_over && item.balance" label="Paid back" size="small" text severity="secondary" @click="openRepay(item)" />
+                </li>
+            </ul>
+            <p v-else class="fine">None.</p>
+        </section>
 
-            <section>
-                <header><h3>Payslips</h3></header>
-                <ul v-if="data.payslips.length" class="leave-list">
-                    <li v-for="slip in data.payslips" :key="slip.ref">
-                        <div class="setting-copy"><strong>{{ slip.name }}</strong><small>{{ slip.paid_on ? `Paid ${shortDay(slip.paid_on)}` : 'Not paid yet' }}</small></div>
-                        <strong class="pay-amount">{{ payMoney(slip.net, slip.currency) }}</strong>
-                        <Button icon="pi pi-file-pdf" text rounded size="small" severity="secondary" :aria-label="`Open the payslip of ${slip.name}`" @click="openPdf(slip)" />
-                    </li>
-                </ul>
-                <p v-else class="fine">None yet.</p>
-            </section>
+        <section>
+            <header><h3>Payslips</h3></header>
+            <ul v-if="data.payslips.length" class="leave-list">
+                <li v-for="slip in data.payslips" :key="slip.ref">
+                    <div class="setting-copy"><strong>{{ slip.name }}</strong><small>{{ slip.paid_on ? `Paid ${shortDay(slip.paid_on)}` : 'Not paid yet' }}</small></div>
+                    <strong class="pay-amount">{{ payMoney(slip.net, slip.currency) }}</strong>
+                    <Button icon="pi pi-file-pdf" text rounded size="small" severity="secondary" :aria-label="`Open the payslip of ${slip.name}`" @click="openPdf(slip)" />
+                </li>
+            </ul>
+            <p v-else class="fine">None yet.</p>
+        </section>
 
-            <section v-if="manages && data.terms.length">
-                <header><h3>Leaving</h3><Button label="Final settlement" size="small" severity="secondary" outlined @click="openLeaving" /></header>
-                <p class="fine">Their last pay in one statement: salary up to the last day, unused leave, end-of-service pay, and open loans and expenses.</p>
-            </section>
-        </div>
-    </Drawer>
+        <section v-if="manages && data.terms.length">
+            <header><h3>Leaving</h3><Button label="Final settlement" size="small" severity="secondary" outlined @click="openLeaving" /></header>
+            <p class="fine">Their last pay in one statement: salary up to the last day, unused leave, end-of-service pay, and open loans and expenses.</p>
+        </section>
+    </div>
 
     <Dialog v-model:visible="termsOpen" modal :style="{ width: '34rem' }" class="smack-dialog" :header="`${row.user.name}'s salary`">
         <form class="form-stack" @submit.prevent="saveTerms">

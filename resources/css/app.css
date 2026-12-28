@@ -2023,6 +2023,8 @@ kbd {
 
 .field {
     display: grid;
+    /* Or a long name in a list makes its field wider than the dialog. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
     min-width: 0;
 }
