@@ -432,7 +432,7 @@ function useViewerIp() {
                     </span>
                 </div>
 
-                <p class="fine">Punched breaks still come off worked time. The allowance only sets the expected day used for overtime. Shifts outside this window are flagged but can still be filed.</p>
+                <p class="fine">Punched breaks still come off worked time. The allowance only sets the expected day used for overtime. When an attendance machine did not record a break, the allowance is not taken off that day, so lunch does not count as overtime. Shifts outside this window are flagged but can still be filed.</p>
             </section>
 
             <section class="panel live-panel">

@@ -277,6 +277,47 @@ class MachineAttendanceTest extends TestCase
             ->assertJsonPath('day.work_minutes', 480);
     }
 
+    public function test_a_break_the_machine_did_not_record_is_not_overtime(): void
+    {
+        $this->workspace->update(['work_end' => '18:00', 'break_allowance_minutes' => 60]);
+        $token = $this->machineOffice();
+        $check = function (array $times, int $worked, int $standard, int $overtime) use ($token) {
+            AttendancePunch::query()->delete();
+            AttendanceDay::query()->delete();
+            $this->at('20:00');
+            $this->punchAt($token, $times, live: true);
+            $this->today()
+                ->assertJsonPath('day.work_minutes', $worked)
+                ->assertJsonPath('day.standard_day_minutes', $standard)
+                ->assertJsonPath('day.overtime_minutes', $overtime);
+        };
+
+        $check(['09:00', '18:00'], 540, 540, 0);
+        $check(['09:00', '19:00'], 600, 540, 60);
+        // Recorded, in full or in part: only that much is taken off.
+        $check(['09:00', '13:00' => ['state' => '2'], '14:00' => ['state' => '3'], '18:00'], 480, 480, 0);
+        $check(['09:00', '13:00' => ['state' => '2'], '13:20' => ['state' => '3'], '18:00'], 520, 520, 0);
+        // A longer break than allowed does not shorten the day they owe.
+        $check(['09:00', '13:00' => ['state' => '2'], '15:00' => ['state' => '3'], '18:00'], 420, 480, 0);
+
+        // Closed that weekday: all of it is overtime, as before.
+        $this->workspace->update(['work_days' => [1, 2]]);
+        $check(['09:00', '18:00'], 540, 540, 540);
+    }
+
+    public function test_a_day_made_with_the_buttons_keeps_the_break_allowance(): void
+    {
+        $this->workspace->update(['work_end' => '18:00', 'break_allowance_minutes' => 60]);
+        $token = $this->machineOffice('both');
+        $this->at('09:00');
+        $this->press('check_in')->assertOk();
+        $this->at('18:30');
+        $this->today()->assertJsonPath('day.standard_day_minutes', 480);
+        // Out at the machine, which did not see the break.
+        $this->punchAt($token, ['18:00'], live: true);
+        $this->today()->assertJsonPath('day.work_minutes', 540)->assertJsonPath('day.overtime_minutes', 0);
+    }
+
     public function test_arrival_order_does_not_matter(): void
     {
         $token = $this->machineOffice();

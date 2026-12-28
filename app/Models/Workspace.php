@@ -184,6 +184,20 @@ class Workspace extends Model
         return max(0, $window - max(0, (int) ($this->break_allowance_minutes ?? 0)));
     }
 
+    /**
+     * What a day asks for when the breaks came from an attendance machine. It often records only the way
+     * in and the way out, so just the break it did record is taken off: an unrecorded one is still inside
+     * the hours worked, and taking it off here as well would turn it into overtime.
+     */
+    public function machineDayMinutes(int $recordedBreak): int
+    {
+        $allowance = max(0, (int) ($this->break_allowance_minutes ?? 0));
+
+        return $this->windowMinutes() <= 0
+            ? $this->standardDayMinutes()
+            : max(0, $this->windowMinutes() - min($allowance, max(0, $recordedBreak)));
+    }
+
     private function clockMinutes(?string $value): int
     {
         $clock = $this->clockLabel((string) ($value ?: '00:00'));
