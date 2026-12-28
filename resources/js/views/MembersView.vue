@@ -6,6 +6,7 @@ import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import AccessSwitches from '@/components/AccessSwitches.vue';
 import MachineAccess from '@/components/MachineAccess.vue';
+import QrDialog from '@/components/QrDialog.vue';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
 import { awayLabel } from '@/lib/leave';
 import { permissionLabel, permissionsFor } from '@/lib/permissions';
@@ -27,6 +28,10 @@ const personOpen = ref(false);
 const selectedPerson = ref(null);
 const inviteForm = ref({ email: '', role: 'member' });
 const latestInvite = ref(null);
+/* The invite whose QR code is open. The dialog closes by itself once it is used or revoked. */
+const qrInviteId = ref(null);
+const qrInvite = computed(() => office.invitations.find((item) => item.id === qrInviteId.value)
+    || (latestInvite.value?.id === qrInviteId.value ? latestInvite.value : null));
 const busy = ref(false);
 const roleBusy = ref(false);
 const leaver = ref(null);
@@ -498,6 +503,7 @@ function revoke(invite) {
                     </span>
                     <Tag :value="incoming.role" severity="secondary" />
                     <Button label="Copy link" icon="pi pi-copy" text size="small" @click="copy(incoming.url)" />
+                    <Button label="QR code" icon="pi pi-qrcode" text size="small" :aria-label="`QR code for ${incoming.email}`" @click="qrInviteId = incoming.id" />
                     <Button icon="pi pi-times" text rounded size="small" severity="danger" aria-label="Revoke invite" @click="revoke(incoming)" />
                 </li>
             </ul>
@@ -514,8 +520,20 @@ function revoke(invite) {
             <div class="latest-invite-link">
                 <InputText :model-value="latestInvite.url" readonly fluid />
                 <Button icon="pi pi-copy" label="Copy" @click="copy(latestInvite.url)" />
+                <Button icon="pi pi-qrcode" label="QR code" severity="secondary" outlined @click="qrInviteId = latestInvite.id" />
             </div>
         </section>
+
+        <QrDialog
+            :visible="Boolean(qrInvite)"
+            :value="qrInvite?.url"
+            title="Invite QR code"
+            detail="Scan it with the SmackChat app or the phone’s camera."
+            :caption="qrInvite?.email"
+            @update:visible="qrInviteId = null"
+        >
+            <p v-if="qrInvite" class="fine">Only for this person. It works once and expires {{ formatFullDay(qrInvite.expires_at) }}.</p>
+        </QrDialog>
 
         <Dialog v-model:visible="inviteOpen" modal :style="{ width: '30rem' }" class="smack-dialog">
             <template #header>

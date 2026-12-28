@@ -10,8 +10,9 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Push addresses for the native app. The phone registers one row per kind:
- * an Expo token for messages, plus a PushKit VoIP token (iOS) or an FCM
- * token (Android) so calls ring while the app is closed.
+ * an Expo token for messages plus a PushKit VoIP token for calls (iOS), or an
+ * FCM token for both (Android). An Android app of another Firebase project than
+ * this server's registers an Expo token for both.
  */
 class NativePushController extends ApiController
 {
@@ -55,6 +56,16 @@ class NativePushController extends ApiController
                 'personal_access_token_id' => $accessToken instanceof PersonalAccessToken ? $accessToken->getKey() : null,
             ],
         );
+
+        // An Android phone is reached one way: over FCM when its app belongs to this server's
+        // Firebase project, through Expo when it does not. With both, every push came twice.
+        if ($data['platform'] === DevicePushToken::ANDROID && $accessToken instanceof PersonalAccessToken) {
+            DevicePushToken::query()
+                ->where('personal_access_token_id', $accessToken->getKey())
+                ->where('platform', DevicePushToken::ANDROID)
+                ->where('kind', '!=', $data['kind'])
+                ->delete();
+        }
 
         return response()->json(['ok' => true]);
     }

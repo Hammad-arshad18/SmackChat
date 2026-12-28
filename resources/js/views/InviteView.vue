@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api, { ensureCsrf, errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
+import { isPhone, openInviteLink } from '@/lib/phoneApp';
 import { sendFromPlace } from '@/lib/place';
 import { useAuthStore } from '@/stores/auth';
 
@@ -15,6 +16,7 @@ const loadError = ref('');
 const busy = ref(false);
 const form = ref({ name: '', password: '', password_confirmation: '' });
 
+const appLink = isPhone(window.navigator) ? openInviteLink(window.location.origin, route.params.token) : null;
 const roleLabel = computed(() => (invite.value?.role || 'member').replace(/^\w/, (letter) => letter.toUpperCase()));
 
 onMounted(async () => {
@@ -129,6 +131,10 @@ async function accept() {
                     <div v-if="!auth.user" class="invite-switch">
                         <span>Already have an account?</span>
                         <RouterLink :to="{ path: '/login', query: { next: `/invite/${route.params.token}` } }">Log in first</RouterLink>
+                    </div>
+                    <div v-if="appLink" class="auth-app">
+                        <span>Have the SmackChat app on this phone?</span>
+                        <a :href="appLink">Open the invite there</a>
                     </div>
                 </template>
             </div>

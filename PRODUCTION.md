@@ -128,10 +128,21 @@ business decisions that cannot live in the repository. Work top to bottom.
   iPhones get message alerts through Expo, which needs no server keys; set
   `EXPO_ACCESS_TOKEN` only if the Expo project has enhanced push security on.
   Android phones get messages **and** call rings over FCM straight from this
-  server, so Android push needs the FCM keys below (and the app build needs
-  that Firebase project's `google-services.json`).
-  A call can only ring a phone whose app is closed through the platform's own
-  call push, so both of these are needed for that:
+  server when the app was built with the same Firebase project
+  (`google-services.json`) as the FCM keys below.
+  **With the app from the store and your own server, set no FCM keys.** Firebase
+  only lets the app's own project send to it, so those phones register with Expo,
+  which needs no key here. The server must be able to reach `exp.host`. With the
+  app closed, such a ring may not have the Answer and Decline buttons; a tap opens
+  the call.
+- **Connecting the app** — people scan the QR code on the sign-in page or in
+  **Settings → Workspace**, or type the address. It must be HTTPS with a valid
+  certificate. Set `SMACKCHAT_SERVER_NAME` to your company's name; anyone who knows
+  the address can read it. `GET /api/mobile/server` shows what the app sees. Update
+  the server before people get an app that asks for the address: an older server has
+  no answer to that, and the app cannot connect to it.
+- **Call push for an app you build yourself** — a call rings a closed app the way a
+  phone does only through the platform's own call push:
   - iOS (PushKit VoIP → CallKit): an APNs auth key (.p8) from the Apple
     developer account. Set `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_PATH`
     (path to the .p8 on the server, outside `public/`), `APNS_BUNDLE_ID`

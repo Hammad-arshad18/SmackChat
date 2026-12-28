@@ -8593,6 +8593,77 @@ kbd {
     text-decoration: none;
 }
 
+.auth-app {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.auth-app :is(a, button) {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.qr-code {
+    display: block;
+    width: 100%;
+    max-width: 260px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+}
+
+.qr-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 10px;
+    text-align: center;
+}
+
+.qr-sheet > strong {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-size: 0.86rem;
+}
+
+.phone-app {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+    padding: 14px 0 4px;
+}
+
+.phone-app ol {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding-left: 1.2em;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.phone-app strong {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .phone-app {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+    }
+}
+
 /* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */

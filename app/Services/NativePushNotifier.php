@@ -27,6 +27,10 @@ use Throwable;
  *   as a high-priority FCM data message (full-screen call notification), so
  *   the phone rings while the app is closed. Someone with only an Expo token
  *   gets an ordinary Expo notification instead.
+ * - Firebase lets only the app's own project send to it. The app from the Play
+ *   Store belongs to one project and serves every company, so on a server with
+ *   another one (or none) an Android phone registers an Expo token, and gets
+ *   messages and rings through Expo.
  *
  * Every provider is optional. Without its keys that kind of push is skipped
  * quietly, the way a missing Ably key means polling.
@@ -52,6 +56,14 @@ class NativePushNotifier
     public function useClient(ClientInterface $client): void
     {
         $this->http = $client;
+    }
+
+    /** The Firebase project this server can send with, or null when its key is missing. */
+    public function fcmProject(): ?string
+    {
+        $path = $this->fcmCredentialsPath();
+
+        return $path !== null && is_readable($path) ? $this->fcmProjectId() : null;
     }
 
     public function notify(Channel $channel, User $author, Message $message, string $excerpt): void
@@ -132,7 +144,7 @@ class NativePushNotifier
         // No PushKit/FCM token on file (older build, or permission refused):
         // fall back to a plain notification so the call is not silent.
         $this->sendExpo(
-            $tokens->where('kind', DevicePushToken::EXPO)->whereNotIn('user_id', $ringable),
+            $this->expoWithout($tokens, $ringable),
             $payload,
             [
                 'sound' => 'default',
@@ -175,16 +187,11 @@ class NativePushNotifier
         // fallback ring's replacement for people who got the Expo ring.
         // Phones on FCM already got theirs above.
         $fcmUsers = $tokens->where('kind', DevicePushToken::FCM)->pluck('user_id')->unique()->all();
-        $expo = $tokens->where('kind', DevicePushToken::EXPO)
-            ->whereNotIn('user_id', $answered ? $ringable : $fcmUsers);
+        $expo = $this->expoWithout($tokens, $answered ? $ringable : $fcmUsers);
 
         $this->sendExpo($expo, $payload, ['sound' => 'default', 'priority' => 'high', 'channelId' => self::CHANNEL_MESSAGES]);
     }
 
-    /**
-     * @param  array<int, int>  $exceptUserIds
-     * @return Collection<int, DevicePushToken>|null
-     */
     /**
      * Send a test notice to every phone this person signed in on, and say what
      * happened to each: the one way to check push on a live server.
@@ -205,7 +212,7 @@ class NativePushNotifier
         $outcomes = $this->sendFcm($fcmTokens, $payload, 300, null, ['channelId' => self::CHANNEL_MESSAGES]);
         $configured = $fcmTokens->isEmpty() ? $this->fcmAccessToken() !== null : $outcomes !== [];
 
-        $this->sendExpo($tokens->where('kind', DevicePushToken::EXPO), $payload, [
+        $outcomes += $this->sendExpo($tokens->where('kind', DevicePushToken::EXPO), $payload, [
             'sound' => 'default',
             'priority' => 'high',
             'channelId' => self::CHANNEL_MESSAGES,
@@ -220,13 +227,13 @@ class NativePushNotifier
                     'platform' => $token->platform,
                     'kind' => $token->kind,
                     'ok' => match (true) {
-                        $token->kind !== DevicePushToken::FCM => null,
+                        $token->kind === DevicePushToken::VOIP => null,
                         $outcome !== null => $outcome['ok'],
                         default => false,
                     },
                     'error' => match (true) {
-                        $token->kind !== DevicePushToken::FCM => null,
-                        ! $configured => 'FCM is not set up on the server.',
+                        $token->kind === DevicePushToken::VOIP => null,
+                        $token->kind === DevicePushToken::FCM && ! $configured => 'FCM is not set up on the server.',
                         $outcome === null || $outcome['ok'] => null,
                         default => implode(', ', $outcome['codes']),
                     },
@@ -235,6 +242,10 @@ class NativePushNotifier
         ];
     }
 
+    /**
+     * @param  array<int, int>  $exceptUserIds
+     * @return Collection<int, DevicePushToken>|null
+     */
     private function callTokens(Call $call, array $exceptUserIds): ?Collection
     {
         $call->loadMissing(['channel.workspace']);
@@ -266,17 +277,35 @@ class NativePushNotifier
             ->all();
     }
 
+    /**
+     * Expo tokens, without the iPhones of people who have another way to ring. An
+     * Android phone on Expo has no other token, whatever else its owner carries.
+     *
+     * @param  Collection<int, DevicePushToken>  $tokens
+     * @param  array<int, int>  $userIds
+     * @return Collection<int, DevicePushToken>
+     */
+    private function expoWithout(Collection $tokens, array $userIds): Collection
+    {
+        return $tokens
+            ->where('kind', DevicePushToken::EXPO)
+            ->filter(fn (DevicePushToken $token) => $token->platform === DevicePushToken::ANDROID || ! in_array($token->user_id, $userIds, true));
+    }
+
     // ---------------------------------------------------------------- Expo
 
     /**
      * @param  Collection<int, DevicePushToken>  $tokens
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $options
+     * @return array<int, array{ok: bool, codes: list<string>}> per token id
      */
-    private function sendExpo(Collection $tokens, array $payload, array $options): void
+    private function sendExpo(Collection $tokens, array $payload, array $options): array
     {
+        $outcomes = [];
+
         if ($tokens->isEmpty()) {
-            return;
+            return $outcomes;
         }
 
         $headers = [
@@ -298,16 +327,22 @@ class NativePushNotifier
                 'title' => $payload['title'],
                 'body' => $payload['body'],
                 'data' => $payload,
-            ], $options))->all();
+            ], $options, $token->platform === DevicePushToken::ANDROID && isset($payload['tag'])
+                // Android draws this one itself while the app is closed. The same tag
+                // lets "Missed call" take the place of the ring in the tray.
+                ? ['tag' => $payload['tag']]
+                : []))->all();
 
             $response = $this->send(new Request('POST', self::EXPO_URL, $headers, json_encode($messages, JSON_UNESCAPED_UNICODE)));
 
-            if (! $response) {
-                continue;
-            }
+            if (! $response || $response->getStatusCode() >= 300) {
+                if ($response) {
+                    Log::warning('Expo push failed.', ['status' => $response->getStatusCode()]);
+                }
 
-            if ($response->getStatusCode() >= 300) {
-                Log::warning('Expo push failed.', ['status' => $response->getStatusCode()]);
+                foreach ($chunk as $token) {
+                    $outcomes[$token->id] = ['ok' => false, 'codes' => [$response ? 'HTTP_'.$response->getStatusCode() : 'UNREACHABLE']];
+                }
 
                 continue;
             }
@@ -318,10 +353,13 @@ class NativePushNotifier
                 $ticket = $tickets[$index] ?? null;
 
                 if (! is_array($ticket) || ($ticket['status'] ?? null) !== 'error') {
+                    $outcomes[$token->id] = ['ok' => true, 'codes' => []];
+
                     continue;
                 }
 
                 $error = $ticket['details']['error'] ?? null;
+                $outcomes[$token->id] = ['ok' => false, 'codes' => [is_string($error) ? $error : 'REJECTED']];
                 Log::warning('Expo push rejected.', ['error' => $error]);
 
                 if ($error === 'DeviceNotRegistered') {
@@ -329,6 +367,8 @@ class NativePushNotifier
                 }
             }
         }
+
+        return $outcomes;
     }
 
     // ---------------------------------------------------------------- APNs

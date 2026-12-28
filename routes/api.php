@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\MachineAccessController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MobileAuthController;
+use App\Http\Controllers\Api\MobileServerController;
 use App\Http\Controllers\Api\MyPayController;
 use App\Http\Controllers\Api\NativePushController;
 use App\Http\Controllers\Api\OfficeController;
@@ -50,6 +51,7 @@ Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept
 
 // Native app: same checks as the routes above, but a bearer token instead of
 // a cookie session. Registration starts at /register like the browser.
+Route::get('/mobile/server', MobileServerController::class)->middleware('throttle:60,1');
 Route::post('/mobile/login', [MobileAuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/mobile/register/verify', [MobileAuthController::class, 'verifyRegistration'])->middleware('throttle:12,1');
 Route::post('/mobile/invitations/{token}/accept', [MobileAuthController::class, 'acceptInvitation']);

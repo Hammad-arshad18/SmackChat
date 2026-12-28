@@ -1,6 +1,10 @@
 <?php
 
 return [
+    // What the mobile app calls this server when someone connects to it. Anyone can read it.
+    // Empty: the app shows the address alone.
+    'server_name' => env('SMACKCHAT_SERVER_NAME'),
+
     'standard_day_minutes' => 8 * 60,
     // Until this long after midnight a machine punch belongs to the evening before, and a
     // machine day is still open. 240 is 04:00.

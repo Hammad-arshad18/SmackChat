@@ -18,7 +18,9 @@ import AssistantSettings from '@/components/AssistantSettings.vue';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
 import PayrollSettings from '@/components/PayrollSettings.vue';
+import QrCode from '@/components/QrCode.vue';
 import StorageSettings from '@/components/StorageSettings.vue';
+import { companyAddress } from '@/lib/phoneApp';
 import { RINGTONES, previewRingtone } from '@/lib/ringtone';
 import { disablePush, ensurePush } from '@/push';
 import { useAuthStore } from '@/stores/auth';
@@ -35,6 +37,7 @@ const toast = useToast();
 const confirm = useConfirm();
 
 const pageEl = ref(null);
+const origin = window.location.origin;
 const busy = ref(false);
 const avatarBusy = ref(false);
 const receiptsBusy = ref(false);
@@ -892,6 +895,27 @@ async function deleteAccount() {
                                 <Button label="People" icon="pi pi-users" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/members`)" />
                                 <Button v-if="office.manages" label="Plans" icon="pi pi-sparkles" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/billing`)" />
                             </footer>
+                        </section>
+
+                        <section class="panel settings-card">
+                            <header class="settings-card-head">
+                                <div>
+                                    <h2>Phone app</h2>
+                                    <p>Connect the SmackChat app to this company. Each phone scans the code once.</p>
+                                </div>
+                            </header>
+
+                            <div class="phone-app">
+                                <QrCode :value="companyAddress(origin)" label="QR code that connects the SmackChat app to this company" />
+                                <div>
+                                    <ol>
+                                        <li>Open the SmackChat app and choose <strong>Scan QR code</strong>.</li>
+                                        <li>Scan this code, or type <strong>{{ origin }}</strong>.</li>
+                                        <li>Sign in with your own email and password.</li>
+                                    </ol>
+                                    <p class="fine">The code only holds this address, so everyone can use the same one. Someone who has no account yet needs an invite.</p>
+                                </div>
+                            </div>
                         </section>
 
                         <section class="panel settings-card">

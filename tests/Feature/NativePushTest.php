@@ -394,6 +394,81 @@ class NativePushTest extends TestCase
         $this->assertSame(2, DevicePushToken::query()->count());
     }
 
+    public function test_an_android_phone_of_another_firebase_project_is_reached_through_expo(): void
+    {
+        [$owner, $workspace] = $this->office();
+        $lin = $this->member($workspace, 'Lin');
+        $client = $this->fakeClient();
+        $this->configureProviders();
+
+        // Lin also has an iPhone that rings through CallKit. The Android phone still has to ring.
+        $this->register($lin, 'ios', 'voip', self::VOIP_LIN);
+        $this->register($lin, 'ios', 'expo', 'ExponentPushToken[lin-iphone]');
+        $this->register($lin, 'android', 'expo', 'ExponentPushToken[lin-android]');
+
+        $call = $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/workspaces/{$workspace->slug}/calls", ['channel' => 'general'])
+            ->assertCreated()
+            ->json('call');
+
+        $ring = json_decode($client->to('exp.host')[0]['body'], true);
+        $this->assertSame(['ExponentPushToken[lin-android]'], array_column($ring, 'to'));
+        $this->assertSame('calls', $ring[0]['channelId']);
+        $this->assertSame('incoming-call', $ring[0]['categoryId']);
+        $this->assertSame('smack-call-'.$call['id'], $ring[0]['tag']);
+
+        $client->sent = [];
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/workspaces/{$workspace->slug}/calls/{$call['id']}/leave")
+            ->assertOk();
+
+        // "Missed call" has the ring's tag, so it takes its place.
+        $missed = collect(json_decode($client->to('exp.host')[0]['body'], true))->keyBy('to');
+        $this->assertSame('Missed call', $missed['ExponentPushToken[lin-android]']['title']);
+        $this->assertSame('smack-call-'.$call['id'], $missed['ExponentPushToken[lin-android]']['tag']);
+        $this->assertArrayNotHasKey('tag', $missed['ExponentPushToken[lin-iphone]']);
+        $this->assertCount(0, $client->to('fcm.googleapis.com'));
+    }
+
+    public function test_an_android_phone_has_one_push_address_at_a_time(): void
+    {
+        [$owner] = $this->office();
+        $token = fn (string $device) => $owner->createToken('mobile:'.$device)->plainTextToken;
+        $put = fn (string $bearer, string $kind, string $address) => $this->withToken($bearer)->putJson('/api/push/native', [
+            'platform' => 'android',
+            'kind' => $kind,
+            'token' => $address,
+        ])->assertOk();
+        $pixel = $token('Pixel');
+        $other = $token('Galaxy');
+
+        $put($pixel, 'fcm', 'fcm:pixel');
+        $this->app['auth']->forgetGuards();
+        $put($other, 'fcm', 'fcm:galaxy');
+        $this->app['auth']->forgetGuards();
+        $put($pixel, 'expo', 'ExponentPushToken[pixel]');
+
+        // The Pixel moved to Expo. The other phone keeps its own address.
+        $this->assertEqualsCanonicalizing(
+            ['fcm:galaxy', 'ExponentPushToken[pixel]'],
+            DevicePushToken::query()->get()->pluck('token')->all(),
+        );
+    }
+
+    public function test_a_test_push_says_what_expo_answered(): void
+    {
+        $grace = User::factory()->create();
+        $client = $this->fakeClient();
+        $this->register($grace, 'android', 'expo', 'ExponentPushToken[ok]');
+        $this->register($grace, 'android', 'expo', 'ExponentPushToken[gone]');
+        $client->dead[] = 'ExponentPushToken[gone]';
+
+        $devices = collect($this->actingAs($grace, 'sanctum')->postJson('/api/push/native/test')->assertOk()->json('devices'));
+
+        $this->assertTrue($devices->contains(fn ($d) => $d['kind'] === 'expo' && $d['ok'] === true && $d['error'] === null));
+        $this->assertTrue($devices->contains(fn ($d) => $d['kind'] === 'expo' && $d['ok'] === false && $d['error'] === 'DeviceNotRegistered'));
+    }
+
     // ------------------------------------------------------------- helpers
 
     public function test_a_test_push_reaches_the_phone_and_reports_what_happened(): void

@@ -171,7 +171,8 @@ The defaults in [`.env.example`](.env.example) are enough for local development.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web push | No web push |
 | `SMACKCHAT_CALL_TURN_*` or `SMACKCHAT_CALL_CLOUDFLARE_TURN_*` | Relay for calls across strict networks | Some remote calls cannot connect |
 | `R2_*` | The server's own bucket, for backups | Backups stay on local disk |
-| `APNS_*`, `FCM_*` | Native push and call ringing | That kind of push is skipped |
+| `SMACKCHAT_SERVER_NAME` | Your company's name in the mobile app when someone connects | The app shows the address |
+| `APNS_*`, `FCM_*` | Native push and call ringing for an app you build yourself | The app from the store is reached through Expo |
 | `VITE_PRIMEVUE_LICENSE_KEY` | PrimeVue license, read at build time | PrimeVue shows a license notice |
 | `SMACKCHAT_RETENTION_DAYS` | Message history on the standard plan | 90 days |
 

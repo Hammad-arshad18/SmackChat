@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import BrandMark from '@/components/BrandMark.vue';
+import QrDialog from '@/components/QrDialog.vue';
+import { companyAddress, isPhone, openAppLink } from '@/lib/phoneApp';
 import { useAuthStore } from '@/stores/auth';
 import api, { errorText } from '@/api';
 
@@ -32,6 +34,9 @@ const form = ref({
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
 });
 const isDev = import.meta.env.DEV;
+const origin = window.location.origin;
+const onPhone = isPhone(window.navigator);
+const qrOpen = ref(false);
 const isRegister = computed(() => mode.value === 'register');
 const isRecovery = computed(() => mode.value === 'forgot' || mode.value === 'reset');
 const verifying = computed(() => isRegister.value && step.value === 'verify');
@@ -361,8 +366,29 @@ function demo(email) {
                     </div>
                 </div>
 
+                <p v-if="mode === 'login'" class="auth-app">
+                    <template v-if="onPhone">
+                        <span>Have the SmackChat app on this phone?</span>
+                        <a :href="openAppLink(origin)">Open it there</a>
+                    </template>
+                    <template v-else>
+                        <span>Using the SmackChat app?</span>
+                        <button type="button" @click="qrOpen = true">Show the QR code</button>
+                    </template>
+                </p>
+
                 <p class="auth-legal">By continuing you agree to keep the workspace a decent place to work.</p>
             </div>
         </section>
+
+        <QrDialog
+            v-model:visible="qrOpen"
+            :value="companyAddress(origin)"
+            title="Connect your phone"
+            detail="In the SmackChat app, choose Scan QR code."
+            :caption="origin"
+        >
+            <p class="fine">You scan it once. Then you sign in with your own email and password.</p>
+        </QrDialog>
     </div>
 </template>
