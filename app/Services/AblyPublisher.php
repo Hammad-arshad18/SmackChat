@@ -24,6 +24,10 @@ class AblyPublisher
 
     public function publish(int $workspaceId, int $channelId, array $payload): void
     {
+        if (isset($payload['message']['poll'])) {
+            $payload['message']['poll'] = Polls::forEveryone($payload['message']['poll']);
+        }
+
         $this->send($workspaceId, $this->messageChannel($workspaceId, $channelId), 'message', $payload);
     }
 
@@ -176,7 +180,7 @@ class AblyPublisher
         ];
     }
 
-    private function send(int|string $workspaceId, string $channel, string $event, array $payload): void
+    protected function send(int|string $workspaceId, string $channel, string $event, array $payload): void
     {
         $key = $this->keyFor($workspaceId);
 

@@ -20,6 +20,7 @@ use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\Message;
 use App\Models\PayslipDesign;
+use App\Models\PollVote;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
 use App\Models\StorageBucket;
@@ -279,6 +280,16 @@ class AuthController extends ApiController
                 'deleted' => $message->deleted_at !== null,
             ])->values(),
             'messages_truncated' => $truncated,
+            'poll_votes' => PollVote::query()
+                ->with(['poll:id,message_id', 'option:id,key'])
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (PollVote $vote) => [
+                    'message_ref' => OpaqueId::encode($vote->poll->message_id),
+                    'option' => $vote->option->key,
+                    'created_at' => $vote->created_at?->toIso8601String(),
+                ]),
             'attendance' => $days->map(fn (AttendanceDay $day) => [
                 'date' => $day->work_date?->toDateString(),
                 'status' => $day->status,

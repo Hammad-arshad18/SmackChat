@@ -21,6 +21,7 @@ class MessageWriter
         private AblyPublisher $ably,
         private ChannelAccess $access,
         private ChatFiles $files,
+        private Polls $polls,
     ) {}
 
     public function post(
@@ -58,7 +59,7 @@ class MessageWriter
             return $message;
         });
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $payload = [
             'event' => 'message.created',
             'message' => $this->presenter->present($message, $author),
@@ -79,6 +80,7 @@ class MessageWriter
         ?int $parentId = null,
         array $attachmentIds = [],
         ?string $clientId = null,
+        ?array $poll = null,
     ): array {
         $this->access->assertCanView($channel, $author);
         E2eSealer::assertMessageBlob($sealed);
@@ -89,10 +91,13 @@ class MessageWriter
         }
 
         $this->access->assertCanPost($channel, $author);
+        if ($poll !== null) {
+            $this->polls->assertCanStart($channel, $parentId, $poll);
+        }
         $parent = $this->parent($channel, $parentId);
 
         try {
-            $message = DB::transaction(function () use ($channel, $author, $sealed, $parent, $attachmentIds, $clientId) {
+            $message = DB::transaction(function () use ($channel, $author, $sealed, $parent, $attachmentIds, $clientId, $poll) {
                 $message = Message::query()->create([
                     'channel_id' => $channel->id,
                     'user_id' => $author->id,
@@ -101,6 +106,10 @@ class MessageWriter
                     'ciphertext' => $sealed,
                     'cipher' => 'e2e',
                 ]);
+
+                if ($poll !== null) {
+                    $this->polls->create($message, $poll);
+                }
 
                 $this->attach($channel, $author, $message, $attachmentIds);
 
@@ -119,7 +128,7 @@ class MessageWriter
             return $existing;
         }
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $payload = [
             'event' => 'message.created',
             'message' => $this->presenter->present($message, $author),
@@ -144,7 +153,7 @@ class MessageWriter
             'edited_at' => now(),
         ]);
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $payload = [
             'event' => 'message.updated',
             'message' => $this->presenter->present($message, $editor),
@@ -159,6 +168,7 @@ class MessageWriter
         $this->guardAuthor($message, $editor);
         abort_if($message->system_type !== null, 422, 'System posts stay as they were written.');
         abort_unless($message->cipher === 'e2e', 422, 'That message cannot be edited.');
+        abort_if($message->poll !== null, 422, 'A poll stays as people voted on it. Delete it and ask again.');
         $this->access->assertCanPost($message->channel, $editor);
         E2eSealer::assertMessageBlob($sealed);
 
@@ -167,7 +177,7 @@ class MessageWriter
             'edited_at' => now(),
         ]);
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $payload = [
             'event' => 'message.updated',
             'message' => $this->presenter->present($message, $editor),
@@ -187,11 +197,13 @@ class MessageWriter
             'ciphertext' => '',
             'deleted_at' => now(),
         ]);
+        // The votes and the options people added go with the question.
+        $message->poll()->delete();
 
         $parent = $message->parent_id ? $message->parent : null;
         $parent?->countReplies();
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $payload = [
             'event' => 'message.updated',
             'message' => $this->presenter->present($message, $actor),
@@ -208,7 +220,7 @@ class MessageWriter
     public function attachmentRemoved(Message $message, User $actor): array
     {
         $message->touch();
-        $message->load(['user', 'reactions', 'attachments', 'channel']);
+        $message->load([...Message::PRESENTED, 'channel']);
         $payload = [
             'event' => 'message.updated',
             'message' => $this->presenter->present($message, $actor),
@@ -235,7 +247,7 @@ class MessageWriter
 
         abort_if($message->channel_id !== $channel->id, 409, 'That client id was already used for a message in another conversation.');
 
-        $message->load(['user', 'reactions', 'attachments']);
+        $message->load(Message::PRESENTED);
         $parent = $message->parent_id ? $message->parent()->first() : null;
 
         return [

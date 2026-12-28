@@ -88,6 +88,13 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Say "Seen" only for what was on someone's screen. A receipt comes from `ReadReceipts`, never from `last_read_at`, and never for someone who turned receipts off.
 - Drafts stay in `localStorage` under `smack.draft.`. Do not send draft text to the server.
 
+## Polls
+
+- The text of a question or an option goes to the server only sealed. An option is known there by a random key.
+- What someone may see of a count is decided in `Polls::present`, never only in the client. A broadcast goes through `Polls::forEveryone`: it has nobody's own choice, and no count that some may not see yet.
+- Never say who voted in an anonymous poll: not in an answer, an event, the audit log or an export of someone else, and not to the owner.
+- A poll cannot be edited or opened again: people voted on what it said.
+
 ## Threads, reactions, URLs
 
 - Desktop thread column includes its own reply field. The channel composer still posts to the channel.
@@ -101,6 +108,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 ## Calls
 
 - A call with one person left is over. Do not bring back a `call.left` that leaves someone alone in a live call, and do not ring a person for a call they were in (`was_in`).
+- Calls are for direct messages. Do not show a call button in a channel, or ring one, while `smackchat.channel_calls` is off.
 - Play call sound from `CallAudio.vue`, not from a video tile. Keep the tiles muted.
 - The service worker must show a notification for every push on iPhone. Suppress a call push only when a window has focus, not when one is merely visible.
 

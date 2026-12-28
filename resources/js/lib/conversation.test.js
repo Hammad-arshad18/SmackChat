@@ -225,3 +225,17 @@ test('messages open once their key is here, and none that came meanwhile is lost
     assert.equal(chat.locked(), false);
     assert.deepEqual(ids(chat.roots), [1, 2, 3]);
 });
+
+test('a vote told live keeps what this person chose', async () => {
+    const poll = (votes, mine, extra = {}) => ({ results_shown: true, voters: votes, options: [{ key: 'a', votes, mine }], ...extra });
+    const { chat } = await opened({ messages: [message(1, { poll: poll(1, true) })] });
+
+    chat.receive({ event: 'poll.changed', message: message(1, { poll: poll(2, null) }) });
+    assert.deepEqual(chat.find(1).poll.options, [{ key: 'a', votes: 2, mine: true, text: undefined }]);
+
+    // Their own answer is taken as it is, also when it takes the vote back.
+    chat.receive({ message: message(1, { poll: poll(1, false) }) }, { own: true });
+    assert.equal(chat.find(1).poll.options[0].mine, false);
+    chat.receive({ event: 'message.updated', message: message(1, { deleted: true, poll: null }) });
+    assert.equal(chat.find(1).poll, null);
+});

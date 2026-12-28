@@ -21,6 +21,11 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - Search uses `searchMessages` in `e2e.js`: the server returns recent rows and the filter runs here. The search phrase must not go into a request.
 - Drafts stay in `localStorage` under `smack.draft.`, unsent messages under `smack.outbox.`. The device key is in `localStorage` (`smackchat.e2e.v1.{userId}`) and the unlocked master key in `sessionStorage` (`smackchat.e2e.master.v1.{userId}`). Do not log them or send them anywhere.
 
+## Polls
+
+- `lib/ballot.js` has everything that can be tested without a browser: what is sealed, how a choice is counted, and what a broadcast may change (`keepMine`). `polls.js` is the requests, `PollCard.vue` the card, `PollComposer.vue` the dialog.
+- The card is shown when `ballotOf(message)` finds both `message.poll` and the opened `document.poll`. `lib/poll.js` is something else: repeated requests.
+
 ## URLs
 
 - Use `message.ref` and `message.parent_ref` for `thread`, `m`, and `reply` query values. Numeric ids stay in memory only.

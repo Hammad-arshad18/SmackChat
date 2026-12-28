@@ -1,4 +1,5 @@
 import { shallowReactive } from 'vue';
+import { keepMine } from './ballot.js';
 import { mergeReceipts, moveReceipt } from './receipts.js';
 import { createTimeline, merge } from './timeline.js';
 
@@ -98,7 +99,13 @@ export function createConversation({ fetch, reveal, viewerId }) {
             if (state.thread?.parent.id === parent.id) setParent({ ...state.thread.parent, ...counts });
         }
 
-        settle(own || payload.actor_id === viewerId() ? message : withMyReactions(message));
+        if (own) {
+            settle(message);
+
+            return;
+        }
+        const known = message.poll ? { ...message, poll: keepMine(find(message.id)?.poll, message.poll) } : message;
+        settle(payload.actor_id === viewerId() ? known : withMyReactions(known));
     }
 
     function withMyReactions(message) {

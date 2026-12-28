@@ -52,6 +52,7 @@ Register: email code, then `WorkspaceProvisioner::create`. That makes `#general`
 
 ## Huddles
 
+- Channels have no calls since 28 December 2026: `SMACKCHAT_CHANNEL_CALLS` is off, the buttons are gone and the server refuses to start one. What follows about groups holds only when it is turned on.
 - WebRTC audio/video, one-to-one on the free `standard` plan and up to `SMACKCHAT_CALL_GROUP_LIMIT` (8) on `archive`.
 - Media is peer to peer; the server stores SDP/ICE in `call_signals` and asks Ably to publish `call` events on the conversation channel. Without Ably the same signals are polled over HTTP, so calls still connect.
 - Caller POSTs a call, joins it, and the others see a ring from `calls/active` or the Ably event. Leaving the last seat ends the call, and so does a hang-up that leaves one person alone after the call was answered.

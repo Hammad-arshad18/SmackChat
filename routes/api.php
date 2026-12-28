@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\PayrollSettingsController;
 use App\Http\Controllers\Api\PayslipDesignController;
 use App\Http\Controllers\Api\PayTermsController;
+use App\Http\Controllers\Api\PollController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
@@ -170,6 +171,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/messages/{message}', [MessageController::class, 'update'])->middleware('throttle:messages');
         Route::delete('/messages/{message}', [MessageController::class, 'destroy'])->middleware('throttle:messages');
         Route::post('/messages/{message}/reactions', [MessageController::class, 'react'])->middleware('throttle:messages');
+        Route::get('/messages/{message}/poll/votes', [PollController::class, 'votes'])->middleware('throttle:messages');
+        Route::put('/messages/{message}/poll/votes', [PollController::class, 'vote'])->middleware('throttle:messages');
+        Route::post('/messages/{message}/poll/options', [PollController::class, 'addOption'])->middleware('throttle:messages');
+        Route::post('/messages/{message}/poll/close', [PollController::class, 'close'])->middleware('throttle:messages');
 
         Route::get('/schedule', [ScheduleController::class, 'show']);
         Route::put('/schedule', [ScheduleController::class, 'update'])->middleware('throttle:presence');

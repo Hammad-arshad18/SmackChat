@@ -22,6 +22,14 @@ class NativePushTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Off for customers. What it does stays tested for when it is turned on.
+        config(['smackchat.channel_calls' => true]);
+    }
+
     private const VOIP_LIN = 'aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11';
 
     private const VOIP_GONE = 'bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22';

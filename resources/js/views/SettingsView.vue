@@ -880,7 +880,7 @@ async function deleteAccount() {
                                 <div><dt>Expected day</dt><dd>{{ minutesLabel(office.workspace.standard_day_minutes || 480) }}</dd></div>
                                 <div><dt>Break allowance</dt><dd>{{ office.workspace.break_allowance_minutes ? minutesLabel(office.workspace.break_allowance_minutes) : 'None' }}</dd></div>
                                 <div><dt>History</dt><dd>{{ archived ? 'Kept forever' : `${office.workspace.retention_days} days` }}</dd></div>
-                                <div><dt>Huddles</dt><dd>{{ archived ? `Groups up to ${office.workspace.calls?.limit || 8}` : 'One to one (free)' }}</dd></div>
+                                <div><dt>Calls</dt><dd>{{ !office.workspace.calls?.channels ? 'In direct messages' : archived ? `Groups up to ${office.workspace.calls.limit}` : 'One to one (free)' }}</dd></div>
                             </dl>
 
                             <footer class="settings-card-foot links">

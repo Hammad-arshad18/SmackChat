@@ -25,6 +25,14 @@ class CallsTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Off for customers. What it does stays tested for when it is turned on.
+        config(['smackchat.channel_calls' => true]);
+    }
+
     public function test_a_free_workspace_can_huddle_one_to_one_but_not_three(): void
     {
         [$owner, $workspace] = $this->office();
@@ -59,6 +67,25 @@ class CallsTest extends TestCase
                 'payload' => ['sdp' => 'v=0'],
             ])
             ->assertForbidden();
+    }
+
+    public function test_a_channel_cannot_be_called_but_a_person_can(): void
+    {
+        config(['smackchat.channel_calls' => false]);
+        [$owner, $workspace] = $this->office();
+        $workspace->update(['plan' => 'archive']);
+        $lin = $this->member($workspace, 'Lin');
+        $calls = "/api/workspaces/{$workspace->slug}/calls";
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/workspaces/{$workspace->slug}")
+            ->assertOk()
+            ->assertJsonPath('workspace.calls.channels', false);
+        $this->postJson($calls, ['channel' => 'general'])->assertUnprocessable();
+        $this->assertDatabaseCount('calls', 0);
+
+        $dm = $this->postJson("/api/workspaces/{$workspace->slug}/dms", ['user_id' => $lin->id])->assertSuccessful()->json('slug');
+        $this->postJson($calls, ['channel' => $dm])->assertCreated();
     }
 
     public function test_the_archive_plan_unlocks_group_huddles(): void

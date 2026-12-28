@@ -20,7 +20,8 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
 - Plans: `standard` keeps history `SMACKCHAT_RETENTION_DAYS` (90). `archive` is forever at `SMACKCHAT_ARCHIVE_PRICE_CENTS` (700) per person. Not a real card charge. `smackchat:prune-history` deletes old standard-plan rows.
-- Huddles: WebRTC audio/video from the channel header. The server is only the switchboard. Free `standard` is one-to-one; `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
+- Polls in public and private channels. See "Polls".
+- Calls: WebRTC audio/video from the header of a direct message. The server is only the switchboard. Channels have none: `SMACKCHAT_CHANNEL_CALLS` (`smackchat.channel_calls`, off) hides the buttons (`workspace.calls.channels`) and `POST /calls` answers 422 for a channel. Turned on, a channel has huddles: free `standard` is one-to-one, `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). What this file says about huddles is for that case. In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
 - Realtime key: the owner can put the workspace's own Ably key in Settings. It is encrypted at rest, never shown again, and minted into short-lived tokens. Without a workspace or server key the app polls.
 - Storage: the owner connects the company's own Cloudflare R2 bucket in Settings → Storage, and every file of the company goes there. See "Files".
 - Push (VAPID) and a PWA (`public/manifest.webmanifest`, `public/sw.js`). Theme: light, dark, system.
@@ -93,6 +94,17 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Download: `GET /attachments/{ref}/link` → a 10-minute link, for attachments with `direct: true`. When `expires_at` is null the link is this server's own address and needs the sign-in. `GET /attachments/{ref}` streams any file through this server and `POST …/attachments` still takes a multipart upload; the mobile app uses both.
 - A file goes from storage when nobody can see it any more. Deleting a message deletes its files after the response (`ChatFiles::deleteFrom`). `DELETE …/attachments/uploads/{upload}` takes back an upload that was not sent, at any stage; 409 once it is in a message. The composer calls it when a file is removed or the person leaves the chat, and the mobile app should too. `smackchat:prune-history` clears the rest each night (`sweepUnused`): files never sent after 3 days, and files still there after their message was deleted.
 - `DELETE /attachments/{ref}`: the uploader, or `chat.moderate`. Deletes the object, then the row. Types and size limits: `smackchat.uploads` in `config/smackchat.php`.
+
+### Polls
+
+- A poll is a message with `poll` beside `sealed` in `POST …/messages`: `options` (2 to 12 random keys), `max_choices` (1, a limit, or 0 for any number), `anonymous`, `results` (`always`, `voted`, `closed`), `allow_add`, `closes_at`. Public and private channels only, never in a thread. It goes through the outbox like any message, and it is not edited (422).
+- The question and the options are in the sealed document: `document.poll` = `{question, options: [{key, text}]}`. Its `content` holds the same as a paragraph and a list, for an app that does not know polls. So the server counts keys and cannot read what is asked. It can read the votes.
+- `Polls` owns the changes; `polls`, `poll_options` and `poll_votes` go with the message when it is deleted or pruned.
+- `PUT /messages/{message}/poll/votes` (`options`) takes everything the person chooses, so sending it twice is harmless and `[]` takes the vote back. Whoever reads the channel can vote, like reacting. 422 once it is closed.
+- `POST …/poll/options` (`key`, `sealed`) adds an option when `allow_add` is on, for people who can send there; 20 at most. Its sealed document says its own key (`option.key`), so one text cannot be shown under another.
+- `POST …/poll/close`: the author, or `chat.moderate` (then in the audit log). `smackchat:close-polls` closes what has reached `closes_at`, every minute; votes stop at the time itself.
+- `message.poll` in an answer is for its viewer: `results_shown` says whether `votes` are there, `mine` is their own choice, `voters` is how many people voted. `GET …/poll/votes` has the names by option key, 403 for an anonymous poll or while the results are hidden.
+- The event is `poll.changed` on `message`, with the message and without who it was. In every broadcast `mine` is null, and `votes` too unless everyone may see them. The client keeps what it knew (`keepMine`); a tab that may see the count then asks within some seconds.
 
 ### Files
 
@@ -283,6 +295,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Files and storage | `FileStore`, `FileMover`, `BucketCheck`, `StorageBucket`, `StaleFile`, `StorageSettingsController`, `StorageSettings.vue` |
 | Chat files | `AttachmentController`, `ChatFiles`, `UploadRules`, `resources/js/lib/uploads.js`, `attachments.js` |
 | Channels | `ChannelController`, `ChannelAccess`, `ChannelPosting.vue` |
+| Polls | `PollController`, `Polls`, `resources/js/polls.js`, `lib/ballot.js`, `PollCard.vue`, `PollComposer.vue`, `PollVoters.vue` |
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
@@ -304,7 +317,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 
@@ -322,7 +335,7 @@ Serve is often `127.0.0.1:8001` when `:8000` is another app. Vite is port 5173. 
 ## Production ops
 
 - `PRODUCTION.md` is the launch checklist. Read it before the first customer.
-- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:show-payslips` (hourly, on payday), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
+- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` and `smackchat:close-polls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:show-payslips` (hourly, on payday), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
 - No trusted proxy by default. Add real proxy IPs in `bootstrap/app.php`; never `'*'` (office presence and rate limits read the client IP).
 - `SECURITY`: password reset at `/api/forgot-password` and `/api/reset-password`; account export/delete at `/api/me/export` and `DELETE /api/me`; audit at `GET /api/workspaces/{slug}/audit` (owner/admin).
 - Tests: `SecurityTest` covers proxy spoofing, login lockout, reset, Ably capability, audit, export, deletion, backup, health.
