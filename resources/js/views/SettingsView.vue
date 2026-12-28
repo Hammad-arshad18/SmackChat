@@ -14,6 +14,7 @@ import {
 import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
 import AssetSettings from '@/components/AssetSettings.vue';
+import SupplySettings from '@/components/SupplySettings.vue';
 import AssistantSettings from '@/components/AssistantSettings.vue';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
@@ -68,6 +69,7 @@ const allSections = [
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
     { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup' },
     { id: 'assets', label: 'Assets', icon: 'pi pi-box', needs: 'assets.setup' },
+    { id: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', needs: 'supplies.setup' },
     // Its set-up is for the owner and admins. Its button is for everyone, once it is on.
     { id: 'assistant', label: ASSISTANT, icon: 'tock-icon', shown: () => office.manages || Boolean(office.workspace?.assistant?.enabled) },
     { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
@@ -781,6 +783,8 @@ async function deleteAccount() {
                     <PayrollSettings v-else-if="current.id === 'payroll'" />
 
                     <AssetSettings v-else-if="current.id === 'assets'" />
+
+                    <SupplySettings v-else-if="current.id === 'supplies'" />
 
                     <AssistantSettings v-else-if="current.id === 'assistant'" />
 

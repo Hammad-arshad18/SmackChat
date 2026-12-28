@@ -6,6 +6,7 @@ use App\Models\Call;
 use App\Models\Channel;
 use App\Models\LeaveRequest;
 use App\Models\Message;
+use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Support\Collection;
@@ -119,7 +120,8 @@ class PushPayloads
                 default => 'Your leave was cancelled',
             },
             'url' => '/w/'.$workspace->slug.'/leave',
-            'tag' => 'smack-leave-'.$request->id,
+            ...($what === 'asked' ? self::approvals($workspace) : []),
+            'tag' => self::leaveTag($request->id),
             'workspace' => $workspace->slug,
         ];
     }
@@ -146,7 +148,8 @@ class PushPayloads
                 default => 'Your request was declined',
             },
             'url' => '/w/'.$workspace->slug.'/payroll',
-            'tag' => 'smack-payroll-'.$tag,
+            ...(in_array($what, ['submitted', 'asked'], true) ? self::approvals($workspace) : []),
+            'tag' => self::payrollTag($tag),
             'workspace' => $workspace->slug,
         ];
     }
@@ -170,6 +173,53 @@ class PushPayloads
             'tag' => 'smack-asset-'.$tag,
             'workspace' => $workspace->slug,
         ];
+    }
+
+    /**
+     * Which request, but not what is on it, what it cost or why it was declined.
+     *
+     * @return array<string, mixed>
+     */
+    public static function supplies(Workspace $workspace, SupplyRequest $request, string $what, User $by): array
+    {
+        return [
+            'type' => 'supplies',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'asked' => $by->name.' asked for office supplies',
+                'withdrawn' => $by->name.' cancelled a supplies request',
+                'approved' => 'Your supplies request was approved',
+                'rejected' => 'Your supplies request was declined',
+                'cancelled' => 'Your supplies request was cancelled',
+                'ready' => 'Supplies request '.$request->number.' was approved and is ready for the next step',
+                default => 'Your office supplies were issued. Confirm when you have them.',
+            },
+            'url' => '/w/'.$workspace->slug.'/supplies/'.OpaqueId::encode($request->id),
+            ...(in_array($what, ['asked', 'ready'], true) ? self::approvals($workspace) : []),
+            'tag' => self::supplyTag($request->id),
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function leaveTag(int $id): string
+    {
+        return 'smack-leave-'.$id;
+    }
+
+    public static function payrollTag(string $tag): string
+    {
+        return 'smack-payroll-'.$tag;
+    }
+
+    public static function supplyTag(int $id): string
+    {
+        return 'smack-supplies-'.$id;
+    }
+
+    /** Everything to decide on is on one page in the browser. The phone app has a screen for each, so its `url` stays. */
+    private static function approvals(Workspace $workspace): array
+    {
+        return ['web_url' => '/w/'.$workspace->slug.'/approvals'];
     }
 
     public static function ringSeconds(): int

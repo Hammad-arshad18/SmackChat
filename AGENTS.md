@@ -20,6 +20,8 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
 - Assets (`AssetsView`, `AssetView`, `GatePassView`): what the company owns, who has it, and the gate passes it leaves the office with. Off until it is turned on in Settings. See "Assets".
+- Approvals (`ApprovalsView`): every request that waits for someone's decision, in one list. See "Approvals and notifications".
+- Supplies (`SuppliesView`, `SupplyRequestView`): people ask for office supplies, someone approves with a digital signature, and the form is printed. Off until it is turned on in Settings. See "Supplies".
 - Plans: `standard` keeps history `SMACKCHAT_RETENTION_DAYS` (90). `archive` is forever at `SMACKCHAT_ARCHIVE_PRICE_CENTS` (700) per person. Not a real card charge. `smackchat:prune-history` deletes old standard-plan rows.
 - Polls in public and private channels. See "Polls".
 - Calls: WebRTC audio/video from the header of a direct message. The server is only the switchboard. Channels have none: `SMACKCHAT_CHANNEL_CALLS` (`smackchat.channel_calls`, off) hides the buttons (`workspace.calls.channels`) and `POST /calls` answers 422 for a channel. Turned on, a channel has huddles: free `standard` is one-to-one, `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). What this file says about huddles is for that case. In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
@@ -45,6 +47,9 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/assets` | `AssetsView.vue`, while assets are on (`assets` in the router, enforced in `Shell.vue`). Tabs `?tab=all`, `passes` and `mine`; without `assets.view` only `mine` |
 | `/w/:slug/assets/:asset` | `AssetView.vue`, needs `assets.view` |
 | `/w/:slug/assets/passes/:pass` | `GatePassView.vue`, needs `assets.view` |
+| `/w/:slug/approvals` | `ApprovalsView.vue`: what waits for the viewer, `?tab=decided` what they decided. In the menu for people who decide on something |
+| `/w/:slug/supplies` | `SuppliesView.vue`, while supplies are on (`supplies` in the router, enforced in `Shell.vue`). `?tab=all` for people who see everyone's |
+| `/w/:slug/supplies/:supply` | `SupplyRequestView.vue`: their own, or any for those people |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/access` | `AccessView.vue`, the owner only (`ownerOnly` in the router). `?person=` is who is open, `?by=permission` the other way around |
@@ -53,7 +58,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/settings` | `SettingsView.vue` |
 | `/w/:slug/billing` | `BillingView.vue`, owners and admins only (`managersOnly` in the router, enforced in `Shell.vue`) |
 
-Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`. API: `routes/api.php`.
+Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Each person can arrange the menu (Arrange menu, `MenuOrder.vue`): `users.menu` is their order of page keys, with `more` before the folded ones, saved with `PATCH /me`. Null is the usual order. Router: `resources/js/router.js`. API: `routes/api.php`.
 
 ## Chat behavior
 
@@ -75,7 +80,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
 - Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
 - An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
-- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `payroll.changed`, `assets.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `payroll.changed`, `assets.changed`, `supplies.changed`, `notices.changed` (more than 25 people were told something), `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
 - The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
 - When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
@@ -151,12 +156,12 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 ## Permissions
 
-`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `payroll.view`, `payroll.manage`, `payroll.approve`, `payroll.export`, `payroll.setup`, `payroll.requests`, `assets.view`, `assets.manage`, `assets.assign`, `assets.passes`, `assets.prices`, `assets.setup`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together (`PermissionsTest` compares them).
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `payroll.view`, `payroll.manage`, `payroll.approve`, `payroll.export`, `payroll.setup`, `payroll.requests`, `assets.view`, `assets.manage`, `assets.assign`, `assets.passes`, `assets.prices`, `assets.setup`, `supplies.view`, `supplies.pay`, `supplies.issue`, `supplies.setup`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together (`PermissionsTest` compares them).
 
 - The Access page (`AccessView.vue`) is where the owner gives and takes them: by person, or by permission to see who can do a thing. `PRESETS` in `lib/permissions.js` are sets to start from (HR, Accountant, Storekeeper, Security desk). They fill in the switches and are stored nowhere: a changed preset changes nobody.
 
 - `workspace_members.permissions` (JSON) holds only what was given. Owners have all of them without it, and admins all but `Permissions::OWNER_GIVES` (payroll), which the owner can give to an admin too. `PUT /members/{user}/permissions` replaces the list; owner only, for members and admins, written to the audit log. For an admin anything outside `OWNER_GIVES` is a 422.
-- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`; every payroll permission but `payroll.requests` brings `payroll.view`; every assets permission but `assets.setup` brings `assets.view`. A role change clears the list, so an old set never comes back.
+- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`; every payroll permission but `payroll.requests` brings `payroll.view`; every assets permission but `assets.setup` brings `assets.view`; `supplies.pay` and `supplies.issue` bring `supplies.view`. A role change clears the list, so an old set never comes back.
 - `leave.manage` opens leave types and quotas. It does not choose approvers (owner and admins do) and does not show other people's requests.
 - The assistant's settings are for the owner and admins (`requireManager`) and are not a permission: they decide where the company's data goes and what it pays.
 - Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
@@ -291,6 +296,33 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - The gate pass PDF (`GatePassPdf`, `gate-pass.blade.php`) is made each time and never kept. It has lines to sign for the issuer, the carrier and security, and no prices. `Paper` is what it shares with the payslip.
 - An asset can be deleted only while it has no history. Assets are never pruned.
 
+## Approvals and notifications
+
+- `GET /workspaces/{slug}/approvals` (`?show=waiting|decided`) → `items` of `{key, kind, at, data}`. Kinds: `leave`, `loan`, `expense`, `payroll`, `supplies`. `Approvals` only gathers: who may decide, and what a row shows, come from the service and presenter of each kind, and each is decided through its own address. A new kind of request goes in there, in `lib/approvals.js`, and nowhere else as a list "waiting for you".
+- Approved supplies that need money or have to be issued are in the same list, as a next step (`isStep`).
+- `decided` is the last 50 that the viewer decided, of kinds they may still see.
+- `GET /members` has `approvals` (`shown`, `waiting`) for the menu and `notices` (`unread`, `latest`) for the bell, so an open tab without Ably finds out within a minute. `leave_to_decide` and `payroll.waiting` are still there for the mobile app.
+- Everything a person is told, apart from messages and calls, goes through `Notices::send`: a row in `notices` for the bell, the event `notice` on the person's own Ably channel (`shiftChannel`, which nobody else may open), and a push. The words are those of `PushPayloads`, so a notice never has an amount, a reason or a note. `web_url` is where the browser goes when that is not the `url` of the phone app: requests to decide on open `/approvals`.
+- A notice replaces an unread one with the same `tag` for the same person. `Notices::settled` marks a tag as read for everyone once a request was decided or taken back. Opening the page of a notice reads it.
+- `GET /notices`, `POST /notices/read` (`ids`, or all). They are deleted after 60 days.
+- The browser says a new one with a pop-up while the window has focus, and with a system notification otherwise (`onNotice` in `Shell.vue`).
+
+## Supplies
+
+`SupplyRequestController` and `SupplySettingsController`, under `/workspaces/{slug}/supplies`. The digital version of the paper "Internal Office Supplies Request Form". Off until someone with `supplies.setup` turns it on (`supply_settings`, Settings → Supplies). While it is off everything but the settings is a 404 and nothing is deleted. `SupplyRequests` has both who may do a step and the steps; each change locks the workspace row and checks the state again (409 when it changed).
+
+- States: `pending`, `approved`, `issued`, `received`, or `rejected` or `cancelled`. A request is not edited after it was sent, so the approver decides on what they read. "Request again" fills a new form from an old one.
+- Approver: `supply_settings.approver_id`, chosen by the owner only, else the owner. It is looked up each time, so nothing waits on someone who left. The owner can always decide, and is the only one who can decide their own.
+- The digital signature is typed, not drawn: `decider_name`, `decider_title`, `decided_at` and `approval_code`, kept as they were at the approval. The page and the PDF show them in a box. Searching for the code finds the request it belongs to, which is how a printed form is checked.
+- After the approval, in either order: `POST …/release` (`supplies.pay`, the cashier: amount and currency; `correct: true` puts a wrong amount right, which the audit log records; money may also follow after the items were received) and `POST …/issue` (`supplies.issue`). Then the person who asked confirms with `…/receive`; when they have left, whoever issues closes it. `supply_settings.cashier` off skips the money.
+- The person can cancel until the approval, and they or the approver after it, while no money was released and nothing was issued. Leaving the company cancels what is pending, and an approver who left has to be chosen again.
+- Everyone sees their own requests. `supplies.view` and the approver see all of them, with the amounts. For anyone else a request is a 404.
+- `number` is `prefix` + `next_number` (`WSSGTR/IOSRF/23`), stored on the request as it was given. A number that is taken is skipped.
+- `usual_items` is the list people add from with one press (`SupplySetting::USUAL_ITEMS` until the company writes its own). They can type anything else.
+- Department and employee ID come from the employee record. The person can write another department on the form; it does not change the record. The employee ID is on the form for whoever sees the request.
+- The PDF (`SupplyRequestPdf`, `supply-request.blade.php`) is made each time and never kept. It says "Not approved yet", "Declined" or "Cancelled" in large letters, and what has not happened is a line to fill in by hand. `AmountInWords` writes the amount.
+- Deciding, paying and issuing are on the Approvals page and on the request itself, not on the Supplies page. `supplies.waiting` in `GET /workspaces/{slug}` and `GET /members` is the person's own issued items to confirm.
+
 ## Assistant
 
 A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are in `Rules.md`.
@@ -338,6 +370,8 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
 | Payroll | `app/Services/Payroll/*`, `PayrollCalculator`, `PayrollRules`, `PayPeriods`, `Money`, `PayrollView.vue`, `PayrollRunView.vue`, `resources/js/components/payroll/*`, `PayrollSettings.vue`, `resources/js/lib/payroll.js`, `resources/views/payslip.blade.php` |
 | Assets | `AssetController`, `GatePassController`, `AssetSettingsController`, `AssetSettings.vue`, `app/Services/Assets/*`, `Paper`, `AssetsView.vue`, `AssetView.vue`, `GatePassView.vue`, `resources/js/components/assets/*`, `resources/js/assets.js`, `resources/js/lib/assets.js`, `resources/views/gate-pass.blade.php` |
+| Approvals and the bell | `ApprovalController`, `NoticeController`, `Approvals`, `Notices`, `ApprovalsView.vue`, `ApprovalsHint.vue`, `BellPanel.vue`, `resources/js/stores/notices.js`, `resources/js/lib/approvals.js`, `notices.js` |
+| Supplies | `SupplyRequestController`, `SupplySettingsController`, `app/Services/Supplies/*`, `AmountInWords`, `SuppliesView.vue`, `SupplyRequestView.vue`, `SupplySettings.vue`, `resources/js/components/supplies/*`, `resources/js/lib/supplies.js`, `resources/views/supply-request.blade.php` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
@@ -346,7 +380,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `SuppliesTest`, `ApprovalsTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

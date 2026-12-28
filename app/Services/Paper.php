@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Workspace;
+use Dompdf\Dompdf;
 use Dompdf\Options;
 use Throwable;
 
@@ -23,6 +24,21 @@ class Paper
             'fontCache' => sys_get_temp_dir(),
             'chroot' => base_path('vendor/dompdf'),
         ]);
+    }
+
+    /** Portrait, with page numbers when there is more than one. */
+    public function a4(string $html): string
+    {
+        $pdf = new Dompdf($this->options());
+        $pdf->loadHtml($html, 'UTF-8');
+        $pdf->setPaper('a4');
+        $pdf->render();
+        $canvas = $pdf->getCanvas();
+        if ($canvas->get_page_count() > 1) {
+            $canvas->page_text($canvas->get_width() - 90, $canvas->get_height() - 30, '{PAGE_NUM} of {PAGE_COUNT}', $pdf->getFontMetrics()->getFont('Helvetica'), 7, [0.4, 0.44, 0.42]);
+        }
+
+        return (string) $pdf->output();
     }
 
     /** Helvetica has the letters of Western Europe. The rest is in DejaVu, which has more of them. */

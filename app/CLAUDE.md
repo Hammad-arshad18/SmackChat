@@ -38,6 +38,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 - `AblyPublisher` is the only place that talks to Ably. Channel names come from its helpers (`messageChannel`, `shiftChannel`, `workspaceEventsChannel`, `typingChannel`); do not build the strings elsewhere.
 - Token capability is scoped to one workspace. `SecurityTest` asserts this; keep it passing when touching `capability()`.
 - When a change should show in other people's open tabs, call `$ably->announce($workspaceId, 'member.changed')` or the like. It runs after the response and carries no data. Clients no longer poll often enough to notice by themselves.
+- To tell chosen people something, use `Notices::send` with a payload from `PushPayloads`: it fills the bell, publishes to each person's own channel and sends the push.
 - A missing key means `publish` does nothing and the client polls. Do not treat that as an error.
 - `CallService::signal` restores the trailing CRLF on SDP that `TrimStrings` removed. Leave that guard in.
 
@@ -52,6 +53,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Assets
 
 `Services/Assets/`: `AssetService` changes who has an asset, `GatePasses` lets it out and back in, `AssetPresenter` makes the JSON, `GatePassPdf` the paper, `AssetNotices` the live event and the pushes. `Concerns/HandlesAssets` has what the controllers share: start each action with `allowed($request, Permissions::ASSETS_…)`. Read "Assets" in `Rules.md` first.
+
+## Supplies
+
+`Services/Supplies/`: `SupplyRequests` has the steps of a request and who may do each, `SupplyPresenter` makes the JSON, `SupplyRequestPdf` the form, `SupplyNotices` the live event and the pushes. Read "Supplies" in `Rules.md` first.
 
 ## Assistant
 

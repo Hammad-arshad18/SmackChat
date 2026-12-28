@@ -112,6 +112,21 @@ const router = createRouter({
                     meta: { title: 'Asset — SmackChat', assets: true, needs: 'assets.view' },
                 },
                 {
+                    path: 'approvals',
+                    component: () => import('@/views/ApprovalsView.vue'),
+                    meta: { title: 'Approvals — SmackChat' },
+                },
+                {
+                    path: 'supplies',
+                    component: () => import('@/views/SuppliesView.vue'),
+                    meta: { title: 'Supplies — SmackChat', supplies: true },
+                },
+                {
+                    path: 'supplies/:supply',
+                    component: () => import('@/views/SupplyRequestView.vue'),
+                    meta: { title: 'Supplies request — SmackChat', supplies: true },
+                },
+                {
                     path: 'assistant/:conversation?',
                     component: () => import('@/views/AssistantView.vue'),
                     meta: { title: `${ASSISTANT} — SmackChat`, assistant: true },

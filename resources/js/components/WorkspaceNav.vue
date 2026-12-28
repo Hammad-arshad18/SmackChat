@@ -5,17 +5,21 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
+import MenuOrder from '@/components/MenuOrder.vue';
 import ShiftWidget from '@/components/ShiftWidget.vue';
 import UnsentMessages from '@/components/UnsentMessages.vue';
 import { ASSISTANT } from '@/lib/assistant';
+import { parts } from '@/lib/menu';
 import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import { formatClock, formatDay, sameDay } from '@/time';
 
 const emit = defineEmits(['channel', 'dm', 'workspaces', 'command']);
 const auth = useAuthStore();
 const office = useOfficeStore();
+const ui = useUiStore();
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
@@ -26,22 +30,35 @@ const userMenu = ref(null);
 const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
 const roleLabel = computed(() => (office.workspace?.role || 'member').replace(/^\w/, (letter) => letter.toUpperCase()));
 
+/** `front` is always in the menu unless the person arranged it themself. The rest is folded, or a company that uses everything has no room left for its conversations. */
 const links = computed(() => [
-    { label: 'Today', icon: 'pi pi-home', to: `/w/${office.slug}`, exact: true },
-    { label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
-    { label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave`, count: office.leaveToDecide },
-    ...(office.workspace.payroll?.enabled ? [{ label: 'Payroll', icon: 'pi pi-wallet', to: `/w/${office.slug}/payroll`, count: office.workspace.payroll.waiting }] : []),
+    { front: true, key: 'today', label: 'Today', icon: 'pi pi-home', to: `/w/${office.slug}`, exact: true },
+    { front: true, key: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
+    // All decisions are there, so the pages that requests come from have no count for them.
+    ...(office.approvals.shown ? [{ front: true, key: 'approvals', label: 'Approvals', icon: 'pi pi-verified', to: `/w/${office.slug}/approvals`, count: office.approvals.waiting }] : []),
+    { front: true, key: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave` },
+    ...(office.workspace.payroll?.enabled ? [{ key: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', to: `/w/${office.slug}/payroll` }] : []),
     // Someone who has nothing of the company's and does not manage it has nothing to see there.
-    ...(office.workspace.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{ label: 'Assets', icon: 'pi pi-box', to: `/w/${office.slug}/assets`, count: office.workspace.assets.waiting, countLabel: 'to look at' }] : []),
-    { label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
-    { label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
-    ...(office.workspace.assistant?.enabled ? [{ label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),
-    ...(office.manages ? [{ label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
-    { label: 'Settings', icon: 'pi pi-sliders-h', to: `/w/${office.slug}/settings` },
+    ...(office.workspace.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{ key: 'assets', label: 'Assets', icon: 'pi pi-box', to: `/w/${office.slug}/assets`, count: office.workspace.assets.waiting, countLabel: 'to look at' }] : []),
+    ...(office.workspace.supplies?.enabled ? [{ key: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', to: `/w/${office.slug}/supplies`, count: office.workspace.supplies.waiting, countLabel: 'to confirm as received' }] : []),
+    { key: 'schedule', label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
+    { key: 'people', label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
+    ...(office.workspace.assistant?.enabled ? [{ key: 'assistant', label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),
+    ...(office.manages ? [{ key: 'plans', label: 'Plans', icon: 'pi pi-sparkles', to: `/w/${office.slug}/billing` }] : []),
+    { key: 'settings', label: 'Settings', icon: 'pi pi-sliders-h', to: `/w/${office.slug}/settings` },
 ]);
+
+const menu = computed(() => parts(links.value, auth.user?.menu));
+const front = computed(() => menu.value.front);
+const folded = computed(() => menu.value.folded);
+const arranging = ref(false);
+const open = computed(() => ui.preferences.menuOpen);
+/** Where the person is, and what waits for them, is never hidden. */
+const shown = computed(() => (open.value ? folded.value : folded.value.filter((link) => isActive(link) || link.count)));
 
 const userItems = computed(() => [
     { label: 'Profile & settings', icon: 'pi pi-user', command: () => router.push(`/w/${office.slug}/settings`) },
+    { label: 'Arrange menu', icon: 'pi pi-sort-alt', command: () => { arranging.value = true; } },
     { label: 'Open command palette', icon: 'pi pi-search', command: () => emit('command') },
     { separator: true },
     { label: 'Log out', icon: 'pi pi-sign-out', command: logout },
@@ -158,22 +175,33 @@ function toggleUserMenu(event) {
             <kbd>⌘K</kbd>
         </button>
 
-        <nav class="side-nav">
-            <RouterLink
-                v-for="link in links"
-                :key="link.to"
-                :to="link.to"
-                class="side-link"
-                :class="{ 'is-active': isActive(link) }"
-            >
-                <i :class="link.icon" />
-                <span>{{ link.label }}</span>
-                <span v-if="link.badge" class="live-pill">{{ link.badge }}</span>
-                <span v-if="link.count" class="unread-count side-count" :aria-label="`${link.count} ${link.countLabel || 'waiting for your answer'}`">{{ link.count }}</span>
-            </RouterLink>
-        </nav>
-
+        <!-- The menu scrolls with the conversations. Fixed above them, it left them no room on a low screen. -->
         <div class="nav-scroll">
+            <nav class="side-nav" aria-label="Workspace">
+                <template v-for="(group, index) in [front, shown]" :key="index">
+                    <RouterLink
+                        v-for="link in group"
+                        :key="link.to"
+                        :to="link.to"
+                        class="side-link"
+                        :class="{ 'is-active': isActive(link) }"
+                    >
+                        <i :class="link.icon" />
+                        <span>{{ link.label }}</span>
+                        <span v-if="link.badge" class="live-pill">{{ link.badge }}</span>
+                        <span v-if="link.count" class="unread-count side-count" :aria-label="`${link.count} ${link.countLabel || 'waiting for your answer'}`">{{ link.count }}</span>
+                    </RouterLink>
+                </template>
+                <button v-if="open || !folded.length" type="button" class="side-link side-more" @click="arranging = true">
+                    <i class="pi pi-sort-alt" aria-hidden="true" />
+                    <span>Arrange menu</span>
+                </button>
+                <button v-if="folded.length" type="button" class="side-link side-more" :aria-expanded="open" @click="ui.setPreference('menuOpen', !open)">
+                    <i :class="open ? 'pi pi-chevron-up' : 'pi pi-ellipsis-h'" aria-hidden="true" />
+                    <span>{{ open ? 'Show less' : 'More' }}</span>
+                </button>
+            </nav>
+
             <div class="nav-section">
                 <div class="nav-section-head">
                     <span>Channels</span>
@@ -298,5 +326,6 @@ function toggleUserMenu(event) {
             </button>
             <Menu ref="userMenu" :model="userItems" popup />
         </div>
+        <MenuOrder v-model:visible="arranging" :links="links" />
     </div>
 </template>

@@ -34,6 +34,8 @@ export const useUiStore = defineStore('ui', {
                 messageSounds: Boolean(saved.messageSounds),
                 desktopNotifications: Boolean(saved.desktopNotifications),
                 ringtone: savedRingtone(saved.ringtone),
+                // Whether the whole menu is shown, or only its front.
+                menuOpen: Boolean(saved.menuOpen),
                 // Tock's button on every page, and where it was left.
                 assistantButton: Boolean(saved.assistantButton),
                 assistantSpot: saved.assistantSpot || null,

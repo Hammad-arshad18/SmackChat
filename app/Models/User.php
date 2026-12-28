@@ -31,6 +31,7 @@ class User extends Authenticatable
         'status_text',
         'status_emoji',
         'read_receipts',
+        'menu',
         'last_seen_at',
         'current_workspace_id',
     ];
@@ -46,6 +47,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'read_receipts' => 'boolean',
+            'menu' => 'array',
             'last_seen_at' => 'datetime',
         ];
     }

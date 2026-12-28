@@ -26,6 +26,7 @@ use App\Models\PollVote;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
 use App\Models\StorageBucket;
+use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
@@ -35,6 +36,7 @@ use App\Services\ChatFiles;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollExport;
+use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
 use Illuminate\Auth\Events\PasswordReset;
@@ -322,6 +324,20 @@ class AuthController extends ApiController
                     'serial' => $asset->serial,
                     'since' => $asset->held_since?->toDateString(),
                 ]),
+            'supply_requests' => SupplyRequest::query()
+                ->with('items')
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (SupplyRequest $supply) => [
+                    'workspace_id' => $supply->workspace_id,
+                    'number' => $supply->number,
+                    'status' => $supply->status,
+                    'requested_on' => $supply->requested_on->toDateString(),
+                    'department' => $supply->department,
+                    'items' => $supply->items->map->only(['name', 'quantity', 'urgency', 'remarks']),
+                    'decision_note' => $supply->decision_note,
+                ]),
             'leave_requests' => LeaveRequest::query()
                 ->with(['type', 'days'])
                 ->where('user_id', $user->id)
@@ -365,7 +381,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -413,7 +429,7 @@ class AuthController extends ApiController
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine): void {
+        DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies): void {
             // There may be thousands, more than one request can delete. What it does not get to goes at night,
             // and the keys of the company's bucket are kept until then.
             $store->rememberToDelete($files);
@@ -426,6 +442,7 @@ class AuthController extends ApiController
             // The companies they were in: the attendance machine has to forget them too.
             foreach ($user->workspaces()->get() as $workspace) {
                 $machine->personLeft($workspace, $user, $user);
+                $supplies->personLeft($workspace, $user);
             }
 
             $user->tokens()->delete();
@@ -472,10 +489,16 @@ class AuthController extends ApiController
             'status_text' => ['nullable', 'string', 'max:60'],
             'status_emoji' => ['nullable', 'string', 'max:12'],
             'read_receipts' => ['sometimes', 'boolean'],
+            // Keys of resources/js/lib/menu.js. The browser leaves out those it does not know.
+            'menu' => ['sometimes', 'nullable', 'array', 'max:40'],
+            'menu.*' => ['string', 'max:20', 'regex:/^[a-z]+$/', 'distinct'],
         ]);
 
         $request->user()->update($data);
-        $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
+        // Nobody else sees how someone arranged their menu.
+        if (array_diff(array_keys($data), ['menu']) !== []) {
+            $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
+        }
 
         return response()->json([
             'user' => $this->userPayload($request->user()->fresh()),

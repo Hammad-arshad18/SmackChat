@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { approvalLine, isStep, kindsIn, outcomeOf } from './approvals.js';
+import { freshIn, readBy, withNotice } from './notices.js';
+
+const supplies = (can, more = {}) => ({ kind: 'supplies', data: { requested_by: 'Grace', number: 'SR-1', items: [{ name: 'Coffee', quantity: 5 }], can, ...more } });
+
+test('each kind says who and what in one line', () => {
+    assert.equal(approvalLine(supplies({ decide: true })).what, 'Coffee × 5 · SR-1');
+    const loan = approvalLine({ kind: 'loan', data: { user: { name: 'Wade' }, kind: 'loan', installments: 3, amount: 120000, currency: 'AED' } });
+    assert.equal(loan.who, 'Wade');
+    assert.match(loan.what, /3 installments/);
+    const leave = approvalLine({ kind: 'leave', data: { user: { name: 'Wade' }, type: 'Annual', start_date: '2026-12-30', end_date: '2026-12-31', half: null, days: 2, over_days: 1 } });
+    assert.match(leave.warning, /more than their quota/);
+});
+
+test('approved supplies are a step to do and not a decision', () => {
+    assert.equal(isStep(supplies({ decide: true })), false);
+    assert.equal(isStep(supplies({ decide: false, issue: true })), true);
+    assert.equal(isStep({ kind: 'leave', data: {} }), false);
+});
+
+test('the filter offers only what is in the list', () => {
+    assert.deepEqual(kindsIn([supplies({}), supplies({})]).map((kind) => [kind.value, kind.count]), [['supplies', 2]]);
+});
+
+test('a decision keeps its outcome when the request goes on', () => {
+    assert.equal(outcomeOf(supplies({}, { status: 'received', decision: { approved: true } })).label, 'Approved');
+    assert.equal(outcomeOf(supplies({}, { status: 'rejected', decision: { approved: false } })).label, 'Declined');
+    assert.equal(outcomeOf({ kind: 'leave', data: { status: 'cancelled' } }).label, 'Cancelled since');
+    assert.equal(outcomeOf({ kind: 'expense', data: { status: 'rejected' } }).label, 'Declined');
+});
+
+const notice = (id, more = {}) => ({ id, tag: `t-${id}`, url: '/w/x/approvals', read: false, ...more });
+
+test('a live notice goes on top once and replaces what it is about', () => {
+    const list = withNotice([notice(1, { tag: 'same' })], notice(2, { tag: 'same' }));
+    assert.deepEqual(list.map((row) => [row.id, row.read]), [[2, false], [1, true]]);
+    assert.equal(withNotice(list, notice(2)), list);
+});
+
+test('only what is new and unread is said', () => {
+    assert.deepEqual(freshIn([notice(3), notice(2, { read: true }), notice(1)], 1).map((row) => row.id), [3]);
+});
+
+test('opening the page of a notice reads it', () => {
+    assert.deepEqual(readBy([notice(1), notice(2, { url: '/w/x/leave' }), notice(3, { read: true })], '/w/x/approvals'), [1]);
+});

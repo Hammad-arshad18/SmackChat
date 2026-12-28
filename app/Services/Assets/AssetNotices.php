@@ -4,17 +4,14 @@ namespace App\Services\Assets;
 
 use App\Models\User;
 use App\Models\Workspace;
-use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
-use App\Services\NativePushNotifier;
-use App\Services\WebPushNotifier;
+use App\Services\Notices;
 use App\Support\PushPayloads;
-use Throwable;
 
 /** Tells open tabs that something about assets changed, and people that something is up to them. */
 class AssetNotices
 {
-    public function __construct(private AblyPublisher $ably, private WebPushNotifier $web, private NativePushNotifier $native) {}
+    public function __construct(private AblyPublisher $ably, private Notices $notices) {}
 
     /** Every member hears this, so it carries nothing. */
     public function changed(Workspace $workspace): void
@@ -25,26 +22,12 @@ class AssetNotices
     /** @param  iterable<int>  $people */
     public function tell(Workspace $workspace, iterable $people, string $what, string $path, string $tag, string $name, ?User $by = null): void
     {
-        $ids = collect($people)->unique()->reject($by?->id)->values();
-        $payload = PushPayloads::asset($workspace, $what, $path, $tag, $name);
-        defer(function () use ($ids, $payload) {
-            foreach ($ids as $id) {
-                foreach ([$this->web, $this->native] as $notifier) {
-                    try {
-                        $notifier->tell($id, $payload);
-                    } catch (Throwable $exception) {
-                        report($exception);
-                    }
-                }
-            }
-        });
+        $this->notices->send($workspace, $people, PushPayloads::asset($workspace, $what, $path, $tag, $name), $by?->id);
     }
 
     /** @return list<int> everyone in the workspace who may do this */
     public function holders(Workspace $workspace, string $permission): array
     {
-        return WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()
-            ->filter(fn (WorkspaceMember $member) => $member->allows($permission))
-            ->pluck('user_id')->map(fn ($id) => (int) $id)->values()->all();
+        return $this->notices->holders($workspace, $permission);
     }
 }

@@ -47,6 +47,12 @@ class AblyPublisher
         $this->send($workspaceId, $this->shiftChannel($workspaceId, $userId), 'shift', ['day' => $day]);
     }
 
+    /** To one person: their own channel is the only one of theirs that nobody else hears. */
+    public function publishNotice(int $workspaceId, int $userId, array $notice): void
+    {
+        $this->send($workspaceId, $this->shiftChannel($workspaceId, $userId), 'notice', $notice);
+    }
+
     public function publishWorkspace(int|string $workspaceId, string $event, array $payload = []): void
     {
         $this->send($workspaceId, $this->workspaceEventsChannel($workspaceId), $event, $payload);
@@ -145,6 +151,7 @@ class AblyPublisher
         return "smackchat:ws:{$workspaceId}:ch:{$channelId}";
     }
 
+    /** One person's own: their shift, and what they are told. */
     public function shiftChannel(int|string $workspaceId, int|string $userId): string
     {
         return "smackchat:ws:{$workspaceId}:shift:{$userId}";

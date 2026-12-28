@@ -113,6 +113,7 @@ class PayRequests
             abort_unless($own || $theirs, 422, 'This can no longer be cancelled.');
             $loan->update(['status' => PayLoan::CANCELLED]);
         });
+        $this->notices->settled($workspace, 'loan-'.$loan->id);
         $this->notices->changed($workspace);
     }
 
@@ -125,6 +126,7 @@ class PayRequests
             abort_if($claim->path && ! $this->files->erase($claim->disk, $claim->path), 503, 'The receipt could not be deleted. Try again in a moment.');
             $claim->delete();
         });
+        $this->notices->settled($workspace, 'expense-'.$claim->id);
         $this->notices->changed($workspace);
     }
 
@@ -183,6 +185,7 @@ class PayRequests
     {
         $this->audit->record('payroll.request_decided', $workspace, $by, ['member_id' => $userId, 'request' => $kind, 'approved' => $approved]);
         $this->notices->changed($workspace);
+        $this->notices->settled($workspace, $kind.'-'.$id);
         $this->notices->tell($workspace, [$userId], $approved ? 'request-approved' : 'request-declined', $kind.'-'.$id, $by);
     }
 }

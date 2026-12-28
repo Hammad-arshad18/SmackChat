@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditEvent;
 use App\Models\ExpenseClaim;
+use App\Models\Notice;
 use App\Models\PayAccount;
 use App\Models\PayLoan;
 use App\Models\Payslip;
@@ -186,6 +187,21 @@ class PayrollAccessTest extends TestCase
                 $this->assertStringNotContainsString($private, $text, "{$private} is in the {$where}");
             }
         }
+    }
+
+    public function test_a_submitted_payroll_waits_on_the_approvals_page_of_whoever_may_approve_it(): void
+    {
+        $this->give([Permissions::PAYROLL_MANAGE, Permissions::PAYROLL_APPROVE], $this->accountant);
+        $payroll = $this->step('submit', $this->draft(by: $this->accountant), $this->accountant)->assertOk()->json('payroll');
+        $waiting = fn (User $person) => $this->actingAs($person)->getJson("/api/workspaces/{$this->workspace->slug}/approvals")->assertOk()->json('items');
+
+        $this->assertSame([], $waiting($this->accountant), 'Nobody approves what they submitted.');
+        $this->assertSame([], $waiting($this->admin), 'An admin does not have payroll by being one.');
+        $this->assertSame(['payroll', $payroll['ref']], [$waiting($this->owner)[0]['kind'], $waiting($this->owner)[0]['data']['ref']]);
+
+        $this->step('approve', $payroll)->assertOk();
+        $this->assertSame([], $waiting($this->owner));
+        $this->assertSame(0, Notice::query()->where('user_id', $this->owner->id)->whereNull('read_at')->count());
     }
 
     public function test_the_assistant_has_no_tool_for_payroll(): void

@@ -4,17 +4,14 @@ namespace App\Services\Payroll;
 
 use App\Models\User;
 use App\Models\Workspace;
-use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
-use App\Services\NativePushNotifier;
-use App\Services\WebPushNotifier;
+use App\Services\Notices;
 use App\Support\PushPayloads;
-use Throwable;
 
 /** Tells people that something about their pay, or waiting for them, changed. Never what it says. */
 class PayrollNotices
 {
-    public function __construct(private AblyPublisher $ably, private WebPushNotifier $web, private NativePushNotifier $native) {}
+    public function __construct(private AblyPublisher $ably, private Notices $notices) {}
 
     /** Open tabs look again. Every member hears this, so it carries nothing. */
     public function changed(Workspace $workspace): void
@@ -25,30 +22,17 @@ class PayrollNotices
     /** @param  iterable<int>  $people */
     public function tell(Workspace $workspace, iterable $people, string $what, string $tag, ?User $by = null): void
     {
-        $ids = collect($people)->map(fn ($id) => (int) $id)->unique()->reject($by?->id)->values();
-        if ($ids->isEmpty()) {
-            return;
-        }
+        $this->notices->send($workspace, $people, PushPayloads::payroll($workspace, $what, $tag, $by), $by?->id);
+    }
 
-        $payload = PushPayloads::payroll($workspace, $what, $tag, $by);
-        defer(function () use ($ids, $payload) {
-            foreach ($ids as $id) {
-                foreach ([$this->web, $this->native] as $notifier) {
-                    try {
-                        $notifier->tell($id, $payload);
-                    } catch (Throwable $exception) {
-                        report($exception);
-                    }
-                }
-            }
-        });
+    public function settled(Workspace $workspace, string $tag): void
+    {
+        $this->notices->settled($workspace, PushPayloads::payrollTag($tag));
     }
 
     /** @return list<int> everyone in the workspace who may do this */
     public function holders(Workspace $workspace, string $permission): array
     {
-        return WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()
-            ->filter(fn (WorkspaceMember $member) => $member->allows($permission))
-            ->pluck('user_id')->map(fn ($id) => (int) $id)->values()->all();
+        return $this->notices->holders($workspace, $permission);
     }
 }

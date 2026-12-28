@@ -245,6 +245,7 @@ class PayrollService
         });
         $this->audit->record('payroll.approved', $workspace, $by, ['payroll' => $payroll->name], $payroll);
         $this->notices->changed($workspace);
+        $this->notices->settled($workspace, $payroll->id.'-submitted');
         $this->notices->tell($workspace, array_filter([$payroll->submitted_by]), 'approved', $payroll->id.'-approved', $by);
         $this->show($payroll);
 
@@ -262,6 +263,7 @@ class PayrollService
         });
         $this->audit->record('payroll.sent_back', $workspace, $by, ['payroll' => $payroll->name], $payroll);
         $this->notices->changed($workspace);
+        $this->notices->settled($workspace, $payroll->id.'-submitted');
         $this->notices->tell($workspace, array_filter([$submitter]), 'sent-back', $payroll->id.'-back', $by);
 
         return $payroll;
@@ -300,6 +302,7 @@ class PayrollService
             return $payroll;
         });
         $this->audit->record('payroll.cancelled', $workspace, $by, ['payroll' => $payroll->name], $payroll);
+        $this->notices->settled($workspace, $payroll->id.'-submitted');
         $this->notices->changed($workspace);
 
         return $payroll;

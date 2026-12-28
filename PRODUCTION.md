@@ -117,6 +117,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   and rates, and should have them checked by an accountant. SmackChat does not send money.
 - **Assets** — off until the owner or an admin turns it on in **Settings → Assets**. Nothing is
   needed in `.env`. Late gate passes are reminded of by the scheduler.
+- **Supplies** — off until the owner or an admin turns it on in **Settings → Supplies**. Nothing is
+  needed in `.env`. The owner chooses who approves; set the prefix and next number before the first request.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
   `php artisan config:cache`. It takes the backups. Chat files and photos from
@@ -176,6 +178,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   because most countries ask companies to keep them for years. Say so in your DPA.
 - The history of an asset keeps the names of the people who had it, also after someone
   deletes their account. Say so in your DPA.
+- Supplies requests keep the names of who asked, approved, paid, issued and received, also after one of
+  them deletes their account. Say so in your DPA.
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

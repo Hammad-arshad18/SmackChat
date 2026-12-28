@@ -57,6 +57,16 @@ export const PERMISSION_GROUPS = [
         ],
     },
     {
+        label: 'Supplies',
+        module: 'supplies',
+        items: [
+            { key: 'supplies.view', label: 'See all supplies requests', help: 'What everyone asked for, who approved it, and the amounts. Everyone sees their own without this.' },
+            { key: 'supplies.pay', label: 'Release money for supplies', help: 'The cashier: enter the amount given for an approved request.', needs: 'supplies.view' },
+            { key: 'supplies.issue', label: 'Issue supplies', help: 'The store: mark the items of an approved request as handed over.', needs: 'supplies.view' },
+            { key: 'supplies.setup', label: 'Set up supplies requests', help: 'Turn them on or off, the numbering, and the usual items. Not who approves.' },
+        ],
+    },
+    {
         label: 'Chat and workspace',
         items: [
             { key: 'chat.moderate', label: 'Moderate chat', help: 'Delete anyone\'s messages. In private channels they are in, remove people and choose who can send.' },
@@ -98,8 +108,8 @@ export function togglePermission(chosen, key, on) {
 /** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
 export const PRESETS = [
     { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents'] },
-    { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices'] },
-    { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes'] },
+    { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices', 'supplies.view', 'supplies.pay'] },
+    { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes', 'supplies.view', 'supplies.issue'] },
     { value: 'security', label: 'Security desk', keys: ['assets.view'] },
 ];
 
