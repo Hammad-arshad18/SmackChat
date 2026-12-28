@@ -32,6 +32,7 @@ export const PERMISSION_GROUPS = [
     },
     {
         label: 'Payroll',
+        module: 'payroll',
         // Not part of being an admin: the owner gives these to admins as well.
         ownerGives: true,
         items: [
@@ -41,6 +42,18 @@ export const PERMISSION_GROUPS = [
             { key: 'payroll.export', label: 'Export payroll', help: 'Download the Excel files and the payment list, with bank account numbers.', needs: 'payroll.view' },
             { key: 'payroll.setup', label: 'Set up payroll', help: 'Pay items, taxes, pay schedules, and the rules for overtime and deductions.', needs: 'payroll.view' },
             { key: 'payroll.requests', label: 'Decide on advances and expenses', help: 'Approve or decline loans, advances, and expenses. Does not show salaries.' },
+        ],
+    },
+    {
+        label: 'Assets',
+        module: 'assets',
+        items: [
+            { key: 'assets.view', label: 'See assets', help: 'What the company owns, who has it, its history, and the gate passes. Enough for a security desk. No prices.' },
+            { key: 'assets.manage', label: 'Add and edit assets', help: 'Details and photos, problems people report, and retiring or deleting.', needs: 'assets.view' },
+            { key: 'assets.assign', label: 'Hand out and take back', help: 'Give an asset to someone, and take it back into stock.', needs: 'assets.view' },
+            { key: 'assets.passes', label: 'Make gate passes', help: 'Let assets out, follow up, and receive them. Something sold or scrapped is retired by it.', needs: 'assets.view' },
+            { key: 'assets.prices', label: 'See prices and invoices', help: 'What each asset and each repair cost. Needed to enter prices too.', needs: 'assets.view' },
+            { key: 'assets.setup', label: 'Set up assets', help: 'Turn assets on or off, and choose the currency.' },
         ],
     },
     {
@@ -80,4 +93,25 @@ export function togglePermission(chosen, key, on) {
     }
 
     return items.map((item) => item.key).filter((item) => next.has(item));
+}
+
+/** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
+export const PRESETS = [
+    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents'] },
+    { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices'] },
+    { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes'] },
+    { value: 'security', label: 'Security desk', keys: ['assets.view'] },
+];
+
+/** The keys of the list in the order of the list, as the server keeps them. */
+export const inOrder = (keys) => items.map((item) => item.key).filter((key) => keys.includes(key));
+
+const ownerGives = PERMISSION_GROUPS.filter((group) => group.ownerGives).flatMap((group) => group.items.map((item) => item.key));
+
+/** Whether someone may do it, by their role or because the owner gave it to them. */
+export function holds(person, key) {
+    if (person.role === 'owner') return true;
+    if (person.role === 'admin' && !ownerGives.includes(key)) return true;
+
+    return permissionsFor(person.role, person.permissions).includes(key);
 }

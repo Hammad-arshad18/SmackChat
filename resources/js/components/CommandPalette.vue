@@ -210,6 +210,12 @@ const actionItems = computed(() => {
             keywords: ['payslip', 'salary', 'pay', 'advance', 'loan', 'expense'],
             command: run(() => go(`/w/${office.slug}/payroll`)),
         }] : []),
+        ...(office.workspace?.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{
+            label: 'Assets',
+            icon: 'pi pi-box',
+            keywords: ['gate pass', 'equipment', 'laptop', 'repair', 'inventory'],
+            command: run(() => go(`/w/${office.slug}/assets`)),
+        }] : []),
         {
             label: 'Schedule',
             icon: 'pi pi-calendar',
@@ -222,6 +228,12 @@ const actionItems = computed(() => {
             keywords: ['directory', 'team', 'members'],
             command: run(() => go(`/w/${office.slug}/members`)),
         },
+        ...(office.isOwner ? [{
+            label: 'Access',
+            icon: 'pi pi-key',
+            keywords: ['permissions', 'rights', 'roles', 'who can'],
+            command: run(() => go(`/w/${office.slug}/members/access`)),
+        }] : []),
         ...(office.workspace?.assistant?.enabled ? [{
             label: ASSISTANT,
             icon: 'tock-icon',

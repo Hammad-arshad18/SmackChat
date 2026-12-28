@@ -8,6 +8,7 @@ import DocumentScan from '@/components/DocumentScan.vue';
 import PayPerson from '@/components/payroll/PayPerson.vue';
 import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay, shownValue } from '@/lib/employees';
 import { NUMBER_FIELD } from '@/lib/identity';
+import { assetStatus } from '@/lib/assets';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -39,6 +40,8 @@ const upload = reactive({ file: null, name: '', category: 'other', expires_on: '
 const person = computed(() => office.members.find((member) => member.ref === route.params.person) || null);
 const base = computed(() => `/workspaces/${office.slug}/employees/${person.value?.id}`);
 const paySection = ref(null);
+/** What they have from the company: for themself and for people who see assets. */
+const assets = ref([]);
 const seesPay = computed(() => Boolean(office.workspace?.payroll?.enabled) && office.can('payroll.view'));
 const isMe = computed(() => person.value?.id === auth.user?.id);
 const managers = computed(() => office.members.filter((member) => member.id !== person.value?.id).map((member) => ({ value: member.id, label: member.name })));
@@ -86,12 +89,23 @@ async function load() {
         const first = shownFor !== person.value?.id;
         shownFor = person.value?.id;
         failed.value = '';
+        loadAssets(person.value.id);
         // Sent here for the pay, which is below their details.
         if (first && route.hash === '#pay') nextTick(showPay);
     } catch (error) {
         employee.value = null;
         failed.value = errorText(error);
     }
+}
+
+async function loadAssets(id) {
+    if (!office.workspace.assets?.enabled || (!isMe.value && !office.can('assets.view'))) {
+        assets.value = [];
+
+        return;
+    }
+    const list = (await api.get(`/workspaces/${office.slug}/members/${id}/assets`).catch(() => null))?.data.assets || [];
+    if (id === person.value?.id) assets.value = list;
 }
 
 const showPay = () => paySection.value?.scrollIntoView({ block: 'start' });
@@ -320,6 +334,21 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     <Button type="submit" label="Save details" icon="pi pi-check" :loading="saving" :disabled="!formReady" />
                 </div>
             </form>
+
+            <section v-if="assets.length" class="panel settings-card">
+                <h2>Assets</h2>
+                <ul class="asset-list">
+                    <li v-for="item in assets" :key="item.ref">
+                        <span class="stat-icon"><i class="pi pi-box" aria-hidden="true" /></span>
+                        <div class="setting-copy">
+                            <strong>{{ item.name }}</strong>
+                            <small>{{ [item.tag, item.category, item.serial, item.held_since ? `since ${shortDay(item.held_since)}` : ''].filter(Boolean).join(' · ') }}</small>
+                        </div>
+                        <Tag :value="assetStatus(item).label" :severity="assetStatus(item).severity" />
+                        <Button label="Open" size="small" severity="secondary" outlined :aria-label="`Open ${item.name}`" @click="router.push(office.can('assets.view') ? `/w/${office.slug}/assets/${item.ref}` : `/w/${office.slug}/assets?tab=mine`)" />
+                    </li>
+                </ul>
+            </section>
 
             <section v-if="seesPay" ref="paySection" class="panel settings-card" aria-labelledby="employee-pay-title">
                 <header class="settings-card-head">

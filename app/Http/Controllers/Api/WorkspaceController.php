@@ -8,6 +8,7 @@ use App\Models\Office;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
+use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\CallIceServers;
 use App\Services\ChatFiles;
@@ -85,6 +86,7 @@ class WorkspaceController extends ApiController
                 'realtime' => $ably->status($workspace),
                 'assistant' => AssistantSetting::for($workspace)->status(),
                 'payroll' => app(PayrollStatus::class)->status($workspace, $this->membership($request)),
+                'assets' => app(AssetService::class)->status($workspace, $this->membership($request)),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

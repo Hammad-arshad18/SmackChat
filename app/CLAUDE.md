@@ -49,6 +49,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 `Services/Payroll/`: `PayrollBuilder` gathers what a draft is made of and calls `Support/PayrollCalculator`, `PayrollService` changes the state inside one lock for each company, `PayRequests` handles loans and expenses, `PayrollPresenter` makes the JSON, `PayrollWorkbook` and `PayslipPdf` the files. Read "Payroll" in `Rules.md` first.
 
+## Assets
+
+`Services/Assets/`: `AssetService` changes who has an asset, `GatePasses` lets it out and back in, `AssetPresenter` makes the JSON, `GatePassPdf` the paper, `AssetNotices` the live event and the pushes. `Concerns/HandlesAssets` has what the controllers share: start each action with `allowed($request, Permissions::ASSETS_…)`. Read "Assets" in `Rules.md` first.
+
 ## Assistant
 
 `Services/Assistant/`: `AnswerWriter` is the loop, `Toolbox` the list of tools, `Lookups` reads through the controllers, `Suggestions` makes cards, and there is one class for each provider. No tool writes. Read "Assistant" in `Rules.md` before adding one. A controller method that `Lookups` calls must stay free of side effects.

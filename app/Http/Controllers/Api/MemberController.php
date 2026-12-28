@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\Asset;
 use App\Models\AssistantSetting;
 use App\Models\Invitation;
 use App\Models\PayAccount;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
+use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\FileMover;
@@ -27,7 +29,7 @@ use Illuminate\Validation\Rule;
 
 class MemberController extends ApiController
 {
-    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave, PayrollStatus $payroll)
+    public function index(Request $request, LeaveCalendar $calendar, LeaveService $leave, PayrollStatus $payroll, AssetService $assets)
     {
         $workspace = $this->workspace($request);
         $viewer = $this->membership($request);
@@ -80,6 +82,7 @@ class MemberController extends ApiController
                 'permissions' => $viewer->effectivePermissions(),
             ],
             'payroll' => $payroll->status($workspace, $viewer),
+            'assets' => $assets->status($workspace, $viewer),
             'leave_to_decide' => $leave->waitingFor($workspace, $request->user())->count(),
             // Here as well, so an open tab learns that it was turned on or off.
             'assistant' => AssistantSetting::for($workspace)->status(),
@@ -415,6 +418,10 @@ class MemberController extends ApiController
             'role' => $target->role,
         ], $user, $request);
         $ably->announce($workspaceModel->id, 'member.changed');
+        // What they still have is listed as to be returned from now on.
+        if (Asset::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->exists()) {
+            $ably->announce($workspaceModel->id, 'assets.changed');
+        }
 
         return response()->json(['ok' => true, 'machine' => $onMachine]);
     }

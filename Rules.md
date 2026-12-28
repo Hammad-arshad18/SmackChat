@@ -12,7 +12,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 
 ## Files: everything goes to R2
 
-- Every file a company adds goes to that company's own R2 bucket: chat files, employee documents, logos, profile photos, and whatever is added next. A new feature that stores a file does it through `FileStore`, with `diskFor($workspace)`. No exceptions.
+- Every file a company adds goes to that company's own R2 bucket: chat files, employee documents, photos and invoices of assets, logos, profile photos, and whatever is added next. A new feature that stores a file does it through `FileStore`, with `diskFor($workspace)`. No exceptions.
 - Never call `Storage::`, `->store()`, `->storeAs()` or `public_path()`, and never write under `storage_path()`, for a file of a company or a person. `CompanyStorageTest::test_only_file_store_touches_storage` catches most of these. Do not add your class to its list.
 - This server's disk is only for a company that has not connected a bucket yet. It is not a choice for a feature to make.
 - A row that names a file has a `disk` and a path beside it, and is added to `FileMover::kinds()` and `held()`, or older files of that kind never reach the bucket and a bucket could be disconnected while they are in it. Account deletion in `AuthController::destroy` has to delete it too.
@@ -25,6 +25,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Register is email-code then workspace create. Login is Sanctum.
 - Roles are owner, admin, member. Billing and destructive admin actions stay behind the existing role checks.
 - A new action that owners and admins can do goes through `requirePermission()` on the server and `office.can()` in the client, not a role check. Never let a permission give out a role or another permission.
+- Give access on the Access page only. A new permission goes in `Permissions` and `lib/permissions.js`, in the group it belongs to, and in a preset where that job needs it.
 - `Permissions::OWNER_GIVES` is what an admin does not have by being one. Do not check a role to open anything of payroll.
 - Invites are single-use tokens. Do not put the token in a log.
 - New members join public channels only. Private, DM, and Timesheets membership is explicit.
@@ -58,10 +59,20 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - What an attendance day means (late, absent, overtime) comes from `AttendanceTally`, so payroll and the attendance export agree.
 - No formula that a person types is run. A new way to work out a pay item is a method in the calculator.
 
+## Assets
+
+- Who has an asset and where it is changes only through `AssetService` and `GatePasses`, inside their lock, and each change writes an `asset_events` row. Never set `status`, `user_id` or `holder_name` in a controller, and never change or delete an event to put something right.
+- An asset that is out can only be received. Do not let it be given, retired or put on a second gate pass.
+- A new action asks for the one of `assets.*` it belongs to, through `allowed()`, which also refuses it while assets are off. Do not let `assets.manage` stand for the others.
+- A price, a repair cost and an invoice are shown and taken only with `assets.prices`. Pass it to the presenter; do not leave it to the page to hide them.
+- Someone without `assets.view` gets `AssetPresenter::mine` of their own assets and nothing else: no price, supplier, invoice, destination, or who has the others.
+- No price on the gate pass, in a push, a live event or the audit log. A push does not name the asset or the problem either.
+- Do not take money from anyone's pay for a lost or damaged asset. That is for the company to decide, under its own law.
+
 ## Assistant
 
 - No tool changes anything. A tool reads as the person who asks, or makes a suggestion that they confirm. Do not add one that writes, runs SQL, code or a command, opens a file, or calls an address the model gives.
-- Never a tool for: deleting anything, removing people, roles and permissions, invites, billing, payroll and anyone's pay, storage, API keys and tokens, exports, the audit log, correcting attendance, or the assistant's own settings.
+- Never a tool for: deleting anything, removing people, roles and permissions, invites, billing, assets and gate passes, payroll and anyone's pay, storage, API keys and tokens, exports, the audit log, correcting attendance, or the assistant's own settings.
 - A tool goes in `Toolbox` and in `AssistantTest::test_the_tools_are_exactly_these`. A new suggestion also needs its runner in `assistantActions.js`, which uses the API the app's own button uses.
 - Leave is decided by a person who may decide on that request, one card for each. The card has the days, what is left and the pay, and sends `over_days` with it, so an approval on old numbers is refused. The reason stays on the Leave page: not on the card, not to the model.
 - A lookup passes on named fields, never a whole answer. Not: ID, passport and visa numbers, addresses, birth dates, private contacts, documents, the reason or note of leave, whether leave was paid (their own aside), positions, IP addresses, invite links, or anything written in a chat.

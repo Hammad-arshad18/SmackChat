@@ -13,6 +13,7 @@ import {
 } from '@/ai';
 import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
+import AssetSettings from '@/components/AssetSettings.vue';
 import AssistantSettings from '@/components/AssistantSettings.vue';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
@@ -63,6 +64,7 @@ const allSections = [
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
     { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup' },
+    { id: 'assets', label: 'Assets', icon: 'pi pi-box', needs: 'assets.setup' },
     // Its set-up is for the owner and admins. Its button is for everyone, once it is on.
     { id: 'assistant', label: ASSISTANT, icon: 'tock-icon', shown: () => office.manages || Boolean(office.workspace?.assistant?.enabled) },
     { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
@@ -774,6 +776,8 @@ async function deleteAccount() {
                     <LeaveSettings v-else-if="current.id === 'leave'" />
 
                     <PayrollSettings v-else-if="current.id === 'payroll'" />
+
+                    <AssetSettings v-else-if="current.id === 'assets'" />
 
                     <AssistantSettings v-else-if="current.id === 'assistant'" />
 

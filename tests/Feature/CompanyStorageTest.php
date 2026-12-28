@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AssetFile;
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
@@ -195,7 +196,7 @@ class CompanyStorageTest extends TestCase
 
         $disk = $this->connected();
         $this->getJson($this->url('storage'))
-            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'photos' => 1, 'logo' => 1])
+            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'photos' => 1, 'logo' => 1])
             ->assertJsonPath('storage.files', 0);
 
         $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
@@ -246,6 +247,24 @@ class CompanyStorageTest extends TestCase
         $this->get($this->url("payroll/expenses/{$older}/receipt"))->assertOk()->assertHeader('Content-Type', 'image/png');
         // They hold the bucket: it cannot be given up while they are in it.
         $this->deleteJson($this->url('storage'))->assertConflict();
+    }
+
+    public function test_files_of_assets_go_to_the_bucket_and_older_ones_follow(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')->putJson($this->url('assets/settings'), ['enabled' => true])->assertOk();
+        $asset = $this->postJson($this->url('assets'), ['name' => 'Laptop'])->assertCreated()->json('asset.ref');
+        $send = fn () => $this->post($this->url("assets/{$asset}/files"), ['kind' => 'photo', 'file' => UploadedFile::fake()->image('laptop.png')], ['Accept' => 'application/json'])->assertCreated();
+        $send();
+        $disk = $this->connected();
+        $send();
+        $this->assertSame(['local', $disk], AssetFile::query()->orderBy('id')->pluck('disk')->all());
+        $this->getJson($this->url('storage'))->assertJsonPath('storage.waiting.assets', 1);
+
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->assertSame([$disk, $disk], AssetFile::query()->pluck('disk')->all());
+        $this->deleteJson($this->url('storage'))->assertConflict();
+        $this->deleteJson($this->url("assets/{$asset}"))->assertOk();
+        $this->assertSame([], Storage::disk($disk)->allFiles());
     }
 
     public function test_a_letterhead_goes_to_the_bucket_and_an_older_one_follows(): void

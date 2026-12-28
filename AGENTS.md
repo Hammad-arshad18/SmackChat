@@ -10,7 +10,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 
 - Sign in, or register with an email code (`AuthController`). A new account creates a workspace (`WorkspaceProvisioner`).
 - Roles: owner, admin, member. Owner runs billing and is on Timesheets from the start.
-- Extra access: the owner can give someone single permissions on top of the role (People → person → Extra access), for example HR reading everyone's attendance. Admins have all of them but payroll, which the owner gives to them like to anyone else. See "Permissions".
+- Extra access: the owner can give someone single permissions on top of the role (People → Access), for example HR reading everyone's attendance. Admins have all of them but payroll, which the owner gives to them like to anyone else. See "Permissions".
 - Channels: `public`, `private`, `dm` (slug `dm-{pair}`, `dm_key` is the two user ids), `attendance` (the Timesheets ledger).
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - A private channel can keep sending for chosen people (`channels.posting` = `everyone` or `chosen`, `channel_user.can_post`). See "Who can send".
@@ -19,6 +19,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
+- Assets (`AssetsView`, `AssetView`, `GatePassView`): what the company owns, who has it, and the gate passes it leaves the office with. Off until it is turned on in Settings. See "Assets".
 - Plans: `standard` keeps history `SMACKCHAT_RETENTION_DAYS` (90). `archive` is forever at `SMACKCHAT_ARCHIVE_PRICE_CENTS` (700) per person. Not a real card charge. `smackchat:prune-history` deletes old standard-plan rows.
 - Polls in public and private channels. See "Polls".
 - Calls: WebRTC audio/video from the header of a direct message. The server is only the switchboard. Channels have none: `SMACKCHAT_CHANNEL_CALLS` (`smackchat.channel_calls`, off) hides the buttons (`workspace.calls.channels`) and `POST /calls` answers 422 for a channel. Turned on, a channel has huddles: free `standard` is one-to-one, `archive` adds groups up to `SMACKCHAT_CALL_GROUP_LIMIT` (8). What this file says about huddles is for that case. In a DM the UI says "call"; in a channel it says "huddle". The callee gets an incoming screen laid out like a phone's own (full screen under 640px, a corner banner on wider screens) with round Decline and Accept buttons, a ringtone, a title flash, and a system notification when permitted. The ringtone is chosen in Settings (Marimba, Classic, Chime; `preferences.ringtone`) and drawn with Web Audio in `lib/ringtone.js`, so there is no audio file. The call stage has a full-screen toggle and a 45-second ring / 60-second no-answer timeout.
@@ -41,8 +42,12 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/leave` | `LeaveView.vue` |
 | `/w/:slug/payroll` | `PayrollView.vue`, while payroll is on (`payroll` in the router, enforced in `Shell.vue`). `?tab=` and `?person=` say what is open |
 | `/w/:slug/payroll/:payroll` | `PayrollRunView.vue`, needs `payroll.view` |
+| `/w/:slug/assets` | `AssetsView.vue`, while assets are on (`assets` in the router, enforced in `Shell.vue`). Tabs `?tab=all`, `passes` and `mine`; without `assets.view` only `mine` |
+| `/w/:slug/assets/:asset` | `AssetView.vue`, needs `assets.view` |
+| `/w/:slug/assets/passes/:pass` | `GatePassView.vue`, needs `assets.view` |
 | `/w/:slug/hours` | `HoursView.vue` |
 | `/w/:slug/members` | `MembersView.vue` |
+| `/w/:slug/members/access` | `AccessView.vue`, the owner only (`ownerOnly` in the router). `?person=` is who is open, `?by=permission` the other way around |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
 | `/w/:slug/assistant/:conversation?` | `AssistantView.vue`, while the assistant is on (`assistant` in the router, enforced in `Shell.vue`) |
 | `/w/:slug/settings` | `SettingsView.vue` |
@@ -70,7 +75,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 - Ably channel `smackchat:ws:{workspaceId}:ch:{channelId}`, event `message`. No `ABLY_KEY`: the open chat polls. That is expected.
 - Ably brings changes; polling is a slow safety net. Every repeated request goes through `createPoll` in `resources/js/lib/poll.js`, which waits longer after each failure and pauses a hidden tab. Hostinger allows 20 new database connections a second and puts a CAPTCHA in front of the site on a flood, so a tab must never ask a struggling server faster. An idle tab with Ably makes about 3 requests a minute, without it under 30.
 - An event is published after the change is saved (`DB::afterCommit` inside a transaction). Clients look as soon as they hear it, and a ring that came before its call was saved did not ring.
-- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `payroll.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
+- Workspace events on `smackchat:ws:{workspaceId}:events` (`AblyPublisher::announce`) carry no data, because every member hears them: `member.changed`, `channel.changed`, `attendance.changed`, `leave.changed`, `payroll.changed`, `assets.changed`, `assistant.changed`, `keys.needed` (a new device has no keys), `keys.shared`. Each client then asks for what it may see. A change people should see at once needs one of these.
 - The Ably pass names the channels it opens and runs out. `realtime.js` renews it (`authCallback`; the pass must have `issued` or Ably refuses it) and gets a new one before following a new channel. `realtimeConnected()` is true only while the line is open.
 - When a workspace cannot load, `Shell.vue` stays put and tries again, later each time. It goes to `/login` only when SmackChat itself answers 401, 403 or 404. Sending people there on a server error brought them straight back, dozens of times a second, and got the site blocked.
 - Huddle signals ride the same channel on event `call` (ring, joined, left, signal, ended). SDP/ICE rows live in `call_signals` and are also polled over HTTP, so calls work without Ably. The channel capability is unchanged; only the server publishes `call`. Signaling is not end to end: SDP/ICE is readable by the server and cleared when the call ends.
@@ -111,7 +116,7 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Router: `resources/js/router.js`
 Every stored file goes through `FileStore`, the only class that keeps, reads or deletes one. The rule is in `Rules.md`.
 
 - `storage_buckets` (`StorageBucket`) has a company's R2 bucket: account, bucket and both keys encrypted. One is `active`. `FileStore::diskFor($workspace)` gives its disk, `bucket:{id}`, or `local` while the company has none.
-- What a file's `disk` says: `bucket:{id}`, `local` (`storage/app/private`), or `r2`, the server's own bucket from `R2_*`, which holds backups, and chat files and photos from before companies had their own. Nothing new of a company goes to `r2`. Columns: `attachments.disk`, `attachment_uploads.disk`, `employee_documents.disk`, `expense_claims.disk`, `users.avatar_disk`, `workspaces.logo_disk`.
+- What a file's `disk` says: `bucket:{id}`, `local` (`storage/app/private`), or `r2`, the server's own bucket from `R2_*`, which holds backups, and chat files and photos from before companies had their own. Nothing new of a company goes to `r2`. Columns: `attachments.disk`, `attachment_uploads.disk`, `employee_documents.disk`, `expense_claims.disk`, `asset_files.disk`, `users.avatar_disk`, `workspaces.logo_disk`.
 - `GET|PUT|DELETE /workspaces/{slug}/storage` (`StorageSettingsController`), owner only. `BucketCheck` writes, reads and deletes a small file before keys are saved. New keys for the same bucket change its row; another bucket becomes a new one, and the former stays readable until it is empty. Disconnecting is 409 while files are in it or in a former one.
 - `direct` on a bucket: a browser got through to it (`POST` then `PUT …/storage/browser-check`), so its CORS policy is in place. Then `workspace.uploads.direct` is true and apps upload and download chat files straight. Otherwise files go through this server and still end up in the bucket. Employee documents, logos and photos always go through this server. `FileStore::response` asks the bucket once for a file: it is a 404 when there is none, so do not ask `exists` or `size` before it.
 - `smackchat:move-files` (every minute, `FileMover`) brings a company's older files into its bucket. A row points at the copy only after the copy was checked. Originals stay, listed in `stale_files`, until `smackchat:delete-old-copies`; deleting a file deletes its original as well. Moving, connecting and disconnecting lock the workspace row, so nothing is moved into a bucket that was just replaced. A source that does not answer is skipped and the rest goes on. A round with nothing but missing or failed files rests for an hour (`--now` does not wait).
@@ -144,10 +149,12 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 
 ## Permissions
 
-`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `payroll.view`, `payroll.manage`, `payroll.approve`, `payroll.export`, `payroll.setup`, `payroll.requests`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together.
+`App\Support\Permissions` lists what a member can be given: `attendance.view`, `attendance.export`, `attendance.correct`, `attendance.setup`, `timesheets.manage`, `schedule.manage`, `leave.manage`, `people.invite`, `people.remove`, `employees.view`, `employees.edit`, `employees.documents`, `payroll.view`, `payroll.manage`, `payroll.approve`, `payroll.export`, `payroll.setup`, `payroll.requests`, `assets.view`, `assets.manage`, `assets.assign`, `assets.passes`, `assets.prices`, `assets.setup`, `chat.moderate`, `workspace.manage`. The words people see are in `resources/js/lib/permissions.js`; change both together (`PermissionsTest` compares them).
+
+- The Access page (`AccessView.vue`) is where the owner gives and takes them: by person, or by permission to see who can do a thing. `PRESETS` in `lib/permissions.js` are sets to start from (HR, Accountant, Storekeeper, Security desk). They fill in the switches and are stored nowhere: a changed preset changes nobody.
 
 - `workspace_members.permissions` (JSON) holds only what was given. Owners have all of them without it, and admins all but `Permissions::OWNER_GIVES` (payroll), which the owner can give to an admin too. `PUT /members/{user}/permissions` replaces the list; owner only, for members and admins, written to the audit log. For an admin anything outside `OWNER_GIVES` is a 422.
-- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`; every payroll permission but `payroll.requests` brings `payroll.view`. A role change clears the list, so an old set never comes back.
+- `attendance.export` and `attendance.correct` bring `attendance.view`; `employees.edit` and `employees.documents` bring `employees.view`; every payroll permission but `payroll.requests` brings `payroll.view`; every assets permission but `assets.setup` brings `assets.view`. A role change clears the list, so an old set never comes back.
 - `leave.manage` opens leave types and quotas. It does not choose approvers (owner and admins do) and does not show other people's requests.
 - The assistant's settings are for the owner and admins (`requireManager`) and are not a permission: they decide where the company's data goes and what it pays.
 - Billing, roles, permissions, offices and tokens, the place rule, and the Ably key stay with the owner. The audit log stays with owner and admin.
@@ -263,6 +270,25 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - The PDF (`payslip.blade.php`, `PayslipPdf`) is made by dompdf each time and never kept. It shows only the last four characters of the account number, and says so while the payroll is not approved. Text is in Helvetica, or whole in DejaVu Sans when Helvetica lacks a letter. Arabic letters are not joined and Chinese and Japanese ones are missing.
 - Payroll is never pruned. Leaving the workspace keeps all of it. Deleting an account deletes terms, bank details, loans, expenses and receipts; finished payslips stay, with the name (`payslips.name`) and no `user_id`.
 
+## Assets
+
+`AssetController` and `GatePassController`, under `/workspaces/{slug}/assets` and `/gate-passes`. Off until someone with `assets.setup` turns it on (`asset_settings`, `GET|PUT /assets/settings`, Settings → Assets). While it is off everything but the settings is a 404, `GET /members/{user}/assets` is an empty list, nobody is reminded, and nothing is deleted. The menu shows it to people with `assets.view`, and to others while they have something. `AssetService` changes who has an asset, `GatePasses` lets it out and back in; each change locks the workspace row (`AssetService::locked`).
+
+- Permissions, each for its own part: `assets.view` reads assets and gate passes, the PDF included; `assets.manage` adds and edits, settles problems, retires and deletes; `assets.assign` gives and takes back; `assets.passes` makes and receives gate passes; `assets.prices` sees and enters prices, repair costs and invoices. Someone with `assets.passes` alone can give an asset back only to whoever had it, or put it into stock. A request with a price from someone without `assets.prices` is a 403, so they cannot overwrite what they do not see; send neither `price` nor `currency`.
+- `assets.status` is `stock`, `in_use`, `out` (on an open gate pass) or `retired` (`sold`, `scrapped`, `lost`, `other`). Nobody sets it by hand: giving, taking back, a gate pass and retiring do.
+- `user_id` and `holder_name` are who has it. They stay while it is out, so it goes back to them. The name is kept beside the account: someone who left, or deleted their account, still has to return it (`Asset::toReturn`). Removing a person is never blocked by it; the dialog lists what they have (`GET /members/{user}/assets`).
+- `asset_events` is the history. Rows are added, never changed. `happened_on` is the day a person gave, today or earlier. A follow-up on a gate pass is an event of type `note` without an asset.
+- A gate pass (`GP-0001`, counted for each workspace) has a reason: `repair`, `transfer` (to another office), `home`, `sold`, `scrapped`, `other`. `GatePass::comesBack` says which come back; whoever makes an `other` one chooses. What does not come back is retired at once and the pass is closed.
+- There is no separate repair: it is a gate pass with that reason. `POST …/receive` takes some or all of the items with an `outcome` (`fixed` or `not_fixed` for a repair, else `back`; `sold`, `scrapped`, `lost` for what stays away), who gets each (`user_id`, or null for stock) and what the repair cost. The pass closes with the last item. `not_fixed` keeps the problem on the asset.
+- `POST …/cancel` is for a pass made by mistake, while nothing of it came back: everything goes back to who had it.
+- The person who has an asset can report a problem, with a photo. `assets.problem` is the open one; it is cleared by a repair that worked or by "Solved".
+- `smackchat:remind-gate-passes` (hourly) pushes once for each promised date, from 8 in the morning of the day after. A new date is a new reminder.
+- The count in the menu (`assets.waiting` in `GET /workspaces/{slug}` and `GET /members`) is open problems (`assets.manage`), things to be returned by people who left (`assets.assign`), and late gate passes (`assets.passes`). The pushes go to the same people.
+- Prices are whole numbers of the currency's smallest unit (`Money`), with the currency beside them, and not encrypted: they say nothing about a person. Without `assets.prices` they are null and invoices are not listed. `AssetPresenter::mine` is everything someone without `assets.view` gets, of their own assets.
+- Files: `asset_files`, `photo` (its holder sees it too) or `paper` (an invoice, for `assets.prices` only), 10 MB, `assets/{workspace}/{asset}` in the company's bucket.
+- The gate pass PDF (`GatePassPdf`, `gate-pass.blade.php`) is made each time and never kept. It has lines to sign for the issuer, the carrier and security, and no prices. `Paper` is what it shares with the payslip.
+- An asset can be deleted only while it has no history. Assets are never pruned.
+
 ## Assistant
 
 A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are in `Rules.md`.
@@ -301,7 +327,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | People | `MemberController`, `InvitationController` |
 | Employee records | `EmployeeController`, `EmployeeRecord`, `EmployeeDocument`, `EmployeeView.vue`, `resources/js/lib/employees.js` |
 | Reading documents | `DocumentScan.vue`, `resources/js/lib/scan.js`, `scanPage.js`, `identity.js` |
-| Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `MembersView.vue` |
+| Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `AccessView.vue`, `AccessSwitches.vue` |
 | Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `AttendanceTally`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
 | Attendance exports | `AttendanceWorkbook`, `MachineWorkbook`, `app/Support/XlsxFile.php`, `XlsxSheet.php` |
 | Changing who is on a machine | `BiotimeCommands`, `BiotimeCommand`, `MachineAccessController`, `MachineAccess.vue`, `MachineOffices.vue`, `resources/js/lib/machine.js` |
@@ -309,6 +335,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Schedule | `ScheduleController`, `SpecialHours`, `SpecialHours.vue`, `resources/js/lib/schedule.js` |
 | Leave | `LeaveController`, `LeaveSettingsController`, `LeaveService`, `LeaveBalances`, `LeaveCalendar`, `LeavePlanner`, `app/Support/LeaveLedger.php`, `LeaveView.vue`, `LeaveSettings.vue`, `resources/js/lib/leave.js` |
 | Payroll | `app/Services/Payroll/*`, `PayrollCalculator`, `PayrollRules`, `PayPeriods`, `Money`, `PayrollView.vue`, `PayrollRunView.vue`, `resources/js/components/payroll/*`, `PayrollSettings.vue`, `resources/js/lib/payroll.js`, `resources/views/payslip.blade.php` |
+| Assets | `AssetController`, `GatePassController`, `AssetSettingsController`, `AssetSettings.vue`, `app/Services/Assets/*`, `Paper`, `AssetsView.vue`, `AssetView.vue`, `GatePassView.vue`, `resources/js/components/assets/*`, `resources/js/assets.js`, `resources/js/lib/assets.js`, `resources/views/gate-pass.blade.php` |
 | Office presence | `OfficePresence`, `OfficeNetwork`, `resources/js/lib/place.js` |
 | Billing | `BillingController`, `config/smackchat.php` |
 | Push | `PushController`, `resources/js/push.js`, `PushPayloads` |
@@ -317,7 +344,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 
@@ -335,7 +362,7 @@ Serve is often `127.0.0.1:8001` when `:8000` is another app. Vite is port 5173. 
 ## Production ops
 
 - `PRODUCTION.md` is the launch checklist. Read it before the first customer.
-- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` and `smackchat:close-polls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:show-payslips` (hourly, on payday), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
+- Cron: `* * * * * php artisan schedule:run` runs history pruning, audit retention, `smackchat:sweep-calls` and `smackchat:close-polls` (every minute), `smackchat:build-attendance`, `smackchat:close-days` and `smackchat:check-connectors` (attendance machines), `smackchat:show-payslips` (hourly, on payday), `smackchat:remind-gate-passes` (hourly), `smackchat:move-files` (older files into each company's bucket), and `smackchat:backup` (dump + files of this server, to `backups/` in the server's own R2 bucket; only the newest is kept). Without `R2_*`, or while R2 is away, backups stay in `storage/app/backups`.
 - No trusted proxy by default. Add real proxy IPs in `bootstrap/app.php`; never `'*'` (office presence and rate limits read the client IP).
 - `SECURITY`: password reset at `/api/forgot-password` and `/api/reset-password`; account export/delete at `/api/me/export` and `DELETE /api/me`; audit at `GET /api/workspaces/{slug}/audit` (owner/admin).
 - Tests: `SecurityTest` covers proxy spoofing, login lockout, reset, Ably capability, audit, export, deletion, backup, health.

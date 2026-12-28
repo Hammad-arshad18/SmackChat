@@ -240,6 +240,13 @@ class PermissionsTest extends TestCase
         }
     }
 
+    /** Both say it in their own words, and one that is missing there can never be given. */
+    public function test_the_app_offers_exactly_the_permissions_there_are(): void
+    {
+        preg_match_all("/\\{ key: '([a-z]+\\.[a-z]+)'/", (string) file_get_contents(resource_path('js/lib/permissions.js')), $offered);
+        $this->assertEqualsCanonicalizing(Permissions::ALL, $offered[1]);
+    }
+
     public function test_what_belongs_to_the_owner_stays_there(): void
     {
         $this->give(Permissions::ALL);
