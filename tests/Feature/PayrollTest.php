@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\View;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -455,6 +456,39 @@ class PayrollTest extends TestCase
         $pdf = $this->actingAs($this->worker)->get($this->path("payslips/{$slip['ref']}/pdf"))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringContainsString('no-store', $pdf->headers->get('Cache-Control'));
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
+    }
+
+    public function test_the_pdf_has_the_figures_and_only_the_end_of_the_account_number(): void
+    {
+        $this->rules(['deduct_late' => true]);
+        $this->salary($this->worker, 420_000);
+        $this->as($this->owner, 'PUT', "people/{$this->worker->id}/account", ['method' => 'bank', 'account_name' => 'Wade Watts', 'account_number' => 'AE070331234567890123456', 'bank' => 'First Bank'])->assertOk();
+        $this->attended($this->worker, '2026-11-03', 420, ['check_in_at' => '2026-11-03 06:00:00']); // An hour late.
+        $this->entry($payroll = $this->draft(), ['kind' => 'deduction', 'label' => 'Łódź <b>trip</b>', 'amount' => 10_000]);
+        $seen = [];
+        View::composer('payslip', function ($view) use (&$seen) {
+            $seen = $view->getData();
+        });
+        $open = function (array $payroll) use (&$seen): string {
+            $this->actingAs($this->owner)->get($this->path("payslips/{$this->slipOf($payroll, $this->worker)['ref']}/pdf"))->assertOk();
+
+            return view('payslip', $seen)->render();
+        };
+
+        $payroll = $this->as($this->owner, 'GET', 'runs/'.$payroll['ref'])->json('payroll');
+        $this->assertStringContainsString('Draft, not approved yet', $open($payroll));
+
+        $html = $open($this->approved($payroll));
+        $this->assertStringNotContainsString('Draft', $html);
+        $this->assertStringContainsString('First Bank ••••3456', $html);
+        $this->assertStringNotContainsString('0331234', $html);
+        $this->assertStringContainsString('Łódź &lt;b&gt;trip&lt;/b&gt;', $html);
+        $this->assertSame(['Earnings', 'Time not worked', 'Deductions'], $seen['parts']->pluck('title')->all());
+        $this->assertSame([null, ['Gross pay', 417_500], ['Total deductions', 10_000]], $seen['parts']->pluck('sum')->all());
+        // The summary adds up to what is paid.
+        $this->assertSame(['Earnings' => 420_000, 'Time not worked' => -2_500, 'Deductions' => -10_000], $seen['summary']);
+        $this->assertSame($seen['totals']['net'], array_sum($seen['summary']));
+        $this->assertSame(['Days worked' => '1 day', 'Hours worked' => '7h', 'Absent' => '20 days', 'Late' => '1h'], $seen['time']);
     }
 
     // ---- helpers -----------------------------------------------------------------------------

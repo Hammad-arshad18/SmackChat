@@ -33,7 +33,10 @@ class ClaudeProvider implements ChatProvider
 
     public function ask(ChatRequest $request, callable $onText): ChatReply
     {
-        $messages = array_map(fn (array $message) => ['role' => $message['role'], 'content' => $message['text']], $request->history);
+        $messages = array_map(fn (array $message) => ['role' => $message['role'], 'content' => isset($message['image']) ? [
+            ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => 'image/jpeg', 'data' => $message['image']]],
+            ['type' => 'text', 'text' => $message['text']],
+        ] : $message['text']], $request->history);
 
         foreach ($request->rounds as $round) {
             // Whole, thinking included: it is only valid the way it came.

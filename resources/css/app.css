@@ -13300,6 +13300,126 @@ body:has(.call-dock) .tock-button.right {
     font-size: 0.74rem;
 }
 
+.design-head > .p-button {
+    flex: none;
+    white-space: nowrap;
+}
+
+.design-studio {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 22px;
+}
+
+.design-preview {
+    position: sticky;
+    top: 0;
+    margin: 0;
+}
+
+.design-preview canvas {
+    display: block;
+    width: 100%;
+    /* The shape of a page while there is none yet. */
+    aspect-ratio: 210 / 297;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+}
+
+.design-preview[aria-busy='true'] canvas {
+    opacity: 0.55;
+}
+
+.design-preview .pi-spinner {
+    position: absolute;
+    top: 38%;
+    left: calc(50% - 16px);
+    color: var(--primary);
+    font-size: 32px;
+}
+
+.design-preview figcaption {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 0.76rem;
+    text-align: center;
+}
+
+.design-preview .design-problem {
+    color: var(--danger);
+}
+
+.design-choices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.design-ai {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--surface-2);
+}
+
+.design-ai small {
+    color: var(--muted-strong);
+    font-size: 0.75rem;
+    line-height: 1.45;
+}
+
+.design-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.86rem;
+}
+
+.design-colour {
+    width: 54px;
+    height: 32px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.design-margins {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.design-margins legend {
+    margin-bottom: 8px;
+    padding: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+@media (max-width: 760px) {
+    .design-head {
+        flex-direction: column;
+    }
+
+    .design-studio {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .design-preview {
+        position: static;
+    }
+}
+
 .dialog-actions .push-left {
     margin-right: auto;
 }

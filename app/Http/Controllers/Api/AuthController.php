@@ -19,6 +19,7 @@ use App\Models\ExpenseClaim;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\Message;
+use App\Models\PayslipDesign;
 use App\Models\PushSubscription;
 use App\Models\RegistrationChallenge;
 use App\Models\StorageBucket;
@@ -381,6 +382,7 @@ class AuthController extends ApiController
             ->concat($theirs(AttachmentUpload::query())->get(['disk', 'path']))
             ->concat($documents)
             ->concat($receipts)
+            ->concat(PayslipDesign::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
             ->map(fn ($file) => [$file->disk, $file->path])
             ->concat($ownedAlone->where('logo_path', '!=', null)->map(fn (Workspace $workspace) => [$workspace->logo_disk, $workspace->logo_path]))
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))

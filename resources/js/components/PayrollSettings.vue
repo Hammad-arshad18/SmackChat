@@ -4,6 +4,7 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MoneyField from '@/components/MoneyField.vue';
+import PayslipDesign from '@/components/PayslipDesign.vue';
 import { currencies, FREQUENCIES, ITEM_KINDS, itemSummary, labelOf } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { shortDay } from '@/lib/employees';
@@ -370,6 +371,8 @@ const itemDetail = (row) => [
                 <Button v-for="row in unused" :key="row.name" :label="row.name" size="small" severity="secondary" outlined @click="openItem(null, row)" />
             </div>
         </section>
+
+        <PayslipDesign v-if="office.can('payroll.setup')" />
 
         <section v-for="group in groups" :key="group.title" class="panel settings-card">
             <header class="settings-card-head">

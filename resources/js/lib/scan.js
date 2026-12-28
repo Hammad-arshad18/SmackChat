@@ -7,10 +7,8 @@
 import coreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import workerUrl from 'tesseract.js/dist/worker.min.js?url';
 import languageUrl from '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz?url';
-import jbig2Url from 'pdfjs-dist/wasm/jbig2.wasm?url';
-import openjpegUrl from 'pdfjs-dist/wasm/openjpeg.wasm?url';
-import qcmsUrl from 'pdfjs-dist/wasm/qcms_bg.wasm?url';
 import { foundAnything, readFacts } from '@/lib/identity';
+import { drawn, drawPdfPage, isPdf, openPdf, PdfError } from '@/lib/pdf';
 import { PAGE_SIZE, readPage } from '@/lib/scanPage';
 
 export const SCAN_TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
@@ -25,7 +23,7 @@ const START_PATIENCE = 120000;
 /** A problem whose words are meant for the person. */
 class ScanError extends Error {}
 
-export const scanProblem = (error) => (error instanceof ScanError ? error.message : 'This file could not be read here. Type the details in, or try a clearer photo.');
+export const scanProblem = (error) => (error instanceof ScanError || error instanceof PdfError ? error.message : 'This file could not be read here. Type the details in, or try a clearer photo.');
 
 /** One reader for a batch of files. `close` stops it, also in the middle of a page. */
 export function createReader() {
@@ -108,21 +106,6 @@ function inTime(work, patience, words) {
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-
-function drawn(width, height, draw) {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width);
-    canvas.height = Math.round(height);
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.imageSmoothingQuality = 'high';
-    draw(context);
-
-    return canvas;
-}
-
 async function pictureOf(file) {
     let picture;
     try {
@@ -142,27 +125,6 @@ async function pictureOf(file) {
 /* PDF                                                                 */
 /* ------------------------------------------------------------------ */
 
-const PDF_FILES = { 'jbig2.wasm': jbig2Url, 'openjpeg.wasm': openjpegUrl, 'qcms_bg.wasm': qcmsUrl };
-
-/** PDF.js asks for its decoders by name, and the build gives them other names. */
-class PdfFiles {
-    async fetch({ filename }) {
-        if (!PDF_FILES[filename]) throw new Error(`${filename} is not part of the build`);
-
-        return new Uint8Array(await (await fetch(PDF_FILES[filename])).arrayBuffer());
-    }
-}
-
-async function openPdf(file) {
-    const [pdfjs, { default: PdfWorker }] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.min.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker')]);
-    pdfjs.GlobalWorkerOptions.workerPort ??= new PdfWorker();
-    try {
-        return await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), BinaryDataFactory: PdfFiles, useWorkerFetch: false, wasmUrl: '/' }).promise;
-    } catch (error) {
-        throw new ScanError(error?.name === 'PasswordException' ? 'This PDF is locked with a password. Upload a photo of the document instead.' : 'This PDF could not be opened. Try a photo of the document instead.');
-    }
-}
-
 /** The text of a page, line by line: PDF.js gives pieces with a place on the page. */
 async function textOf(page) {
     const { items } = await page.getTextContent();
@@ -180,11 +142,4 @@ async function textOf(page) {
         .join('\n');
 }
 
-async function drawPage(page) {
-    const size = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: PAGE_SIZE / Math.max(size.width, size.height) });
-    const canvas = drawn(viewport.width, viewport.height, () => {});
-    await page.render({ canvas, viewport }).promise;
-
-    return canvas;
-}
+const drawPage = (page) => drawPdfPage(page, PAGE_SIZE);

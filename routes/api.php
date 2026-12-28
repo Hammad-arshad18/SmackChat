@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\PayRequestsController;
 use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\PayrollSettingsController;
+use App\Http\Controllers\Api\PayslipDesignController;
 use App\Http\Controllers\Api\PayTermsController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
@@ -232,6 +233,13 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::put('/items/order', [PayrollSettingsController::class, 'orderItems'])->middleware('throttle:presence');
             Route::put('/items/{item}', [PayrollSettingsController::class, 'updateItem'])->whereNumber('item')->middleware('throttle:presence');
             Route::delete('/items/{item}', [PayrollSettingsController::class, 'destroyItem'])->whereNumber('item')->middleware('throttle:presence');
+
+            Route::get('/designs', [PayslipDesignController::class, 'show']);
+            Route::post('/designs', [PayslipDesignController::class, 'store'])->middleware('throttle:uploads');
+            Route::post('/designs/{design}/ask', [PayslipDesignController::class, 'ask'])->whereNumber('design')->middleware('throttle:assistant');
+            Route::post('/designs/{design}/preview', [PayslipDesignController::class, 'preview'])->whereNumber('design')->middleware('throttle:messages');
+            Route::post('/designs/{design}/use', [PayslipDesignController::class, 'activate'])->whereNumber('design')->middleware('throttle:presence');
+            Route::delete('/designs/{design}', [PayslipDesignController::class, 'destroy'])->whereNumber('design')->middleware('throttle:presence');
 
             Route::get('/people', [PayTermsController::class, 'index']);
             Route::get('/people/{user}', [PayTermsController::class, 'show'])->whereNumber('user');

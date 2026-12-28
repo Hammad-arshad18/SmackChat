@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
+use App\Models\PayslipDesign;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
 use App\Models\User;
@@ -194,7 +195,7 @@ class CompanyStorageTest extends TestCase
 
         $disk = $this->connected();
         $this->getJson($this->url('storage'))
-            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'photos' => 1, 'logo' => 1])
+            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'photos' => 1, 'logo' => 1])
             ->assertJsonPath('storage.files', 0);
 
         $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
@@ -245,6 +246,27 @@ class CompanyStorageTest extends TestCase
         $this->get($this->url("payroll/expenses/{$older}/receipt"))->assertOk()->assertHeader('Content-Type', 'image/png');
         // They hold the bucket: it cannot be given up while they are in it.
         $this->deleteJson($this->url('storage'))->assertConflict();
+    }
+
+    public function test_a_letterhead_goes_to_the_bucket_and_an_older_one_follows(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')->putJson($this->url('payroll/settings'), ['enabled' => true])->assertOk();
+        $send = fn () => $this->letterhead()->json('designs');
+        $this->postJson($this->url("payroll/designs/{$send()[0]['id']}/use"))->assertOk();
+        $disk = $this->connected();
+        $send();
+        $this->assertSame(['local', $disk], PayslipDesign::query()->orderBy('id')->pluck('disk')->all());
+
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $this->assertSame([$disk, $disk], PayslipDesign::query()->pluck('disk')->all());
+        $this->postJson($this->url('payroll/designs/'.PayslipDesign::query()->min('id').'/preview'))->assertOk();
+        $this->deleteJson($this->url('storage'))->assertConflict();
+
+        // It goes with the company.
+        $this->workspace->members()->detach($this->member->id);
+        $this->deleteJson('/api/me', ['password' => 'password'])->assertOk();
+        $this->artisan('smackchat:prune-history')->assertSuccessful();
+        $this->assertSame([], Storage::disk($disk)->allFiles('letterheads'));
     }
 
     public function test_an_original_that_could_not_be_deleted_is_deleted_at_night(): void
@@ -616,6 +638,16 @@ class CompanyStorageTest extends TestCase
     }
 
     /** One of each: a chat file, a document, a logo and a photo. */
+    private function letterhead(): TestResponse
+    {
+        $page = imagecreatetruecolor(700, 990);
+        imagefill($page, 0, 0, 0xFFFFFF);
+        ob_start();
+        imagepng($page);
+
+        return $this->post($this->url('payroll/designs'), ['letterhead' => UploadedFile::fake()->createWithContent('letterhead.png', (string) ob_get_clean())], ['Accept' => 'application/json'])->assertCreated();
+    }
+
     private function addEverything(): void
     {
         $send = fn (string $url, array $data) => $this->actingAs($this->owner, 'sanctum')->post($url, $data, ['Accept' => 'application/json'])->assertSuccessful();

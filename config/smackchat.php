@@ -106,6 +106,7 @@ return [
         'history_messages' => 30,
         'history_characters' => 60000,
 
+        // `sees`: the model takes pictures, such as a letterhead to lay payslips out on.
         'providers' => [
             'claude' => [
                 'name' => 'Claude',
@@ -113,8 +114,8 @@ return [
                 'url' => env('SMACKCHAT_ASSISTANT_CLAUDE_URL') ?: 'https://api.anthropic.com',
                 'key_url' => 'https://platform.claude.com/settings/keys',
                 'models' => [
-                    'claude-haiku-5-5' => ['name' => 'Haiku 5.5', 'note' => 'Quick answers at the lowest cost'],
-                    'claude-opus-5-6' => ['name' => 'Opus 5.6', 'note' => 'Best at harder questions. Costs more', 'fallbacks' => true],
+                    'claude-haiku-5-5' => ['name' => 'Haiku 5.5', 'note' => 'Quick answers at the lowest cost', 'sees' => true],
+                    'claude-opus-5-6' => ['name' => 'Opus 5.6', 'note' => 'Best at harder questions. Costs more', 'fallbacks' => true, 'sees' => true],
                 ],
             ],
             'openai' => [
@@ -123,8 +124,8 @@ return [
                 'url' => env('SMACKCHAT_ASSISTANT_OPENAI_URL') ?: 'https://api.openai.com/v1',
                 'key_url' => 'https://platform.openai.com/api-keys',
                 'models' => [
-                    'gpt-6-luna' => ['name' => 'GPT-6 Luna', 'note' => 'Quick answers at the lowest cost'],
-                    'gpt-6.3-astra' => ['name' => 'GPT-6.3 Astra', 'note' => 'Best at harder questions. Costs more'],
+                    'gpt-6-luna' => ['name' => 'GPT-6 Luna', 'note' => 'Quick answers at the lowest cost', 'sees' => true],
+                    'gpt-6.3-astra' => ['name' => 'GPT-6.3 Astra', 'note' => 'Best at harder questions. Costs more', 'sees' => true],
                 ],
             ],
             'opencode' => [

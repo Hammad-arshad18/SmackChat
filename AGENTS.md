@@ -231,7 +231,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 
 ## Payroll
 
-`PayrollSettingsController`, `PayTermsController`, `PayrollController`, `PayRequestsController` and `MyPayController`, under `/workspaces/{slug}/payroll`. All but `GET|PUT settings` is a 404 while it is off. No country is built in: the company enters its own taxes, contributions and rates. SmackChat never moves money; it makes the payment list and notes what was paid.
+`PayrollSettingsController`, `PayslipDesignController`, `PayTermsController`, `PayrollController`, `PayRequestsController` and `MyPayController`, under `/workspaces/{slug}/payroll`. All but `GET|PUT settings` is a 404 while it is off. No country is built in: the company enters its own taxes, contributions and rates. SmackChat never moves money; it makes the payment list and notes what was paid.
 
 - An amount is a whole number of the currency's smallest unit everywhere, in the API too (`app/Support/Money.php`, `lib/payroll.js`: 0, 2 or 3 decimals). Every amount, bank detail, reason and note is an encrypted column, so totals are added up in PHP.
 - `PayrollCalculator` works out one payslip from what it is given and knows no database. Order: basic pay and time not worked, earnings, deductions before tax, tax and deductions after it, expenses, loans. A salary and a fixed item are per month; a shorter period gets its share (`PayPeriods::share`).
@@ -246,7 +246,9 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - A final settlement (`kind: settlement`) starts after the last payroll that has the person, ends on their last day, and adds unused leave, end-of-service pay by the company's own steps, and what is left of loans. It works for someone who already left the workspace.
 - Loans and expenses: asked for by everyone, decided with `payroll.requests`, which shows no salaries. Only the owner decides on their own.
 - People never change their own bank details. Whoever has `payroll.manage` sees and changes them; others with `payroll.view` get the last four characters.
-- The PDF is made by dompdf each time and never kept. Its fonts do not join Arabic letters.
+- A company can put payslips on its own letterhead (`payslip_designs`, `PayslipDesign`, Settings → Payroll → Payslip design, `/payroll/designs`, needs `payroll.setup`). The browser makes a picture of a PDF's first page; `Letterhead` stores it as a JPEG and measures the empty part of the page and its main colour. A design is only margins, colour, font, look, title side and whether to print the company name (`PayslipDesign::changed` checks them all). One is in use at most, one waits beside it, and nothing changes on a payslip before `POST …/use`. Payslips that are opened again are on the letterhead of now.
+- `POST …/designs/{id}/ask` lets the company's own AI (the provider and key of Tock) choose the design. `PayslipDesigner` sends the letterhead, the measurements and what the person typed, or no picture when the model has no `sees` in `config/smackchat.php`. It cannot go below the measured margins, writes nothing on the page, and counts as one of the person's daily messages.
+- The PDF (`payslip.blade.php`, `PayslipPdf`) is made by dompdf each time and never kept. It shows only the last four characters of the account number, and says so while the payroll is not approved. Text is in Helvetica, or whole in DejaVu Sans when Helvetica lacks a letter. Arabic letters are not joined and Chinese and Japanese ones are missing.
 - Payroll is never pruned. Leaving the workspace keeps all of it. Deleting an account deletes terms, bank details, loans, expenses and receipts; finished payslips stay, with the name (`payslips.name`) and no `user_id`.
 
 ## Assistant
