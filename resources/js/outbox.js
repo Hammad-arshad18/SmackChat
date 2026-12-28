@@ -64,6 +64,7 @@ export function startOutbox(office, userId, onRefused) {
                     sender_id: userId,
                     parent_id: item.parentId,
                     attachment_ids: item.attachments.map((file) => file.id),
+                    poll: item.poll || undefined,
                 }, { timeout: GIVE_UP_AFTER });
 
                 return data;
@@ -117,8 +118,8 @@ export function stopOutbox() {
     shown.outbox = null;
 }
 
-export function sendMessage({ slug, channelId, label, parentId = null, document, attachments = [] }) {
-    active.outbox.add({ id: crypto.randomUUID(), slug, channelId, label, parentId, document, attachments, createdAt: new Date().toISOString() });
+export function sendMessage({ slug, channelId, label, parentId = null, document, attachments = [], poll = null }) {
+    active.outbox.add({ id: crypto.randomUUID(), slug, channelId, label, parentId, document, attachments, poll, createdAt: new Date().toISOString() });
     active.kick();
 }
 

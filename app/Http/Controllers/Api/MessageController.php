@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\FindsMessages;
 use App\Models\Channel;
 use App\Models\Message;
+use App\Models\Poll;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
@@ -18,9 +20,12 @@ use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 
 class MessageController extends ApiController
 {
+    use FindsMessages;
+
     /**
      * A piece of a conversation, or of one thread with `parent_id`. `peek` leaves it unread:
      * a client that knows what is really on the screen marks it read itself.
@@ -43,7 +48,7 @@ class MessageController extends ApiController
         ]);
 
         $messages = Message::query()
-            ->with(['user', 'reactions', 'attachments'])
+            ->with(Message::PRESENTED)
             ->where('channel_id', $model->id)
             ->retained($workspaceModel);
 
@@ -118,7 +123,7 @@ class MessageController extends ApiController
         }
 
         $rows = Message::query()
-            ->with(['user', 'reactions', 'attachments'])
+            ->with(Message::PRESENTED)
             ->whereIn('channel_id', $channels->keys())
             ->whereNull('deleted_at')
             ->retained($workspace)
@@ -177,6 +182,15 @@ class MessageController extends ApiController
             // Made by the phone's offline outbox so a resend finds the first copy.
             'client_id' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'sender_id' => ['nullable', 'integer'],
+            // A poll. Its question and options are in `sealed`; `options` are the random keys they have there.
+            'poll' => ['nullable', 'array'],
+            'poll.options' => ['required_with:poll', 'array', 'min:2', 'max:12'],
+            'poll.options.*' => ['string', 'distinct:strict', PollController::KEY],
+            'poll.max_choices' => ['sometimes', 'integer', 'between:0,12'],
+            'poll.anonymous' => ['sometimes', 'boolean'],
+            'poll.results' => ['sometimes', Rule::in([Poll::RESULTS_ALWAYS, Poll::RESULTS_VOTED, Poll::RESULTS_CLOSED])],
+            'poll.allow_add' => ['sometimes', 'boolean'],
+            'poll.closes_at' => ['nullable', 'date', 'before:+1 year'],
         ]);
         // A tab can hold a message of someone whose session was replaced by another person's.
         abort_if(isset($data['sender_id']) && (int) $data['sender_id'] !== $request->user()->id, 401, 'Someone else is signed in now.');
@@ -188,6 +202,7 @@ class MessageController extends ApiController
             $data['parent_id'] ?? null,
             $data['attachment_ids'] ?? [],
             $data['client_id'] ?? null,
+            $data['poll'] ?? null,
         );
 
         return response()->json($payload, ($payload['replayed'] ?? false) ? 200 : 201);
@@ -258,7 +273,7 @@ class MessageController extends ApiController
 
         // For chats that catch up with `since`: a reaction changes the message it is on.
         $message->touch();
-        $message->load(['user', 'reactions', 'attachments', 'channel']);
+        $message->load([...Message::PRESENTED, 'channel']);
         $presenter = app(MessagePresenter::class);
         $payload = [
             'event' => 'message.reacted',
@@ -268,17 +283,5 @@ class MessageController extends ApiController
         $ably->publish($message->channel->workspace_id, $message->channel_id, $payload);
 
         return response()->json($payload);
-    }
-
-    private function guardMessage(Request $request, Message $message, ChannelAccess $access): void
-    {
-        $workspace = $this->workspace($request);
-        $message->loadMissing('channel');
-        abort_unless($message->channel && $message->channel->workspace_id === $workspace->id, 404);
-        $access->assertCanView($message->channel, $request->user());
-
-        if (! $workspace->retainsForever() && $message->created_at->lt(now()->subDays(config('smackchat.retention_days')))) {
-            abort(404);
-        }
     }
 }

@@ -6,9 +6,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Message extends Model
 {
+    /** What `MessagePresenter` shows. Load it before presenting more than one. */
+    public const PRESENTED = ['user', 'reactions', 'attachments', 'poll.options', 'poll.votes'];
+
     protected $fillable = [
         'channel_id',
         'user_id',
@@ -60,6 +64,11 @@ class Message extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(Attachment::class);
+    }
+
+    public function poll(): HasOne
+    {
+        return $this->hasOne(Poll::class);
     }
 
     /** Counts the replies people can still read, after one was posted, deleted or pruned. */

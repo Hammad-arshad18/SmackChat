@@ -34,7 +34,8 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Conversations:** public and private channels, direct messages, threads, reactions, read receipts and drafts.
 - **Announcement-style channels:** limit who can send in a private channel.
-- **Calls:** one-to-one audio and video, with group huddles on the archive plan.
+- **Polls:** one or several choices, anonymous if wanted, with a closing time, in public and private channels.
+- **Calls:** one-to-one audio and video in direct messages.
 - **Offline sending:** messages wait without a connection and go out in order when it returns.
 - **Search:** <kbd>⌘</kbd> <kbd>K</kbd> finds people, conversations, actions and messages.
 - **Notifications:** web push in the browser, and native push for iOS and Android.
@@ -173,6 +174,7 @@ Not everything is end-to-end encrypted:
 | --- | --- |
 | Messages people write | End-to-end encrypted |
 | Welcome posts and timesheet entries | Written by the server, encrypted at rest |
+| Polls | The question and options are end-to-end encrypted. The server can read the votes |
 | Attachments, photos and employee documents | Private storage, readable by the server |
 | ID, passport and visa numbers, home address | Encrypted at rest |
 | Call audio and video | Peer to peer over WebRTC. The server can read the signaling |
@@ -231,13 +233,13 @@ The server needs one cron entry:
 * * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-It runs backups, history pruning, attendance processing, call cleanup and file moves. Work through [PRODUCTION.md](PRODUCTION.md) before the first customer.
+It runs backups, history pruning, attendance processing, call cleanup, closing polls and file moves. Work through [PRODUCTION.md](PRODUCTION.md) before the first customer.
 
 ### Plans
 
-| Plan | Message history | Calls |
-| --- | --- | --- |
-| Standard | 90 days | One-to-one |
-| Archive | Kept forever | Groups of up to 8 |
+| Plan | Message history |
+| --- | --- |
+| Standard | 90 days |
+| Archive | Kept forever |
 
 The archive plan is listed at $7 per person each month. Billing is not connected to a payment provider: changing the plan charges nobody.

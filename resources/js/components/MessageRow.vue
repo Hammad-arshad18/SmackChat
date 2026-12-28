@@ -1,6 +1,8 @@
 <script setup>
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
+import PollCard from '@/components/PollCard.vue';
+import { ballotOf } from '@/lib/ballot';
 import { formatClock, timeAgo } from '@/time';
 
 /** One message of a conversation. It is its own component so that a change to one does not draw all of them again. */
@@ -47,10 +49,11 @@ defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove', 'read
                 <span v-if="message.edited_at" class="edited">edited</span>
             </div>
 
-            <div class="msg-bubble" :class="{ 'is-emoji-only': emojiOnly }">
+            <div class="msg-bubble" :class="{ 'is-emoji-only': emojiOnly, 'has-poll': ballotOf(message) }">
                 <p v-if="message.deleted" class="deleted-copy">This message was deleted.</p>
                 <template v-else>
-                    <MessageBody v-if="message.document" :node="message.document" />
+                    <PollCard v-if="ballotOf(message)" :message="message" :can-post="canPost" />
+                    <MessageBody v-else-if="message.document" :node="message.document" />
                     <p v-else-if="message.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
                     <MessageAttachments
                         v-if="message.attachments?.length"
@@ -89,7 +92,7 @@ defineEmits(['react', 'pick-reaction', 'thread', 'copy', 'edit', 'remove', 'read
                         @click="$emit('copy')"
                     />
                     <Button
-                        v-if="canPost && mine && !message.system_type"
+                        v-if="canPost && mine && !message.system_type && !message.poll"
                         icon="pi pi-pencil"
                         text
                         rounded

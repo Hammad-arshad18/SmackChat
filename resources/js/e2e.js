@@ -1,4 +1,5 @@
 import api from '@/api';
+import { optionText } from '@/lib/ballot';
 import { realtimeConnected } from '@/realtime';
 
 const channelKeys = new Map();
@@ -772,6 +773,29 @@ function openingKey(raw) {
     return openingKeys.get(raw);
 }
 
+async function openSealed(aes, channelId, sealed) {
+    const blob = b64ToBytes(sealed);
+    const plain = await crypto.subtle.decrypt({
+        name: 'AES-GCM',
+        iv: blob.slice(1, 13),
+        additionalData: new TextEncoder().encode(`smackchat.message.v1.${channelId}`),
+    }, aes, blob.slice(13));
+
+    return JSON.parse(new TextDecoder().decode(plain));
+}
+
+/** Options that people added to a poll are sealed one by one. One that does not open leaves the rest readable. */
+async function openPoll(aes, channelId, poll) {
+    const options = await Promise.all(poll.options.map(async (option) => {
+        if (!option.sealed) return option;
+        const text = await openSealed(aes, channelId, option.sealed).then((document) => optionText(document, option.key)).catch(() => null);
+
+        return { ...option, text };
+    }));
+
+    return { ...poll, options };
+}
+
 export async function revealMessage(office, message) {
     if (!message || message.deleted || message.cipher !== 'e2e' || message.document || !message.sealed) {
         return message;
@@ -791,20 +815,15 @@ export async function revealMessage(office, message) {
         }
 
         const aes = await openingKey(raw);
-        const blob = b64ToBytes(message.sealed);
-        const plain = await crypto.subtle.decrypt({
-            name: 'AES-GCM',
-            iv: blob.slice(1, 13),
-            additionalData: new TextEncoder().encode(`smackchat.message.v1.${channel.id}`),
-        }, aes, blob.slice(13));
-        const document = JSON.parse(new TextDecoder().decode(plain));
+        const document = await openSealed(aes, channel.id, message.sealed);
         const text = plainText(document).trim();
 
         return {
             ...message,
             document,
             text,
-            excerpt: excerptFor(text, message.attachments?.length || 0),
+            poll: message.poll ? await openPoll(aes, channel.id, message.poll) : null,
+            excerpt: document.poll ? excerptFor(`Poll: ${document.poll.question}`) : excerptFor(text, message.attachments?.length || 0),
             locked: false,
         };
     } catch {

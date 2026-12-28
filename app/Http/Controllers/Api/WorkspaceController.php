@@ -85,6 +85,8 @@ class WorkspaceController extends ApiController
                 ],
                 'calls' => [
                     'limit' => $workspace->callLimit(),
+                    // Whether a channel can be called, not only a person.
+                    'channels' => (bool) config('smackchat.channel_calls'),
                     'group_enabled' => $workspace->plan === 'archive',
                     'ice_servers' => app(CallIceServers::class)->all(),
                 ],

@@ -1,15 +1,20 @@
 <script setup>
+import { computed } from 'vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
+import PollCard from '@/components/PollCard.vue';
+import { unsentPoll } from '@/lib/ballot';
 import { formatClock } from '@/time';
 
 /** A message the server does not have yet. It stands where it will be once it is sent. */
-defineProps({
+const props = defineProps({
     item: { type: Object, required: true },
     stacked: { type: Boolean, default: false },
     emojiOnly: { type: Boolean, default: false },
 });
 defineEmits(['retry', 'discard']);
+
+const poll = computed(() => (props.item.poll ? { channel_id: props.item.channelId, document: props.item.document, poll: unsentPoll(props.item.poll) } : null));
 </script>
 
 <template>
@@ -20,8 +25,9 @@ defineEmits(['retry', 'discard']);
                 <strong>You</strong>
                 <time>{{ formatClock(item.createdAt) }}</time>
             </div>
-            <div class="msg-bubble" :class="{ 'is-emoji-only': emojiOnly }">
-                <MessageBody :node="item.document" />
+            <div class="msg-bubble" :class="{ 'is-emoji-only': emojiOnly, 'has-poll': poll }">
+                <PollCard v-if="poll" :message="poll" preview />
+                <MessageBody v-else :node="item.document" />
                 <MessageAttachments v-if="item.attachments.length" :items="item.attachments" mine />
             </div>
             <div class="send-state" role="status">

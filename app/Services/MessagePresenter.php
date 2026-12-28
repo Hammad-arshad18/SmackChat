@@ -9,7 +9,7 @@ use App\Support\RichText;
 
 class MessagePresenter
 {
-    public function __construct(private MessageCipher $cipher) {}
+    public function __construct(private MessageCipher $cipher, private Polls $polls) {}
 
     public function present(Message $message, User $viewer): array
     {
@@ -69,6 +69,7 @@ class MessagePresenter
                 ];
             })->values()->all(),
             'attachments' => collect($attachments)->map(fn ($attachment) => $attachment->present())->values()->all(),
+            'poll' => (! $deleted && $message->poll) ? $this->polls->present($message->poll, $viewer) : null,
             'created_at' => $message->created_at?->toIso8601String(),
         ];
     }
