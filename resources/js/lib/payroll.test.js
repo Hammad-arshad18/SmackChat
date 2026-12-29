@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeText, decimalsOf, fromUnits, itemSummary, problemText, slipParts, toUnits } from './payroll.js';
+import { agreedText, changeText, dayList, decimalsOf, fromUnits, itemSummary, problemText, slipParts, toUnits } from './payroll.js';
 
 test('an amount goes to whole units and back without losing anything', () => {
     assert.equal(toUnits(1234.56, 'USD'), 123456);
@@ -22,6 +22,14 @@ test('a payslip is read in parts and empty ones are left out', () => {
     const parts = slipParts(slip);
     assert.deepEqual(parts.map((part) => [part.title, part.lines.length]), [['Earnings', 2], ['Deductions', 1], ['Paid by the company on top', 1]]);
     assert.equal(parts[1].sum.amount, -100);
+});
+
+test('a deduction says for which days it is and what was agreed on', () => {
+    const line = { days: [{ date: '2026-11-03', minutes: 60 }, { date: '2026-11-04', units: 1 }, { date: '2026-11-05', units: 2 }], agreed: { was: 2500, on: '2026-12-01', reason: 'Flat tyre' } };
+    assert.match(dayList(line), /3.*\(1h.*\), .*4 \(half a day\)|\(1h.*\(half a day\)/);
+    assert.equal(dayList({}), '');
+    assert.match(agreedText(line, 'USD'), /instead of .*25.00: Flat tyre$/);
+    assert.equal(agreedText({}, 'USD'), '');
 });
 
 test('problems, changes and items say what they are', () => {

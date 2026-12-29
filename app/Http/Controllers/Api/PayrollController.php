@@ -128,6 +128,22 @@ class PayrollController extends ApiController
         return $this->answer($this->service->setSlipStatus($model, $slip, $status), $request);
     }
 
+    /** Takes less than the rules make, or all of it again when no amount is sent. */
+    public function agree(Request $request, string $workspace, string $payroll, Payslip $slip)
+    {
+        $this->allowed($request, Permissions::PAYROLL_MANAGE);
+        $model = $this->payroll($request, $payroll);
+        abort_unless($slip->payroll_id === $model->id, 404);
+        $data = $request->validate([
+            'line' => ['required', 'string', 'max:40'],
+            'amount' => ['present', ...$this->amount(false)],
+            // Someone has to be able to read later why less was taken.
+            'reason' => ['nullable', 'required_unless:amount,null', 'string', 'max:300'],
+        ]);
+
+        return $this->answer($this->service->agree($model, $slip, $data['line'], $data['amount'], $data['reason'] ?? null, $request->user(), $this->version($request)), $request);
+    }
+
     // ---- by hand -----------------------------------------------------------------------------
 
     public function storeEntry(Request $request, string $workspace, string $payroll)
@@ -145,6 +161,7 @@ class PayrollController extends ApiController
             'amount' => ['exclude_with:item_id', ...$this->amount(true, 1)],
             'taxable' => ['sometimes', 'boolean'],
             'note' => ['nullable', 'string', 'max:300'],
+            'happened_on' => ['nullable', 'date_format:Y-m-d', 'after:2000-01-01', 'before:2100-01-01'],
             'corrects' => ['nullable', 'integer'],
         ]);
         $item = isset($data['item_id']) ? $units[$data['item_id']] : null;
@@ -163,6 +180,7 @@ class PayrollController extends ApiController
                     'quantity' => $data['quantity'] ?? null,
                     'taxable' => $data['taxable'] ?? true,
                     'note' => $data['note'] ?? null,
+                    'happened_on' => $data['happened_on'] ?? null,
                     'corrects_payslip_id' => $data['corrects'] ?? null,
                     'created_by' => $request->user()->id,
                 ]);

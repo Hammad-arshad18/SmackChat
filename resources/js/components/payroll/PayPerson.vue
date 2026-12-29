@@ -5,7 +5,7 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MoneyField from '@/components/MoneyField.vue';
-import { BASES, currencies, itemSummary, labelOf, LOAN_KINDS, PAY_METHODS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
+import { agreedText, BASES, currencies, dayList, itemSummary, labelOf, LOAN_KINDS, PAY_METHODS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import { isoDateInZone } from '@/time';
@@ -195,6 +195,9 @@ async function settle() {
     }
 }
 
+/* From the last three payslips, until all are asked for. */
+const allDeductions = ref(false);
+
 function openPdf(slip) {
     ui.openMediaPreview({ items: [{ private: true, path: `${base.value}/payslips/${slip.ref}/pdf`, name: `Payslip ${slip.name} ${props.row.user.name}.pdf`, extension: 'pdf', kind: 'file' }], index: 0 });
 }
@@ -240,6 +243,24 @@ function openPdf(slip) {
                 </li>
             </ul>
             <p v-else class="fine">None.</p>
+        </section>
+
+        <section>
+            <header><h3>Deductions</h3><Button v-if="data.deductions.length > 3" :label="allDeductions ? 'Show fewer' : 'Show all'" size="small" text severity="secondary" @click="allDeductions = !allDeductions" /></header>
+            <ul v-if="data.deductions.length" class="leave-list">
+                <template v-for="slip in allDeductions ? data.deductions : data.deductions.slice(0, 3)" :key="slip.ref">
+                    <li v-for="line in slip.lines" :key="line.key">
+                        <div class="setting-copy">
+                            <strong>{{ line.label }}</strong>
+                            <small>{{ [slip.name, line.how].filter(Boolean).join(' · ') }}</small>
+                            <small v-if="line.days?.length">{{ dayList(line) }}</small>
+                            <small v-if="line.agreed">{{ agreedText(line, slip.currency) }}</small>
+                        </div>
+                        <strong class="pay-amount">{{ payMoney(-line.amount, slip.currency) }}</strong>
+                    </li>
+                </template>
+            </ul>
+            <p v-else class="fine">None in a finished payroll.</p>
         </section>
 
         <section>

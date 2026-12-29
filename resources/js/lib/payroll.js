@@ -1,4 +1,4 @@
-import { money } from '../time.js';
+import { minutesLabel, money } from '../time.js';
 
 /** Words and money for payroll. Amounts are whole numbers of the currency's smallest unit, as the server has them. */
 
@@ -95,6 +95,20 @@ export function slipParts(slip) {
     ].filter((part) => part.lines.length);
 }
 
+const dayMonth = (date) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(`${date}T12:00:00`));
+
+/** The dates a deduction is for: "3 Nov (1h), 5 Nov (half a day)". PayslipWords has the same for paper and Excel. */
+export const dayList = (line) => (line.days || []).map((day) => {
+    if (day.minutes) return `${dayMonth(day.date)} (${minutesLabel(day.minutes)})`;
+
+    return day.units < 2 ? `${dayMonth(day.date)} (half a day)` : dayMonth(day.date);
+}).join(', ');
+
+/** Why less was taken than the rules make. */
+export const agreedText = (line, currency) => (line.agreed
+    ? `Agreed ${dayMonth(line.agreed.on)}${line.agreed.by ? ` by ${line.agreed.by}` : ''}, instead of ${payMoney(line.agreed.was, currency)}: ${line.agreed.reason}`
+    : '');
+
 const days = (count, one, many) => (count === 1 ? one : many.replace('#', count));
 
 /** What a problem means and what to do about it. */
@@ -110,6 +124,7 @@ export function problemText(problem) {
         open: days(count, 'One day is still running, so its hours are not counted yet.', '# days are not closed yet, so their hours are not counted.'),
         pending_leave: days(count, 'One leave request is not decided yet.', '# leave requests are not decided yet.'),
         no_account: 'No bank details yet.',
+        agreed_changed: 'A deduction changed after a smaller amount was agreed on. Look at it once more.',
         loan_currency: 'They have a loan in another currency. Settle it by hand.',
     }[problem.code] || problem.code;
 }
@@ -122,6 +137,7 @@ export function changeText(change, currency) {
         case 'new': return 'New in payroll';
         case 'salary': return change.before === null ? `Salary set${by}` : `Salary changed${by}, was ${payMoney(change.before, currency)}`;
         case 'account': return `Bank details changed${by}`;
+        case 'agreed': return `${change.label}: ${payMoney(change.now, currency)} instead of ${payMoney(change.before, currency)}, agreed${by}. ${change.reason}`;
         case 'entry': return `${change.label}, added${by}`;
         case 'net': return `Net pay ${change.percent > 0 ? 'up' : 'down'} ${Math.abs(change.percent)}%, was ${payMoney(change.before, currency)}`;
         default: return change.code;

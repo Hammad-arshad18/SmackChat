@@ -11,6 +11,7 @@ use App\Models\PayItem;
 use App\Models\PayLoan;
 use App\Models\PayLoanPayment;
 use App\Models\Payroll;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollEntry;
 use App\Models\PayrollSetting;
 use App\Models\Payslip;
@@ -183,6 +184,7 @@ class PayrollBuilder
         $members = $of(WorkspaceMember::class)->get(['id', 'user_id', 'created_at'])->keyBy('user_id');
         $accounts = $of(PayAccount::class)->get()->keyBy('user_id');
         $entries = $payroll->entries()->orderBy('id')->get()->groupBy('user_id');
+        $adjustments = $payroll->adjustments()->orderBy('id')->get()->groupBy('user_id');
         $leave = $this->leave->between($workspace, $from, $to, $ids)->groupBy('user_id');
         $days = $payroll->kind === Payroll::EXTRA ? [] : $this->tally->days($workspace, $from, $to, $ids, $leave->flatten(1));
         $working = array_flip($this->schedule->workingDates($workspace, $payroll->period_from, $payroll->period_to));
@@ -230,6 +232,13 @@ class PayrollBuilder
                 ];
             }
 
+            // The last word on each line. In another currency it would mean something else.
+            $last = $adjustments->get($id, collect())->keyBy('line')->whereNotNull('amount');
+            $agreed = $last->where('currency', $currency);
+            if ($agreed->count() < $last->count()) {
+                $note('agreed_changed');
+            }
+
             $result = PayrollCalculator::run([
                 'currency' => $currency,
                 'main' => $context['currency'],
@@ -246,7 +255,18 @@ class PayrollBuilder
                 'earns_overtime' => $current?->earns_overtime ?? false,
                 'follows_attendance' => $current?->follows_attendance ?? false,
                 'leaving' => $payroll->kind === Payroll::SETTLEMENT ? $this->leavingOf($payroll) : null,
+                'agreed' => $agreed->map(fn (PayrollAdjustment $row) => [
+                    'amount' => $row->amount, 'reason' => $row->reason, 'by' => $row->created_by,
+                    'on' => $row->created_at->copy()->timezone($workspace->timezone)->toDateString(),
+                ])->all(),
             ]);
+
+            // Attendance or a rule moved it after they agreed: the smaller amount may not be right any more.
+            foreach ($result['lines'] as $line) {
+                if (isset($line['agreed']) && $line['agreed']['was'] !== $agreed[$line['key']]->was) {
+                    $note('agreed_changed');
+                }
+            }
 
             if (! $rate) {
                 $note('missing_rate');
@@ -360,6 +380,8 @@ class PayrollBuilder
             // What the hours of those days come to, for someone paid by the hour.
             'paid_leave_minutes' => 0, 'holiday_minutes' => 0,
             'overtime' => ['work' => 0, 'off' => 0, 'holiday' => 0],
+            // The dates behind each deduction, by the key of its line.
+            'days' => [],
         ];
         $everyDay = PayrollRules::dayBasis($rules, $frequency) !== 'working';
         $week = array_map('intval', $workspace->work_days ?? []);
@@ -372,9 +394,15 @@ class PayrollBuilder
             if ($off = $leave->get($date)) {
                 $time['paid_leave_units'] += $isWorking ? $off->paid_units : 0;
                 $time['paid_leave_minutes'] += $isWorking ? intdiv($standard * $off->paid_units, LeaveDay::FULL) : 0;
-                $time['unpaid_units'] += $isWorking || $everyDay ? $off->units - $off->paid_units : 0;
+                if (($isWorking || $everyDay) && $off->units > $off->paid_units) {
+                    $time['unpaid_units'] += $off->units - $off->paid_units;
+                    $time['days']['unpaid-leave'][] = ['date' => $date, 'units' => $off->units - $off->paid_units];
+                }
             }
-            $time['absent_units'] += (int) round(($absent[$date] ?? 0) * LeaveDay::FULL);
+            if ($missing = (int) round(($absent[$date] ?? 0) * LeaveDay::FULL)) {
+                $time['absent_units'] += $missing;
+                $time['days']['absence'][] = ['date' => $date, 'units' => $missing];
+            }
             if (! $isWorking && in_array($cursor->dayOfWeekIso, $week, true) && $this->schedule->holidayOn($workspace, $cursor)) {
                 $time['holiday_units'] += LeaveDay::FULL;
                 $time['holiday_minutes'] += $standard;
@@ -392,8 +420,12 @@ class PayrollBuilder
             $time['worked_minutes'] += $day['worked'];
             $time['regular_minutes'] += $day['worked'] - $overtime;
             $time['missing_break'] += $day['missing_break'];
-            $time['late_minutes'] += $day['late'] > $rules['late_grace'] ? $day['late'] : 0;
-            $time['early_minutes'] += $day['early'] > $rules['early_grace'] ? $day['early'] : 0;
+            foreach (['late', 'early'] as $what) {
+                if ($day[$what] > $rules[$what.'_grace']) {
+                    $time[$what.'_minutes'] += $day[$what];
+                    $time['days'][$what][] = ['date' => $date, 'minutes' => $day[$what]];
+                }
+            }
             if ($day['kind'] === 'work') {
                 $time['present_units'] += LeaveDay::FULL - ($off?->units ?? 0);
             } elseif ($day['worked'] > 0 || $day['missing_checkout'] || $day['open']) {
@@ -412,7 +444,8 @@ class PayrollBuilder
     {
         $sum = null;
         foreach (array_column($segments, 'time') as $time) {
-            foreach ($time as $key => $value) {
+            // The days stand with the lines they are for.
+            foreach (array_diff_key($time, ['days' => 1]) as $key => $value) {
                 $sum[$key] = is_array($value)
                     ? array_map(fn (int $a, int $b) => $a + $b, array_combine(array_keys($value), $value), $sum[$key] ?? [0, 0, 0])
                     : ($sum[$key] ?? 0) + $value;
@@ -467,7 +500,7 @@ class PayrollBuilder
             'taxable' => $entry->taxable,
             'item_id' => $entry->pay_item_id,
             'quantity' => $entry->quantity,
-            'note' => $entry->note,
+            'note' => implode(' · ', array_filter([$entry->happened_on?->format('j M Y'), $entry->note])) ?: null,
         ])->values()->all();
     }
 
@@ -526,7 +559,8 @@ class PayrollBuilder
 
         foreach ($loans as $loan) {
             foreach (['out' => 'advance-', 'back' => 'loan-'] as $direction => $prefix) {
-                if ($line = $lines->get($prefix.$loan->id)) {
+                // Nothing is taken when they agreed to skip it.
+                if (($line = $lines->get($prefix.$loan->id)) && $line['amount'] > 0) {
                     $loan->payments()->create(['payslip_id' => $slip->id, 'direction' => $direction, 'amount' => $line['amount'], 'happened_on' => $payroll->pay_on]);
                 }
             }

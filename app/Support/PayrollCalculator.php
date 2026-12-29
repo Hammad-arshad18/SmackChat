@@ -13,6 +13,9 @@ use App\Models\PayItem;
  *
  * Kinds of a line: `earning`, `reduction` (time not worked), `deduction`, `employer`, `expense`,
  * `advance` (a loan handed over), `repayment` and `rounding`.
+ *
+ * A deduction can have `days` (the dates it is for) and `agreed`: a smaller amount than the rules make,
+ * with what it would have been. Tax and everything after it are worked out with the smaller one.
  */
 final class PayrollCalculator
 {
@@ -34,7 +37,7 @@ final class PayrollCalculator
     /**
      * @param  array<string, mixed>  $in  currency, main, rate (one unit of currency in main), frequency, kind, rules,
      *                                    standard (minutes of a day), segments, items, entries, expenses, loans,
-     *                                    earns_overtime, follows_attendance, leaving
+     *                                    earns_overtime, follows_attendance, leaving, agreed (by the key of a line)
      */
     private function __construct(private array $in) {}
 
@@ -47,6 +50,23 @@ final class PayrollCalculator
         return (new self($in))->work();
     }
 
+    /**
+     * Whether a smaller amount can be agreed on: time not worked, fixed deductions, what was added by hand
+     * and loan installments. Not a tax or a contribution, which is a share of the pay.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  list<array<string, mixed>>  $items  the pay items it was worked out with
+     */
+    public static function canAgree(array $line, array $items): bool
+    {
+        return match ($line['kind']) {
+            'reduction', 'repayment' => true,
+            'deduction' => str_starts_with($line['key'], 'entry-')
+                || in_array(array_column($items, 'method', 'id')[(int) substr($line['key'], 5)] ?? null, ['fixed', 'rate'], true),
+            default => false,
+        };
+    }
+
     /** @return array{lines: list<array<string, mixed>>, totals: array<string, int>} */
     private function work(): array
     {
@@ -55,6 +75,8 @@ final class PayrollCalculator
         foreach ($this->in['segments'] as $index => $segment) {
             $this->segment($segment, $index === count($this->in['segments']) - 1);
         }
+        // Only now: a raise makes the same line in two parts.
+        $this->lines = array_map(fn (array $line) => $line['kind'] === 'reduction' ? $this->agree($line) : $line, $this->lines);
         $this->leaving();
         $this->items(PayItem::EARNING);
         $this->entries('earning');
@@ -191,17 +213,17 @@ final class PayrollCalculator
         $left = $pay;
 
         if ($rules['deduct_unpaid_leave'] && $time['unpaid_units'] > 0) {
-            $left -= $this->takeOff('unpaid-leave', 'Unpaid leave', min($left, Money::share($this->ofMonth($month), $time['unpaid_units'], $of)), $this->days($time['unpaid_units']));
+            $left -= $this->takeOff('unpaid-leave', 'Unpaid leave', min($left, Money::share($this->ofMonth($month), $time['unpaid_units'], $of)), $this->days($time['unpaid_units']), $time['days']['unpaid-leave'] ?? []);
         }
         if (! $this->in['follows_attendance']) {
             return;
         }
         if ($rules['deduct_absence'] && $time['absent_units'] > 0) {
-            $left -= $this->takeOff('absence', 'Absence', min($left, Money::share($this->ofMonth($month), $time['absent_units'], $of)), $this->days($time['absent_units']));
+            $left -= $this->takeOff('absence', 'Absence', min($left, Money::share($this->ofMonth($month), $time['absent_units'], $of)), $this->days($time['absent_units']), $time['days']['absence'] ?? []);
         }
         if ($left > 0) {
             foreach ($this->unpunctual($time) as [$key, $label, $minutes]) {
-                $left -= $this->takeOff($key, $label, min($left, $this->forMinutes($segment, $month, $minutes, 100)), $this->hours($minutes));
+                $left -= $this->takeOff($key, $label, min($left, $this->forMinutes($segment, $month, $minutes, 100)), $this->hours($minutes), $time['days'][$key] ?? []);
             }
         }
     }
@@ -213,7 +235,7 @@ final class PayrollCalculator
             return;
         }
         foreach ($this->unpunctual($time) as [$key, $label, $minutes]) {
-            $left -= $this->takeOff($key, $label, min($left, Money::share($day, $minutes, $standard)), $this->hours($minutes));
+            $left -= $this->takeOff($key, $label, min($left, Money::share($day, $minutes, $standard)), $this->hours($minutes), $time['days'][$key] ?? []);
         }
     }
 
@@ -459,10 +481,11 @@ final class PayrollCalculator
     private function loans(int $net): int
     {
         foreach ($this->in['loans'] ?? [] as $loan) {
-            $back = max(0, min($net, $loan['due']));
-            if ($back > 0) {
-                $this->line('repayment', 'loan-'.$loan['id'], $loan['label'], $back, $this->money($loan['balance'] - $back).' left after this');
-                $net -= $back;
+            $due = max(0, min($net, $loan['due']));
+            if ($due > 0) {
+                $line = $this->agree(['kind' => 'repayment', 'key' => 'loan-'.$loan['id'], 'label' => $loan['label'], 'amount' => $due, 'how' => null, 'code' => null]);
+                $this->lines[] = [...$line, 'how' => $this->money($loan['balance'] - $line['amount']).' left after this'];
+                $net -= $line['amount'];
             }
         }
         foreach ($this->in['loans'] ?? [] as $loan) {
@@ -492,33 +515,58 @@ final class PayrollCalculator
         return Money::convert($amount, $this->in['main'], $this->in['currency'], $this->in['rate'] > 0 ? 1 / $this->in['rate'] : 0);
     }
 
-    private function takeOff(string $key, string $label, int $amount, string $how): int
+    /** @param  list<array<string, mixed>>  $days */
+    private function takeOff(string $key, string $label, int $amount, string $how, array $days): int
     {
         if ($amount > 0) {
-            $this->merge('reduction', $key, $label, $amount, $how);
+            $this->merge('reduction', $key, $label, $amount, $how, $days);
         }
 
         return max(0, $amount);
     }
 
-    /** Segments make the same line more than once, for example around a raise. */
-    private function merge(string $kind, string $key, string $label, int $amount, ?string $how): void
+    /**
+     * With what was agreed on for it, if anything. Never more than the rules make.
+     *
+     * @param  array<string, mixed>  $line
+     * @return array<string, mixed>
+     */
+    private function agree(array $line): array
+    {
+        $agreed = $this->in['agreed'][$line['key']] ?? null;
+        if ($agreed === null) {
+            return $line;
+        }
+
+        return [...$line, 'amount' => min($line['amount'], $agreed['amount']), 'agreed' => ['was' => $line['amount'], ...array_diff_key($agreed, ['amount' => 1])]];
+    }
+
+    /**
+     * Segments make the same line more than once, for example around a raise.
+     *
+     * @param  list<array<string, mixed>>  $days
+     */
+    private function merge(string $kind, string $key, string $label, int $amount, ?string $how, array $days = []): void
     {
         foreach ($this->lines as &$line) {
             if ($line['key'] === $key) {
                 $line['amount'] += $amount;
                 $line['how'] = implode(' + ', array_filter([$line['how'], $how])) ?: null;
+                if ($days !== []) {
+                    $line['days'] = [...$line['days'] ?? [], ...$days];
+                }
 
                 return;
             }
         }
         unset($line);
-        $this->line($kind, $key, $label, $amount, $how);
+        $this->line($kind, $key, $label, $amount, $how, days: $days);
     }
 
-    private function line(string $kind, string $key, string $label, int $amount, ?string $how = null, ?array $item = null): void
+    private function line(string $kind, string $key, string $label, int $amount, ?string $how = null, ?array $item = null, array $days = []): void
     {
-        $this->lines[] = ['kind' => $kind, 'key' => $key, 'label' => $label, 'amount' => $amount, 'how' => $how, 'code' => $item['code'] ?? null];
+        $line = ['kind' => $kind, 'key' => $key, 'label' => $label, 'amount' => $amount, 'how' => $how, 'code' => $item['code'] ?? null, ...($days === [] ? [] : ['days' => $days])];
+        $this->lines[] = $kind === 'deduction' ? $this->agree($line) : $line;
     }
 
     private function sum(string $kind): int

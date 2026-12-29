@@ -5,12 +5,14 @@ namespace App\Services\Payroll;
 use App\Models\ExpenseClaim;
 use App\Models\PayLoan;
 use App\Models\Payroll;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollEntry;
 use App\Models\PayrollSetting;
 use App\Models\Payslip;
 use App\Models\User;
 use App\Support\Money;
 use App\Support\OpaqueId;
+use App\Support\PayrollCalculator;
 use Illuminate\Support\Collection;
 
 /** Payrolls, payslips and requests as the apps get them. */
@@ -100,10 +102,21 @@ class PayrollPresenter
         return [
             ...$this->slipRow($slip),
             'person' => $slip->name,
-            'lines' => $slip->figures['lines'],
+            'lines' => array_map($this->withoutWho(...), $slip->figures['lines']),
             'totals' => $slip->figures['totals'],
             'time' => $slip->figures['time'],
         ];
+    }
+
+    /**
+     * A line has the id of whoever agreed on it. Whoever prepares payroll finds the name in the history.
+     *
+     * @param  array<string, mixed>  $line
+     * @return array<string, mixed>
+     */
+    private function withoutWho(array $line): array
+    {
+        return isset($line['agreed']) ? [...$line, 'agreed' => array_diff_key($line['agreed'], ['by' => 1])] : $line;
     }
 
     /**
@@ -113,8 +126,10 @@ class PayrollPresenter
      */
     public function detail(Payroll $payroll, PayrollBuilder $builder): array
     {
-        $payroll->load(['payslips.user', 'schedule', 'submitter', 'approver', 'creator', 'entries.creator']);
+        $payroll->load(['payslips.user', 'schedule', 'submitter', 'approver', 'creator', 'entries.creator', 'adjustments.creator']);
         $entries = $payroll->entries->groupBy('user_id');
+        $history = $payroll->adjustments->sortByDesc('id')->groupBy('user_id');
+        $items = $payroll->frozen['items'] ?? [];
         $changes = $this->changes($payroll, $entries);
 
         return [
@@ -135,7 +150,7 @@ class PayrollPresenter
                 'currency' => $slip->currency,
                 'paid_on' => $slip->paid_on?->toDateString(),
                 'paid_reference' => $slip->paid_reference,
-                'lines' => $slip->figures['lines'] ?? [],
+                'lines' => array_map(fn (array $line) => [...$this->withoutWho($line), 'can_agree' => $slip->user_id && PayrollCalculator::canAgree($line, $items)], $slip->figures['lines'] ?? []),
                 'totals' => $slip->figures['totals'] ?? [],
                 'time' => $slip->figures['time'] ?? null,
                 'terms' => isset($slip->figures['terms']) ? collect($slip->figures['terms'])->except('by') : null,
@@ -150,7 +165,20 @@ class PayrollPresenter
                     'item_id' => $entry->pay_item_id,
                     'taxable' => $entry->taxable,
                     'note' => $entry->note,
+                    'happened_on' => $entry->happened_on?->toDateString(),
+                    'at' => $entry->created_at->toIso8601String(),
                     'by' => $entry->creator?->name,
+                ])->values(),
+                // Every smaller deduction that was agreed on, newest first, also the ones that no longer count.
+                'agreed' => $history->get($slip->user_id, collect())->map(fn (PayrollAdjustment $row) => [
+                    'id' => $row->id,
+                    'label' => $row->label,
+                    'currency' => $row->currency,
+                    'was' => $row->was,
+                    'amount' => $row->amount,
+                    'reason' => $row->reason,
+                    'at' => $row->created_at->toIso8601String(),
+                    'by' => $row->creator?->name,
                 ])->values(),
             ])->values(),
         ];
@@ -194,6 +222,9 @@ class PayrollPresenter
             foreach ($entries->get($id, []) as $entry) {
                 $list[] = ['code' => 'entry', 'label' => $entry->label, 'own' => (int) $entry->created_by === $id, 'by' => $entry->created_by];
             }
+            foreach (array_filter($slip->figures['lines'] ?? [], fn (array $line) => isset($line['agreed'])) as $line) {
+                $list[] = ['code' => 'agreed', 'label' => $line['label'], 'own' => $line['agreed']['by'] === $id, 'before' => $line['agreed']['was'], 'now' => $line['amount'], 'reason' => $line['agreed']['reason'], 'by' => $line['agreed']['by']];
+            }
             if ($old && $payroll->kind === Payroll::REGULAR && $old->currency === $slip->currency && $old->total('net') > 0) {
                 $moved = ($slip->total('net') - $old->total('net')) / $old->total('net') * 100;
                 if (abs($moved) > $percent) {
@@ -206,6 +237,28 @@ class PayrollPresenter
         $names = User::query()->whereKey(collect($all)->flatten(1)->pluck('by')->filter()->unique())->pluck('name', 'id');
 
         return array_map(fn (array $list) => array_map(fn (array $change) => isset($change['by']) ? [...$change, 'by' => $names[$change['by']] ?? null] : $change, $list), $all);
+    }
+
+    /**
+     * What was taken off someone's pay, payslip by payslip: when, why, and what was agreed on instead.
+     *
+     * @param  Collection<int, Payslip>  $slips  finished ones, newest first
+     * @return list<array<string, mixed>>
+     */
+    public function deductions(Collection $slips): array
+    {
+        $taken = $slips->map(fn (Payslip $slip) => [
+            'ref' => OpaqueId::encode($slip->id),
+            'name' => $slip->payroll->name,
+            'pay_on' => $slip->payroll->pay_on->toDateString(),
+            'currency' => $slip->currency,
+            'lines' => array_values(array_filter($slip->figures['lines'] ?? [], fn (array $line) => in_array($line['kind'], ['reduction', 'deduction', 'repayment'], true))),
+        ])->filter(fn (array $slip) => $slip['lines'] !== [])->values();
+        $names = User::query()->whereKey($taken->pluck('lines')->flatten(1)->pluck('agreed.by')->filter()->unique())->pluck('name', 'id');
+
+        return $taken->map(fn (array $slip) => [...$slip, 'lines' => array_map(
+            fn (array $line) => isset($line['agreed']) ? [...$line, 'agreed' => [...$line['agreed'], 'by' => $names[$line['agreed']['by']] ?? null]] : $line, $slip['lines'],
+        )])->all();
     }
 
     // ---- requests ----------------------------------------------------------------------------
