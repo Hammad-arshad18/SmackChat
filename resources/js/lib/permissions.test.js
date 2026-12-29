@@ -23,6 +23,8 @@ test('an admin holds everything but payroll, which the owner gives', () => {
     assert.equal(holds(admin, 'assets.prices'), true);
     assert.equal(holds(admin, 'payroll.view'), true);
     assert.equal(holds(admin, 'payroll.approve'), false);
+    // It shows no salary, so it comes with the role.
+    assert.equal(holds(admin, 'payroll.deductions'), true);
     assert.equal(holds({ role: 'member', permissions: ['assets.view'] }, 'assets.manage'), false);
     assert.equal(holds({ role: 'owner' }, 'payroll.approve'), true);
     assert.deepEqual(permissionsFor('admin', PRESETS.find((preset) => preset.value === 'storekeeper').keys), []);

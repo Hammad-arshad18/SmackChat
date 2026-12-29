@@ -14,6 +14,18 @@ test('each kind says who and what in one line', () => {
     assert.match(leave.warning, /more than their quota/);
 });
 
+test('a smaller deduction says what it is instead of, and a removal says so', () => {
+    const data = { user: { name: 'Wade' }, label: 'Absence', payroll: 'November 2026', asked_by: 'Grace', amount: 100000, was: 380952, currency: 'AED', removes: false, status: 'waiting' };
+    const line = approvalLine({ kind: 'deduction', data });
+    assert.equal(line.what, 'Absence · November 2026 · asked by Grace');
+    assert.match(line.warning, /instead of .*3,809.52/);
+    const gone = approvalLine({ kind: 'deduction', data: { ...data, removes: true, amount: 0 } });
+    assert.match(gone.what, /^Remove Absence/);
+    assert.match(gone.figure, /3,809.52/);
+    assert.equal(gone.warning, '');
+    assert.equal(outcomeOf({ kind: 'deduction', data: { ...data, status: 'declined' } }).label, 'Declined');
+});
+
 test('approved supplies are a step to do and not a decision', () => {
     assert.equal(isStep(supplies({ decide: true })), false);
     assert.equal(isStep(supplies({ decide: false, issue: true })), true);

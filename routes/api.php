@@ -271,6 +271,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::put('/runs/{payroll}', [PayrollController::class, 'update'])->middleware('throttle:messages');
             Route::put('/runs/{payroll}/slips/{slip}', [PayrollController::class, 'updateSlip'])->whereNumber('slip')->middleware('throttle:messages');
             Route::post('/runs/{payroll}/slips/{slip}/agree', [PayrollController::class, 'agree'])->whereNumber('slip')->middleware('throttle:messages');
+            Route::post('/runs/{payroll}/deductions/{adjustment}/withdraw', [PayrollController::class, 'withdrawDeduction'])->whereNumber('adjustment')->middleware('throttle:presence');
+            Route::post('/deductions/{adjustment}/decide', [PayrollController::class, 'decideDeduction'])->whereNumber('adjustment')->middleware('throttle:presence');
             Route::post('/runs/{payroll}/entries', [PayrollController::class, 'storeEntry'])->middleware('throttle:messages');
             Route::delete('/runs/{payroll}/entries/{entry}', [PayrollController::class, 'destroyEntry'])->whereNumber('entry')->middleware('throttle:messages');
             Route::get('/runs/{payroll}/corrections', [PayrollController::class, 'corrections']);

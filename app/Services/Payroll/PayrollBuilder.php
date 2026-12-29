@@ -37,7 +37,7 @@ use Illuminate\Support\Collection;
 class PayrollBuilder
 {
     /** What has to be put right before a payroll can be submitted. The rest is only pointed out. */
-    public const BLOCKING = ['missing_rate', 'below_zero', 'no_salary'];
+    public const BLOCKING = ['missing_rate', 'below_zero', 'no_salary', 'deduction_waiting'];
 
     public function __construct(
         private AttendanceTally $tally,
@@ -233,8 +233,12 @@ class PayrollBuilder
             }
 
             // The last word on each line. In another currency it would mean something else.
-            $last = $adjustments->get($id, collect())->keyBy('line')->whereNotNull('amount');
+            $asked = $adjustments->get($id, collect());
+            $last = $asked->where('status', PayrollAdjustment::APPROVED)->where('removes', false)->keyBy('line')->whereNotNull('amount');
             $agreed = $last->where('currency', $currency);
+            if ($asked->contains('status', PayrollAdjustment::WAITING)) {
+                $note('deduction_waiting');
+            }
             if ($agreed->count() < $last->count()) {
                 $note('agreed_changed');
             }
@@ -256,8 +260,8 @@ class PayrollBuilder
                 'follows_attendance' => $current?->follows_attendance ?? false,
                 'leaving' => $payroll->kind === Payroll::SETTLEMENT ? $this->leavingOf($payroll) : null,
                 'agreed' => $agreed->map(fn (PayrollAdjustment $row) => [
-                    'amount' => $row->amount, 'reason' => $row->reason, 'by' => $row->created_by,
-                    'on' => $row->created_at->copy()->timezone($workspace->timezone)->toDateString(),
+                    'amount' => $row->amount, 'of' => $row->was, 'reason' => $row->reason, 'by' => $row->created_by, 'approved_by' => $row->decided_by,
+                    'on' => ($row->decided_at ?? $row->created_at)->copy()->timezone($workspace->timezone)->toDateString(),
                 ])->all(),
             ]);
 
@@ -286,7 +290,7 @@ class PayrollBuilder
                 'currency' => $currency,
                 'rate' => $rate,
                 'time' => $this->together($segments),
-                'terms' => $current ? ['id' => $current->id, 'basis' => $current->basis, 'amount' => $current->amount, 'from' => $current->effective_from->toDateString(), 'by' => $current->created_by] : null,
+                'terms' => $current ? ['id' => $current->id, 'basis' => $current->basis, 'amount' => $current->amount, 'items' => $current->items ?? [], 'from' => $current->effective_from->toDateString(), 'by' => $current->created_by] : null,
                 'account' => $accounts->get($id) ? ['changed_at' => $accounts->get($id)->changed_at?->toIso8601String(), 'by' => $accounts->get($id)->updated_by] : null,
                 'problems' => collect($problems)->unique('code')->values()->all(),
             ];

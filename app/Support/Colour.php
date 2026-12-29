@@ -11,14 +11,20 @@ final class Colour
     private const CONTRAST = 4.5;
 
     /** The same colour, darker until white on it and it on white can be read. */
-    public static function readable(string $hex): string
+    public static function readable(string $hex, float $contrast = self::CONTRAST): string
     {
         $rgb = self::parts($hex);
-        while (1.05 / (self::luminance($rgb) + 0.05) < self::CONTRAST) {
+        while (1.05 / (self::luminance($rgb) + 0.05) < $contrast) {
             $rgb = array_map(fn (int $part) => (int) floor($part * 0.94), $rgb);
         }
 
         return self::hex($rgb);
+    }
+
+    /** @param  float  $share  how much of the way to white, from 0 to 1 */
+    public static function lighter(string $hex, float $share): string
+    {
+        return self::hex(array_map(fn (int $part) => (int) round($part + (255 - $part) * $share), self::parts($hex)));
     }
 
     /** @param  array{int, int, int}  $rgb  how light it is, from 0 to 1 */
