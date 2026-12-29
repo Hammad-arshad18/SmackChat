@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Channel;
+use App\Models\Departure;
+use App\Models\EmployeeRecord;
 use App\Models\PayAccount;
 use App\Models\User;
 use App\Models\Workspace;
@@ -87,6 +89,8 @@ class WorkspaceProvisioner
         }
         DB::transaction(fn () => $this->machine->personJoined($workspace, $user));
         PayAccount::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['left_on' => null]);
+        EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['left_on' => null]);
+        Departure::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['status' => Departure::RETURNED]);
 
         $publicChannels = $workspace->channels()->where('type', Channel::PUBLIC)->get();
 

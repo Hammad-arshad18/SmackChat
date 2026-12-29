@@ -49,7 +49,8 @@ class EmployeeRecord extends Model
         'national_id_expires_on', 'passport_expires_on', 'visa_expires_on',
     ];
 
-    protected $fillable = ['workspace_id', 'user_id', ...self::FIELDS];
+    /** `left_on` is written when someone leaves the workspace and cleared when they are back. It is not a detail to edit. */
+    protected $fillable = ['workspace_id', 'user_id', 'left_on', ...self::FIELDS];
 
     protected function casts(): array
     {
@@ -59,6 +60,7 @@ class EmployeeRecord extends Model
             'national_id' => 'encrypted',
             'passport_number' => 'encrypted',
             'visa_number' => 'encrypted',
+            'left_on' => 'date',
             ...array_fill_keys(self::DATES, 'date'),
         ];
     }

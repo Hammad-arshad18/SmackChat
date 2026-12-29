@@ -11,7 +11,7 @@ use App\Support\Permissions;
 /** What every open tab knows of payroll: whether it is on, and how much waits for this person. */
 class PayrollStatus
 {
-    public function __construct(private PayRequests $requests, private PayrollService $service) {}
+    public function __construct(private PayRequests $requests, private PayrollService $service, private Deductions $deductions) {}
 
     /** @return array{enabled: bool, waiting: int} */
     public function status(Workspace $workspace, WorkspaceMember $member): array
@@ -23,6 +23,6 @@ class PayrollStatus
             ? Payroll::query()->with('workspace')->where('workspace_id', $workspace->id)->where('status', Payroll::SUBMITTED)->get()->filter(fn (Payroll $payroll) => $this->service->mayApprove($payroll, $member))->count()
             : 0;
 
-        return ['enabled' => true, 'waiting' => $toApprove + $this->requests->waitingFor($member)];
+        return ['enabled' => true, 'waiting' => $toApprove + $this->requests->waitingFor($member) + $this->deductions->waitingFor($workspace, $member)->count()];
     }
 }

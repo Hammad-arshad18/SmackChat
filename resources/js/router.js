@@ -127,6 +127,16 @@ const router = createRouter({
                     meta: { title: 'Supplies request — SmackChat', supplies: true },
                 },
                 {
+                    path: 'hr',
+                    component: () => import('@/views/HrView.vue'),
+                    meta: { title: 'HR — SmackChat', hr: true },
+                },
+                {
+                    path: 'hr/leaving/:departure',
+                    component: () => import('@/views/DepartureView.vue'),
+                    meta: { title: 'Leaving — SmackChat', hr: true, needs: 'hr.offboarding' },
+                },
+                {
                     path: 'assistant/:conversation?',
                     component: () => import('@/views/AssistantView.vue'),
                     meta: { title: `${ASSISTANT} — SmackChat`, assistant: true },

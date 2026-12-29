@@ -24,8 +24,11 @@ class PayslipPdf
 {
     public function __construct(private FileStore $files, private Paper $paper) {}
 
-    /** What a page without a letterhead has, in millimetres and otherwise as in PayslipDesign. */
-    private const STANDARD = ['top' => 11.6, 'bottom' => 8.5, 'left' => 13.8, 'right' => 13.8, 'accent' => '#0e7c66', 'font' => 'sans', 'look' => 'filled', 'title' => 'right', 'company' => true];
+    /** What a page without a letterhead has, in millimetres and otherwise as in PayslipDesign. Its colour is the company's. */
+    private const STANDARD = ['top' => 13, 'bottom' => 8, 'left' => 16, 'right' => 16, 'font' => 'sans', 'look' => 'filled', 'title' => 'right', 'company' => true];
+
+    /** Two columns are one row of a table, which cannot go on on the next page. So higher ones, in millimetres, stand under each other. */
+    private const SIDE_BY_SIDE = 100;
 
     /** On the company's letterhead, when it has one in use. */
     public function render(Workspace $workspace, Payslip $slip): string
@@ -41,21 +44,23 @@ class PayslipPdf
     public function sample(Workspace $workspace, string $currency, PayslipDesign $design, string $letterhead): string
     {
         $unit = Money::unit($currency);
-        $line = fn (string $kind, string $label, float $amount, ?string $how = null) => ['kind' => $kind, 'key' => $label, 'label' => $label, 'amount' => (int) round($amount * $unit), 'how' => $how, 'code' => null];
+        $month = now()->timezone($workspace->timezone)->subMonthNoOverflow()->startOfMonth();
+        $line = fn (string $kind, string $label, float $amount, ?string $how = null, array $more = []) => ['kind' => $kind, 'key' => $label, 'label' => $label, 'amount' => (int) round($amount * $unit), 'how' => $how, 'code' => null, ...$more];
+        $day = fn (int $day) => $month->copy()->addDays($day - 1)->toDateString();
         $lines = [
             $line('earning', 'Basic pay', 8000), $line('earning', 'Housing allowance', 2000), $line('earning', 'Overtime', 187.5, '3 h × 1.25'),
-            $line('reduction', 'Unpaid leave', 380.95, '1 day'),
+            $line('reduction', 'Unpaid leave', 380.95, '1 day', ['key' => 'unpaid-leave', 'days' => [['date' => $day(16), 'units' => LeaveDay::FULL]]]),
+            $line('reduction', 'Late arrival', 55.95, '1.17 h', ['key' => 'late', 'days' => [['date' => $day(7), 'minutes' => 25], ['date' => $day(21), 'minutes' => 45]]]),
             $line('deduction', 'Health insurance', 150),
             $line('expense', 'Taxi to a client', 45), $line('repayment', 'Loan', 500, '2 of 6'),
         ];
         $sum = fn (string $kind) => (int) collect($lines)->where('kind', $kind)->sum('amount');
         $gross = $sum('earning') - $sum('reduction');
-        $month = now()->timezone($workspace->timezone)->subMonthNoOverflow();
-        $payroll = new Payroll(['kind' => Payroll::REGULAR, 'name' => $month->format('F Y'), 'period_from' => $month->copy()->startOfMonth(), 'period_to' => $month->copy()->endOfMonth(), 'pay_on' => $month->copy()->endOfMonth(), 'status' => Payroll::APPROVED]);
+        $payroll = new Payroll(['kind' => Payroll::REGULAR, 'name' => $month->format('F Y'), 'period_from' => $month->copy(), 'period_to' => $month->copy()->endOfMonth(), 'pay_on' => $month->copy()->endOfMonth(), 'status' => Payroll::APPROVED]);
         $slip = new Payslip(['name' => 'Sample Employee', 'currency' => $currency, 'account' => ['method' => 'bank', 'bank' => 'Bank', 'account_number' => '00001234'], 'figures' => [
             'lines' => $lines,
             'totals' => ['earnings' => $sum('earning'), 'reductions' => $sum('reduction'), 'gross' => $gross, 'deductions' => $sum('deduction'), 'net' => $gross - $sum('deduction') + $sum('expense') - $sum('repayment')],
-            'time' => ['present_units' => 40, 'off_units' => 0, 'worked_minutes' => 9780, 'overtime' => ['work' => 180, 'off' => 0, 'holiday' => 0], 'holiday_units' => 0, 'paid_leave_units' => 0, 'unpaid_units' => 2, 'absent_units' => 0, 'late_minutes' => 0],
+            'time' => ['present_units' => 40, 'off_units' => 0, 'worked_minutes' => 9780, 'overtime' => ['work' => 180, 'off' => 0, 'holiday' => 0], 'holiday_units' => 0, 'paid_leave_units' => 0, 'unpaid_units' => 2, 'absent_units' => 0, 'late_minutes' => 70],
         ]]);
         $slip->setRelation('payroll', $payroll)->setRelation('user', new User(['title' => 'Job title']));
 
@@ -64,55 +69,58 @@ class PayslipPdf
 
     private function draw(Workspace $workspace, Payslip $slip, ?PayslipDesign $chosen, ?string $letterhead): string
     {
-        $design = [...self::STANDARD, ...($chosen->design ?? [])];
+        $design = [...self::STANDARD, 'accent' => $this->paper->accent($workspace), ...($chosen->design ?? [])];
         [$across, $down] = PayslipDesign::PAPERS[$chosen->paper ?? 'a4'];
         $payroll = $slip->payroll;
         $record = $slip->user_id ? EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $slip->user_id)->first(['employee_number', 'department']) : null;
         $lines = collect($slip->figures['lines']);
         $totals = $slip->figures['totals'];
-        $other = $lines->whereIn('kind', ['expense', 'advance', 'repayment', 'rounding'])->map($this->signed(...));
+        [$added, $taken] = $this->sides($lines);
+        $employer = $lines->where('kind', 'employer');
+        $stacked = max($this->height($added, $slip->currency), $this->height($taken, $slip->currency)) > self::SIDE_BY_SIDE;
+        $calendar = $payroll->kind === Payroll::EXTRA ? null : PayslipCalendar::of($lines, $payroll->period_from, $payroll->period_to);
+        // Small white words on it have to be read too, so without a letterhead it is darker.
+        $accent = Colour::readable($design['accent'], $letterhead === null ? 7 : 4.5);
 
         $pdf = new Dompdf($this->paper->options());
         $pdf->loadHtml(view('payslip', [
             'workspace' => $workspace,
             'slip' => $slip,
             'payroll' => $payroll,
-            'settlement' => $payroll->kind === Payroll::SETTLEMENT,
             'heading' => $payroll->kind === Payroll::SETTLEMENT ? 'Final settlement' : 'Payslip',
+            'when' => $payroll->kind === Payroll::SETTLEMENT ? 'Last day '.$payroll->period_to->format('j F Y') : $payroll->name,
             'final' => $payroll->isFinal(),
             'job' => collect([$slip->user?->title, $record?->department])->filter()->unique()->implode(' · '),
             // The letterhead has its own.
             'logo' => $letterhead === null ? $this->paper->logo($workspace) : null,
+            'framed' => $letterhead === null && $this->paper->logoIsFramed($workspace),
             'letterhead' => $letterhead === null ? null : 'data:image/jpeg;base64,'.base64_encode($letterhead),
             'page' => ['width' => $across, 'height' => $down],
-            'design' => [...$design, 'accent' => Colour::readable($design['accent'])],
+            'design' => [...$design, 'accent' => $accent, 'tint' => Colour::lighter($accent, 0.87), 'soft' => Colour::lighter($accent, 0.82)],
             'facts' => array_filter([
-                'Employee no.' => $record?->employee_number,
                 'Pay period' => $payroll->kind === Payroll::EXTRA ? null : $payroll->period_from->format('j M Y').' – '.$payroll->period_to->format('j M Y'),
+                $slip->paid_on ? 'Paid on' : 'Payday' => ($slip->paid_on ?? $payroll->pay_on)->format('j M Y'),
                 'Paid to' => $this->paidTo($slip),
+                'Employee no.' => $record?->employee_number,
+                'Gross pay' => Money::format($totals['gross'], $slip->currency),
             ]),
-            'parts' => collect([
-                ['title' => 'Earnings', 'lines' => $lines->where('kind', 'earning'), 'sum' => null],
-                ['title' => 'Time not worked', 'lines' => $lines->where('kind', 'reduction')->map($this->signed(...)), 'sum' => null],
-                ['title' => 'Deductions', 'lines' => $lines->where('kind', 'deduction'), 'sum' => ['Total deductions', $totals['deductions']]],
-                ['title' => 'Expenses and loans', 'lines' => $other, 'sum' => null],
-            ])->filter(fn (array $part) => $part['lines']->isNotEmpty())->values()->pipe(function (Collection $parts) use ($totals) {
-                // Gross pay stands under what it is made of: earnings, less the time not worked.
-                $last = $parts->keys()->last(fn (int $index) => in_array($parts[$index]['title'], ['Earnings', 'Time not worked'], true));
-
-                return $parts->map(fn (array $part, int $index) => $index === $last ? [...$part, 'sum' => ['Gross pay', $totals['gross']]] : $part);
-            }),
+            'sides' => [
+                ['title' => $lines->contains(fn (array $line) => in_array($line['kind'], ['expense', 'advance'], true)) ? 'What you get' : 'What you earned', 'lines' => $added, 'total' => $added->sum('amount')],
+                ['title' => 'What came off', 'lines' => $taken, 'total' => $taken->sum('amount')],
+            ],
+            'stacked' => $stacked,
+            'bar' => $this->bar($totals['net'], $taken, $accent, $letterhead === null),
+            'calendar' => $calendar,
+            // In a calendar they are all there. Without one, only what does not fit beside its amount.
+            'days' => $calendar ? collect() : $lines->filter(PayslipWords::hasTable(...))->map(fn (array $line) => ['label' => $line['label'], 'summary' => PayslipWords::summary($line), 'rows' => PayslipWords::table($line, 4)]),
             'time' => $this->time($slip->figures['time'] ?? null),
-            'summary' => array_filter([
-                'Earnings' => $totals['earnings'],
-                'Time not worked' => -$totals['reductions'],
-                'Deductions' => -$totals['deductions'],
-                'Expenses and loans' => $other->sum('amount'),
-            ]),
-            'employer' => $lines->where('kind', 'employer'),
-            'totals' => $totals,
+            'employer' => $employer,
+            // Under the shorter column, mostly, or a line of it would start another page.
+            'tucked' => ! $stacked && $employer->isNotEmpty() && $this->height($added, $slip->currency) + $this->height($employer, $slip->currency) < self::SIDE_BY_SIDE,
+            'net' => $totals['net'],
             'wide' => Paper::wide(...),
-            // The currency stands in the headings, so that the figures line up.
+            'details' => fn (array $line) => PayslipWords::details($line, $slip->currency),
+            // The currency stands beside the net pay and over each column, so that the figures line up.
             'amount' => fn (int $amount) => ($amount < 0 ? '–' : '').Str::after(Money::format(abs($amount), $slip->currency), ' '),
         ])->render(), 'UTF-8');
         $pdf->setPaper($chosen->paper ?? 'a4');
@@ -129,14 +137,77 @@ class PayslipPdf
     }
 
     /**
-     * What is taken off, below zero.
+     * What is added and what is taken, each above zero: the first less the second is the net pay.
      *
-     * @param  array<string, mixed>  $line
-     * @return array<string, mixed>
+     * @param  Collection<int, array<string, mixed>>  $lines
+     * @return array{Collection<int, array<string, mixed>>, Collection<int, array<string, mixed>>}
      */
-    private function signed(array $line): array
+    private function sides(Collection $lines): array
     {
-        return [...$line, 'amount' => in_array($line['kind'], ['reduction', 'repayment'], true) ? -$line['amount'] : $line['amount']];
+        $of = fn (string ...$kinds) => collect($kinds)->flatMap(fn (string $kind) => $lines->where('kind', $kind));
+        // The one kind that goes either way.
+        [$up, $down] = $lines->where('kind', 'rounding')->where('amount', '!=', 0)->partition('amount', '>', 0);
+
+        return [
+            $of('earning', 'expense', 'advance')->concat($up)->values(),
+            $of('reduction', 'deduction', 'repayment')->concat($down->map(fn (array $line) => [...$line, 'amount' => -$line['amount']]))->values(),
+        ];
+    }
+
+    /**
+     * Where all of it went, as a picture and in words. The shares are of what was added up, so they make a whole.
+     *
+     * @param  Collection<int, array<string, mixed>>  $taken
+     * @return array{picture: string, parts: list<array{label: string, amount: int, share: string, colour: string}>}|null null when nothing reaches the person
+     */
+    private function bar(int $net, Collection $taken, string $accent, bool $onColour): ?array
+    {
+        if ($net <= 0) {
+            return null;
+        }
+        $of = fn (string $kind) => $taken->where('kind', $kind)->sum('amount');
+        $parts = array_filter([
+            ['To you', $net, $onColour ? '#ffffff' : $accent],
+            ['Time not worked', $of('reduction'), '#f0b545'],
+            ['Deductions', $of('deduction'), Colour::lighter($accent, $onColour ? 0.55 : 0.6)],
+            ['Loan', $of('repayment'), Colour::lighter($accent, $onColour ? 0.3 : 0.35)],
+        ], fn (array $part) => $part[1] > 0);
+        // Of these, and not of what a rounding took: it is no part of its own.
+        $all = array_sum(array_column($parts, 1));
+
+        // The smallest part can still be seen, and the largest one makes room for it.
+        $widths = array_map(fn (array $part) => max(8, $part[1] / $all * 1000), $parts);
+        $widths[0] -= array_sum($widths) - 1000;
+        $x = 0;
+        $shapes = '';
+        foreach ($parts as $index => [, , $colour]) {
+            $shapes .= sprintf('<rect x="%.2f" y="0" width="%.2f" height="28" fill="%s"/>', $x, $widths[$index] - 3, $colour);
+            $x += $widths[$index];
+        }
+
+        return [
+            'picture' => 'data:image/svg+xml;base64,'.base64_encode('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="28" viewBox="0 0 1000 28">'.$shapes.'</svg>'),
+            'parts' => array_values(array_map(fn (array $part) => [
+                'label' => $part[0], 'amount' => $part[1], 'colour' => $part[2],
+                'share' => $this->share($part[1] / $all),
+            ], $parts)),
+        ];
+    }
+
+    /** @param  Collection<int, array<string, mixed>>  $lines  about how high they are in half the width, in millimetres */
+    private function height(Collection $lines, string $currency): float
+    {
+        return $lines->sum(fn (array $line) => 8 + 3.6 * ceil(mb_strlen((string) PayslipWords::details($line, $currency)) / 48));
+    }
+
+    /** Never all or nothing when it is not quite. */
+    private function share(float $part): string
+    {
+        return match (true) {
+            $part < 1 && $part > 0.999 => 'over 99.9%',
+            $part < 0.001 => 'under 0.1%',
+            default => round($part * 100, 1).'%',
+        };
     }
 
     /** Enough to recognise the account by. A payslip is mailed around and printed. */

@@ -249,6 +249,70 @@ function canRemove(person) {
     return person.id === auth.user.id || office.manages || (office.can('people.remove') && person.role === 'member');
 }
 
+/* Whoever may remove someone may also reset their password and close the workspace for them. */
+const canManageAccess = (person) => person.id !== auth.user.id && canRemove(person);
+const accessBusy = ref('');
+
+async function setAccess(person, on) {
+    accessBusy.value = 'access';
+    try {
+        await api[on ? 'put' : 'delete'](`/workspaces/${office.slug}/members/${person.id}/access`);
+        await office.refreshMembers();
+        if (selectedPerson.value?.id === person.id) selectedPerson.value = { ...(office.members.find((row) => row.id === person.id) || person) };
+        toast.add({
+            severity: on ? 'success' : 'info',
+            summary: person.name,
+            detail: on ? 'They can open this workspace again.' : 'Access revoked. They are still a member, and nothing of theirs was deleted.',
+            person,
+            life: 4200,
+        });
+    } catch (error) {
+        toast.add({ severity: 'error', summary: on ? 'Restore access' : 'Revoke access', detail: errorText(error), life: 4000 });
+    } finally {
+        accessBusy.value = '';
+    }
+}
+
+function askRevoke(person) {
+    confirm.require({
+        message: `${person.name} cannot open ${office.workspace.name} until you restore their access. They stay a member, and their messages, attendance, leave and pay stay as they are. The attendance machine is not changed.`,
+        header: 'Revoke access',
+        icon: 'pi pi-lock',
+        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        acceptProps: { label: 'Revoke access', severity: 'danger' },
+        accept: () => setAccess(person, false),
+    });
+}
+
+function askReset(person) {
+    confirm.require({
+        message: `We email ${person.email} a link to choose a new password. Their current password stops working and they are signed out on every device. If they are also in another workspace, they only get the link.`,
+        header: 'Reset password',
+        icon: 'pi pi-key',
+        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        acceptProps: { label: 'Reset password' },
+        accept: async () => {
+            accessBusy.value = 'password';
+            try {
+                const { data } = await api.post(`/workspaces/${office.slug}/members/${person.id}/password-reset`);
+                toast.add({
+                    severity: 'success',
+                    summary: person.name,
+                    detail: data.signed_out
+                        ? `Signed out everywhere. The link is on its way to ${data.email}.`
+                        : `The link is on its way to ${data.email}. They are also in another workspace, so their old password works until they use it.`,
+                    person,
+                    life: 6000,
+                });
+            } catch (error) {
+                toast.add({ severity: 'error', summary: 'Reset password', detail: errorText(error), life: 5000 });
+            } finally {
+                accessBusy.value = '';
+            }
+        },
+    });
+}
+
 /* What removing them does on the attendance machine is asked first, so it can be said before anyone agrees. */
 async function askRemove(person) {
     removing.value = 'asking';
@@ -296,6 +360,15 @@ async function removeLeaver() {
         removing.value = '';
     }
 }
+
+/* The page of someone who leaves sends people here for it. */
+watch(() => route.query.remove, (ref) => {
+    const person = ref && office.members.find((member) => member.ref === ref);
+    if (!ref) return;
+    router.replace({ query: { ...route.query, remove: undefined } });
+    if (person && person.id !== auth.user.id && canRemove(person)) askRemove(person);
+    else toast.add({ severity: 'warn', summary: 'Remove person', detail: 'You cannot remove this person. Ask the owner or an admin.', life: 4000 });
+}, { immediate: true });
 
 function removePerson(person) {
     if (person.id !== auth.user.id) {
@@ -414,6 +487,7 @@ function revoke(invite) {
                             <PersonAvatar :person="data" />
                             <span><strong>{{ data.name }}</strong><small>{{ data.title || data.email }}</small></span>
                         </button>
+                        <Tag v-if="data.access_revoked" value="No access" icon="pi pi-lock" severity="danger" />
                     </template>
                 </Column>
                 <Column field="employee_number" header="Number" sortable><template #body="{ data }">{{ data.employee_number || '—' }}</template></Column>
@@ -450,7 +524,9 @@ function revoke(invite) {
                             <strong>{{ person.name }} <span v-if="person.id === auth.user.id" class="you-tag">you</span></strong>
                             <small>{{ person.title || person.email }}</small>
                         </div>
+                        <Tag v-if="person.access_revoked" value="No access" icon="pi pi-lock" severity="danger" />
                         <Tag
+                            v-else
                             :value="extraAccess(person).length ? `${person.role} +${extraAccess(person).length}` : person.role"
                             :severity="roleSeverity(person.role)"
                             v-tooltip.top="extraAccess(person).map(permissionLabel).join(', ')"
@@ -685,6 +761,28 @@ function revoke(invite) {
                         <Button label="Open" icon="pi pi-wallet" size="small" severity="secondary" outlined :aria-label="`Open the pay of ${selectedPerson.name}`" @click="openPay(selectedPerson)" />
                     </div>
                 </div>
+
+                <template v-if="canManageAccess(selectedPerson)">
+                    <div class="setting access-summary">
+                        <div class="setting-copy">
+                            <strong>Password</strong>
+                            <small>Emails them a link to choose a new one. You do not see it.</small>
+                        </div>
+                        <div class="setting-control">
+                            <Button label="Reset password" icon="pi pi-key" size="small" severity="secondary" outlined :loading="accessBusy === 'password'" :disabled="!!accessBusy" @click="askReset(selectedPerson)" />
+                        </div>
+                    </div>
+                    <div class="setting access-summary">
+                        <div class="setting-copy">
+                            <strong>{{ selectedPerson.access_revoked ? 'Access is revoked' : 'Access to this workspace' }}</strong>
+                            <small>{{ selectedPerson.access_revoked ? 'They cannot open this workspace. They are still a member, and everything of theirs is kept.' : 'Close the workspace for them without removing them. You can undo this.' }}</small>
+                        </div>
+                        <div class="setting-control">
+                            <Button v-if="selectedPerson.access_revoked" label="Restore access" icon="pi pi-lock-open" size="small" :loading="accessBusy === 'access'" :disabled="!!accessBusy" @click="setAccess(selectedPerson, true)" />
+                            <Button v-else label="Revoke access" icon="pi pi-lock" size="small" severity="danger" outlined :loading="accessBusy === 'access'" :disabled="!!accessBusy" @click="askRevoke(selectedPerson)" />
+                        </div>
+                    </div>
+                </template>
 
                 <MachineAccess v-if="office.can('attendance.setup')" :key="selectedPerson.id" :person="selectedPerson" />
 

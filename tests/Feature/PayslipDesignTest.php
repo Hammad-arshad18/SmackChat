@@ -136,7 +136,8 @@ class PayslipDesignTest extends TestCase
         $preview = $this->as($this->owner, 'POST', "designs/$id/preview", self::DESIGN)->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF', $preview->getContent());
         $this->assertSame(['Sample Employee', 60], [$seen['slip']->name, $seen['design']['top']]);
-        $this->assertSame($seen['totals']['net'], array_sum($seen['summary']));
+        $this->assertSame($seen['net'], $seen['sides'][0]['total'] - $seen['sides'][1]['total']);
+        $this->assertSame(['late', 'unpaid-leave'], array_keys($seen['calendar']['legend']), 'The sample shows the calendar too.');
         $this->assertSame(1, Payslip::query()->count(), 'The sample is nobody.');
 
         $this->as($this->owner, 'POST', "designs/$id/use", self::DESIGN)->assertOk()->assertJsonPath('designs.0.active', true)->assertJsonPath('designs.0.design', self::DESIGN);

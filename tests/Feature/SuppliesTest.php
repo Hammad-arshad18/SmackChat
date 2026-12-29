@@ -281,7 +281,7 @@ class SuppliesTest extends TestCase
         $ref = $this->ask()->json('request.ref');
         $page = fn () => view('supply-request', [
             'workspace' => $this->workspace, 'request' => SupplyRequest::query()->with('items')->findOrFail(OpaqueId::decode($ref)),
-            'logo' => null, 'wide' => fn () => false, 'cashier' => true, 'amount' => null, 'words' => null,
+            'accent' => '#0e7c66', 'logo' => null, 'wide' => fn () => false, 'cashier' => true, 'amount' => null, 'words' => null,
         ])->render();
         $this->assertStringContainsString('Not approved yet', $page());
         $this->assertStringNotContainsString('Digitally approved by', $page());

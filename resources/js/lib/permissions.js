@@ -19,7 +19,7 @@ export const PERMISSION_GROUPS = [
         label: 'People',
         items: [
             { key: 'people.invite', label: 'Invite people', help: 'Invite new members and cancel those invites. Not admins.' },
-            { key: 'people.remove', label: 'Remove people', help: 'Remove members who have no extra access.' },
+            { key: 'people.remove', label: 'Remove people and reset access', help: 'Remove members, turn their access off and on, and send them a link for a new password. Not people with extra access.' },
         ],
     },
     {
@@ -37,11 +37,18 @@ export const PERMISSION_GROUPS = [
         ownerGives: true,
         items: [
             { key: 'payroll.view', label: 'See payroll', help: 'What everyone earns, their payslips, and the payroll reports.' },
-            { key: 'payroll.manage', label: 'Prepare payroll', help: 'Set salaries and bank details, prepare and submit a payroll, and mark it paid.', needs: 'payroll.view' },
+            { key: 'payroll.manage', label: 'Prepare payroll', help: 'Set salaries and bank details, prepare and submit a payroll, and mark it paid. A smaller deduction needs someone else\'s approval.', needs: 'payroll.view' },
             { key: 'payroll.approve', label: 'Approve payroll', help: 'Approve what someone else submitted, or send it back.', needs: 'payroll.view' },
             { key: 'payroll.export', label: 'Export payroll', help: 'Download the Excel files and the payment list, with bank account numbers.', needs: 'payroll.view' },
             { key: 'payroll.setup', label: 'Set up payroll', help: 'Pay items, taxes, pay schedules, and the rules for overtime and deductions.', needs: 'payroll.view' },
             { key: 'payroll.requests', label: 'Decide on advances and expenses', help: 'Approve or decline loans, advances, and expenses. Does not show salaries.' },
+        ],
+    },
+    {
+        label: 'Pay deductions',
+        module: 'payroll',
+        items: [
+            { key: 'payroll.deductions', label: 'Approve smaller deductions', help: 'Decide when someone who prepares payroll wants to take less off a person\'s pay, or remove a deduction. Not their own request, and not their own pay. Does not show salaries.' },
         ],
     },
     {
@@ -64,6 +71,16 @@ export const PERMISSION_GROUPS = [
             { key: 'supplies.pay', label: 'Release money for supplies', help: 'The cashier: enter the amount given for an approved request.', needs: 'supplies.view' },
             { key: 'supplies.issue', label: 'Issue supplies', help: 'The store: mark the items of an approved request as handed over.', needs: 'supplies.view' },
             { key: 'supplies.setup', label: 'Set up supplies requests', help: 'Turn them on or off, the numbering, and the usual items. Not who approves.' },
+        ],
+    },
+    {
+        label: 'HR management',
+        module: 'hr',
+        items: [
+            { key: 'hr.dashboard', label: 'See the HR dashboard', help: 'Figures of the whole company, without names. Pay is in it only for people who see payroll.' },
+            { key: 'hr.letters', label: 'Write HR letters', help: 'Issue or decline what people ask for, and write to anyone. Letters with pay also need access to payroll.', needs: 'employees.view' },
+            { key: 'hr.offboarding', label: 'Manage people who leave', help: 'Reasons, dates, and the clearance checklist. Not taking away their access.', needs: 'employees.view' },
+            { key: 'hr.setup', label: 'Set up HR management', help: 'Turn its parts on or off, reminder days, the checklist, and letter templates.' },
         ],
     },
     {
@@ -107,7 +124,7 @@ export function togglePermission(chosen, key, on) {
 
 /** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
 export const PRESETS = [
-    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents'] },
+    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup'] },
     { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices', 'supplies.view', 'supplies.pay'] },
     { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes', 'supplies.view', 'supplies.issue'] },
     { value: 'security', label: 'Security desk', keys: ['assets.view'] },

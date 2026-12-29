@@ -52,6 +52,8 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Payslips from attendance:** salaries by the month, day or hour, with overtime, unpaid leave, absence and lateness by the company's own rules.
 - **Pay items:** allowances, taxes in steps and contributions, set up by the company. No country's rules are built in.
+- **Deductions with a reason:** each one says which days it is for. Taking less or removing one needs a reason and someone else's approval, and who asked, who approved and why stays in the history.
+- **Past periods:** older months can be worked out too, for example to compare them with payrolls made by hand.
 - **Approval:** one person prepares, another approves, and the approver sees what changed since last time.
 - **Advances, loans and expenses:** asked for in the app, approved, and settled with the next payslip.
 - **Final settlements, several currencies, Excel files and a payment list.** SmackChat does not send money.
@@ -66,7 +68,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 ### Approvals and notifications
 
-- **One page for every decision:** leave, advances, expenses, payrolls and supplies, with what is needed to decide.
+- **One page for every decision:** leave, advances, expenses, payrolls, supplies and HR letters, with what is needed to decide.
 - **Live notifications:** a request or an answer pops up at once, stays in the bell, and reaches the phone.
 
 ### Supplies
@@ -75,9 +77,19 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Digital approval:** the owner, or whoever the owner chooses, approves; their name, the time and a verification code sign the form.
 - **Until it is there:** the money released, in numbers and words, the items issued, and received. Prints as one form at any step. Off until the company turns it on.
 
+### HR management
+
+- **HR dashboard:** headcount, who came and left, attendance, what needs attention, and for those who see payroll its cost.
+- **Expiry reminders:** before a visa, ID, passport, contract or probation runs out, on days the company chooses.
+- **Letters:** certificates and other letters filled in from employee details, asked for by people and issued with a number, a signature line and a verification code. The company's own AI, which never sees whom a letter is about, or the one on the device helps with the text. Choosing a letter fills in the text, the table of details and what the AI is asked, missing details are asked for in fields, and the page is seen as it will print. Three looks in the company's colour, with its address and contacts.
+- **Offboarding:** last day, visa cancellation and a clearance checklist, and the files of former employees.
+- **Gratuity estimate:** what end-of-service pay comes to on any date, by the company's own payroll rules.
+- **Only what a company needs:** each part, and HR altogether, has its own switch under Settings, Features. All of it is off at first.
+
 ### People and administration
 
 - **Roles and access:** owner, admin and member, plus single permissions the owner gives on one page, by person or by permission.
+- **Closing access:** revoke someone's access and restore it later without removing them, or reset their password with a link that only they get.
 - **Employee records:** work details and documents, with on-device reading of passports, IDs and visas.
 - **Company storage:** each company can connect its own Cloudflare R2 bucket.
 - **Audit log:** administrative changes, visible to the owner and admins.

@@ -72,14 +72,14 @@ class PayrollWorkbook
             $sheet->filter(1, 17);
             $sheet->row(['Total', ...array_fill(0, 13, ''), Money::decimal($all['net'], $main), Money::decimal($all['cost'], $main), ''], [...array_fill(0, 14, 'total'), 'total_'.$this->style($main), 'total_'.$this->style($main), 'total']);
 
-            $lines = $file->sheet('Lines', [26, 20, 28, 36, 10, 14, 14], 1, 1);
-            $lines->row(['Employee', 'Kind', 'Line', 'Worked out from', 'Currency', 'Amount', 'Account code'], 'head', 24);
+            $lines = $file->sheet('Lines', [26, 20, 28, 36, 10, 14, 14, 40, 60], 1, 1);
+            $lines->row(['Employee', 'Kind', 'Line', 'Worked out from', 'Currency', 'Amount', 'Account code', 'Days', 'Agreed'], 'head', 24);
             foreach ($slips as $slip) {
                 foreach ($slip->figures['lines'] as $line) {
-                    $lines->row([$slip->name, self::KINDS[$line['kind']], $line['label'], $line['how'], $slip->currency, Money::decimal($this->signed($line), $slip->currency), $line['code']], [5 => $this->style($slip->currency)]);
+                    $lines->row([$slip->name, self::KINDS[$line['kind']], $line['label'], $line['how'], $slip->currency, Money::decimal($this->signed($line), $slip->currency), $line['code'], PayslipWords::days($line), PayslipWords::agreed($line, $slip->currency)], [5 => $this->style($slip->currency)]);
                 }
             }
-            $lines->filter(1, 7);
+            $lines->filter(1, 9);
 
             $this->groups($file, 'By department', 'Department', $slips->groupBy(fn (Payslip $slip) => $records->get($slip->user_id)?->department ?: 'No department'), $main);
             $this->journal($file->sheet('Journal', [16, 34, 16, 16], 1), $slips, $main);

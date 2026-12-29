@@ -2,9 +2,9 @@
 
 namespace App\Services\Payroll;
 
-use App\Models\EmployeeRecord;
 use App\Models\PayAccount;
 use App\Models\Payroll;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollEntry;
 use App\Models\PayrollSetting;
 use App\Models\PaySchedule;
@@ -16,7 +16,9 @@ use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
 use App\Support\Permissions;
 use Closure;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -45,6 +47,54 @@ class PayrollService
     }
 
     // ---- making one --------------------------------------------------------------------------
+
+    /**
+     * The period to start next: after the last payroll, or the one that ended last when there is none.
+     *
+     * @return array{string, string}
+     */
+    public function duePeriod(PaySchedule $schedule, string $today): array
+    {
+        $last = $this->regular($schedule)->max('period_to');
+
+        return $last ? $schedule->periods()->after(substr($last, 0, 10)) : $schedule->periods()->before($today);
+    }
+
+    /**
+     * Periods of the last year that ended and have no payroll, newest first, with how many people had a salary then.
+     *
+     * @param  Collection<int, PayTerm>  $terms  from termsOfMembers()
+     * @return list<array{period_from: string, period_to: string, people: int}>
+     */
+    public function pastPeriods(PaySchedule $schedule, string $today, Collection $terms): array
+    {
+        $taken = $this->regular($schedule)->get(['id', 'period_from', 'period_to'])
+            ->map(fn (Payroll $payroll) => [$payroll->period_from->toDateString(), $payroll->period_to->toDateString()]);
+
+        return collect($schedule->periods()->between(Carbon::parse($today)->subYearNoOverflow()->toDateString(), $today))
+            ->filter(fn (array $period) => $period[1] < $today && ! $taken->contains(fn (array $other) => $other[0] <= $period[1] && $other[1] >= $period[0]))
+            ->reverse()
+            ->map(fn (array $period) => [
+                'period_from' => $period[0],
+                'period_to' => $period[1],
+                'people' => $terms->filter(fn (PayTerm $term) => $term->effective_from->toDateString() <= $period[1])
+                    ->unique('user_id')->where('pay_schedule_id', $schedule->id)->count(),
+            ])->values()->all();
+    }
+
+    /** @return Collection<int, PayTerm> what everyone who works here earns and earned, newest first, without the amounts */
+    public function termsOfMembers(Workspace $workspace): Collection
+    {
+        return PayTerm::query()->where('workspace_id', $workspace->id)
+            ->whereIn('user_id', WorkspaceMember::query()->where('workspace_id', $workspace->id)->select('user_id'))
+            ->orderByDesc('effective_from')->get(['id', 'user_id', 'pay_schedule_id', 'effective_from']);
+    }
+
+    /** The regular payrolls of a schedule that count. */
+    private function regular(PaySchedule $schedule): HasMany
+    {
+        return $schedule->payrolls()->where('kind', Payroll::REGULAR)->where('status', '!=', Payroll::CANCELLED);
+    }
 
     public function createRegular(Workspace $workspace, PaySchedule $schedule, string $date, ?string $payOn, User $by): Payroll
     {
@@ -85,9 +135,7 @@ class PayrollService
             ->whereHas('payroll', fn ($query) => $query->whereIn('kind', [Payroll::REGULAR, Payroll::SETTLEMENT])->where('status', '!=', Payroll::CANCELLED))
             ->with('payroll')->get()->max(fn (Payslip $slip) => $slip->payroll->period_to->toDateString());
         $from = $paid ? Carbon::parse($paid)->addDay()->toDateString() : $current->schedule->periods()->around($lastDay)[0];
-        $since = EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $person->id)->first()?->hired_on?->toDateString()
-            ?? WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $person->id)->first()?->created_at?->toDateString()
-            ?? $terms->first()->effective_from->toDateString();
+        $since = $this->builder->serviceSince($workspace, $person->id);
 
         return $this->create($workspace, $by, [
             'pay_schedule_id' => $current->pay_schedule_id,
@@ -192,7 +240,8 @@ class PayrollService
     public function submit(Payroll $payroll, User $by, int $seen): Payroll
     {
         $workspace = $payroll->workspace;
-        $ready = $this->locked($workspace, function () use ($payroll, $by, $seen) {
+        $asked = collect();
+        $ready = $this->locked($workspace, function () use ($payroll, $by, $seen, &$asked) {
             $payroll = $this->in($payroll, Payroll::DRAFT, 'This payroll was already submitted.');
             // Attendance, a salary or a loan may have changed since. Kept either way, so they see the new figures.
             if ($this->builder->build($payroll)) {
@@ -208,6 +257,8 @@ class PayrollService
             abort_if($slips->isEmpty(), 422, 'There is nobody in this payroll.');
             abort_if($slips->contains(fn (Payslip $slip) => collect($slip->figures['problems'])->contains('blocks', true)), 422, 'Some payslips have a problem that has to be solved first.');
 
+            // What still waits is about people who are not in it. Nobody could decide on it from here on.
+            $asked = $this->dropAsked($payroll);
             $accounts = PayAccount::query()->where('workspace_id', $payroll->workspace_id)->whereIn('user_id', $slips->pluck('user_id'))->get()->keyBy('user_id');
             // What is approved is also where the money goes: an account changed later waits for the next payroll.
             $slips->each(fn (Payslip $slip) => $slip->update(['account' => $accounts->get($slip->user_id)?->snapshot()]));
@@ -218,6 +269,7 @@ class PayrollService
         $this->notices->changed($workspace);
         abort_unless($ready, 409, 'The figures changed since you opened this payroll. Look at it once more, then submit.');
 
+        $this->settleAsked($workspace, $asked);
         $this->audit->record('payroll.submitted', $workspace, $by, ['payroll' => $payroll->name], $payroll);
         $this->notices->tell($workspace, $this->notices->holders($workspace, Permissions::PAYROLL_APPROVE), 'submitted', $payroll->id.'-submitted', $by);
 
@@ -288,11 +340,13 @@ class PayrollService
     public function cancel(Payroll $payroll, User $by): Payroll
     {
         $workspace = $payroll->workspace;
-        $payroll = $this->locked($workspace, function () use ($payroll) {
+        $asked = collect();
+        $payroll = $this->locked($workspace, function () use ($payroll, &$asked) {
             $payroll = Payroll::query()->findOrFail($payroll->id);
             abort_if(in_array($payroll->status, [Payroll::PAID, Payroll::CANCELLED], true), 422, 'This payroll can no longer be cancelled.');
             $this->assertUnpaid($payroll);
             $payroll->payslips->each(fn (Payslip $slip) => $this->builder->release($slip));
+            $asked = $this->dropAsked($payroll);
             if ($payroll->kind === Payroll::SETTLEMENT) {
                 $members = WorkspaceMember::query()->where('workspace_id', $payroll->workspace_id)->select('user_id');
                 PayAccount::query()->where('workspace_id', $payroll->workspace_id)->whereIn('user_id', $payroll->payslips->pluck('user_id'))->whereIn('user_id', $members)->update(['left_on' => null]);
@@ -302,6 +356,7 @@ class PayrollService
             return $payroll;
         });
         $this->audit->record('payroll.cancelled', $workspace, $by, ['payroll' => $payroll->name], $payroll);
+        $this->settleAsked($workspace, $asked);
         $this->notices->settled($workspace, $payroll->id.'-submitted');
         $this->notices->changed($workspace);
 
@@ -399,6 +454,21 @@ class PayrollService
     }
 
     // ---- helpers -----------------------------------------------------------------------------
+
+    /** @return Collection<int, int> the requests for a smaller deduction that nobody can decide on any more, taken back */
+    private function dropAsked(Payroll $payroll): Collection
+    {
+        $asked = $payroll->adjustments()->where('status', PayrollAdjustment::WAITING)->pluck('id');
+        $payroll->adjustments()->whereKey($asked)->update(['status' => PayrollAdjustment::WITHDRAWN]);
+
+        return $asked;
+    }
+
+    /** @param  Collection<int, int>  $asked */
+    private function settleAsked(Workspace $workspace, Collection $asked): void
+    {
+        $asked->each(fn (int $id) => $this->notices->settled($workspace, Deductions::tagOf($id)));
+    }
 
     /** The payroll as it is now, inside the lock. */
     private function in(Payroll $payroll, string $status, string $otherwise): Payroll

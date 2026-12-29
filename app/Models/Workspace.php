@@ -42,6 +42,7 @@ class Workspace extends Model
     {
         return [
             'work_days' => 'array',
+            'paper_details' => 'array',
             'ably_key' => 'encrypted',
             'break_allowance_minutes' => 'integer',
             'location_restricted' => 'boolean',
@@ -67,7 +68,7 @@ class Workspace extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'workspace_members')
-            ->withPivot('role', 'office_id')
+            ->withPivot('role', 'office_id', 'access_revoked_at')
             ->withTimestamps();
     }
 
@@ -238,5 +239,11 @@ class Workspace extends Model
         [$hour, $minute] = array_map('intval', explode(':', $clock.':0'));
 
         return ($hour * 60) + $minute;
+    }
+
+    /** @return array{address: ?string, phone: ?string, email: ?string, website: ?string, registration: ?string} for the head of its papers */
+    public function paperDetails(): array
+    {
+        return array_merge(array_fill_keys(['address', 'phone', 'email', 'website', 'registration'], null), $this->paper_details ?? []);
     }
 }

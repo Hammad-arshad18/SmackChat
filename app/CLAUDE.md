@@ -58,6 +58,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 `Services/Supplies/`: `SupplyRequests` has the steps of a request and who may do each, `SupplyPresenter` makes the JSON, `SupplyRequestPdf` the form, `SupplyNotices` the live event and the pushes. Read "Supplies" in `Rules.md` first.
 
+## HR management
+
+`Services/Hr/`: `Overview` makes the dashboard, `Expiries` the list and the reminders, `Letters` the steps of a letter with `LetterText`, `LetterPdf` and `LetterWriter` (the company's own AI), `Departures` the steps of leaving, `People` who works here and who did, `HrNotices` the live event and the notices. `Concerns/HandlesHr` has what the controllers share: start each action with `allowed($request, HrSetting::…, Permissions::…)`. Read "HR management" in `Rules.md` first.
+
 ## Assistant
 
 `Services/Assistant/`: `AnswerWriter` is the loop, `Toolbox` the list of tools, `Lookups` reads through the controllers, `Suggestions` makes cards, and there is one class for each provider. No tool writes. Read "Assistant" in `Rules.md` before adding one. A controller method that `Lookups` calls must stay free of side effects.

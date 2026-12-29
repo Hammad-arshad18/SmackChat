@@ -69,6 +69,11 @@ class Payroll extends Model
         return $this->hasMany(PayrollEntry::class);
     }
 
+    public function adjustments(): HasMany
+    {
+        return $this->hasMany(PayrollAdjustment::class);
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

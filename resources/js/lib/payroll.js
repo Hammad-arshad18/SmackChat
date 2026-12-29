@@ -1,4 +1,4 @@
-import { money } from '../time.js';
+import { minutesLabel, money } from '../time.js';
 
 /** Words and money for payroll. Amounts are whole numbers of the currency's smallest unit, as the server has them. */
 
@@ -95,6 +95,49 @@ export function slipParts(slip) {
     ].filter((part) => part.lines.length);
 }
 
+const dayMonth = (date) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(`${date}T12:00:00`));
+
+/** More dates than this stand in a list of their own that opens. */
+export const DAYS_INLINE = 2;
+
+/** The dates a deduction is for, with how much of each. PayslipWords has the same for paper and Excel. */
+export const dayRows = (line) => (line.days || []).map((day, index) => ({
+    key: `${day.date}-${index}`,
+    date: new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${day.date}T12:00:00`)),
+    amount: day.minutes ? minutesLabel(day.minutes) : day.units < 2 ? 'Half day' : '',
+}));
+
+/** All of them in a few words: "20 days · 13h 2m". */
+export function daySummary(line) {
+    const list = line.days || [];
+    const sum = (key) => list.reduce((total, day) => total + (day[key] || 0), 0);
+    const minutes = sum('minutes');
+    const count = minutes ? list.length : sum('units') / 2;
+
+    return [`${count} ${count === 1 ? 'day' : 'days'}`, minutes ? minutesLabel(minutes) : ''].filter(Boolean).join(' · ');
+}
+
+/** Why less was taken than the rules make. */
+export const agreedText = (line, currency) => (line.agreed
+    ? `Agreed ${dayMonth(line.agreed.on)}${line.agreed.by ? ` by ${line.agreed.by}` : ''}${line.agreed.approved_by && line.agreed.approved_by !== line.agreed.by ? `, approved by ${line.agreed.approved_by}` : ''}, instead of ${payMoney(line.agreed.was, currency)}: ${line.agreed.reason}`
+    : '');
+
+/** What was asked for or agreed on in a payroll, for its history. */
+export function adjustmentTitle(row) {
+    const was = payMoney(row.was, row.currency);
+    if (row.amount === null) return `${row.label}: all of ${was} again`;
+
+    if (row.removes) return row.status === 'approved' ? `${row.label}: removed, was ${was}` : `${row.label}: remove ${was}`;
+
+    return `${row.label}: ${payMoney(row.amount, row.currency)} instead of ${was}`;
+}
+export const ADJUSTMENT_STATUS = {
+    waiting: { label: 'Waiting for approval', severity: 'warn' },
+    approved: { label: 'Approved', severity: 'success' },
+    declined: { label: 'Declined', severity: 'danger' },
+    withdrawn: { label: 'Taken back', severity: 'secondary' },
+};
+
 const days = (count, one, many) => (count === 1 ? one : many.replace('#', count));
 
 /** What a problem means and what to do about it. */
@@ -110,6 +153,8 @@ export function problemText(problem) {
         open: days(count, 'One day is still running, so its hours are not counted yet.', '# days are not closed yet, so their hours are not counted.'),
         pending_leave: days(count, 'One leave request is not decided yet.', '# leave requests are not decided yet.'),
         no_account: 'No bank details yet.',
+        deduction_waiting: 'A change of a deduction waits for approval. Until then this payroll cannot be submitted.',
+        agreed_changed: 'A deduction changed after a smaller amount was agreed on. What was added since is taken in full. Look at it once more.',
         loan_currency: 'They have a loan in another currency. Settle it by hand.',
     }[problem.code] || problem.code;
 }
@@ -117,11 +162,15 @@ export function problemText(problem) {
 /** What is not like the payslip before. */
 export function changeText(change, currency) {
     const by = change.own ? ' by themself' : change.by ? ` by ${change.by}` : '';
+    const approved = change.approved_by && change.approved_by !== change.by ? `, approved by ${change.approved_by}` : '';
 
     switch (change.code) {
         case 'new': return 'New in payroll';
         case 'salary': return change.before === null ? `Salary set${by}` : `Salary changed${by}, was ${payMoney(change.before, currency)}`;
+        case 'items': return `Their own pay items changed${by}: an allowance or a deduction is another amount, or off`;
         case 'account': return `Bank details changed${by}`;
+        case 'removed': return `${change.label} of ${payMoney(change.before, currency)}, removed${by}${approved}. ${change.reason}`;
+        case 'agreed': return `${change.label}: ${payMoney(change.now, currency)} instead of ${payMoney(change.before, currency)}, changed${by}${approved}. ${change.reason}`;
         case 'entry': return `${change.label}, added${by}`;
         case 'net': return `Net pay ${change.percent > 0 ? 'up' : 'down'} ${Math.abs(change.percent)}%, was ${payMoney(change.before, currency)}`;
         default: return change.code;

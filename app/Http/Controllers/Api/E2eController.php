@@ -12,6 +12,7 @@ use App\Services\AblyPublisher;
 use App\Services\ChannelAccess;
 use App\Support\E2eSealer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -194,6 +195,8 @@ class E2eController extends ApiController
         $devicesOf = $devices->groupBy('user_id')->map->pluck('id');
         $devicesOfAll = fn ($userIds) => collect($userIds)->flatMap(fn ($userId) => $devicesOf->get($userId, []))->sort()->values();
         $forEveryone = $devicesOfAll($everyone);
+        // They keep the keys they have and get no new ones.
+        $shutOut = $devicesOfAll($this->shutOut($workspace->id))->flip();
 
         // Which devices hold a key, without the keys themselves.
         $holders = [];
@@ -204,16 +207,17 @@ class E2eController extends ApiController
         $backedUp = E2eChannelBackup::query()->where('user_id', $user->id)->whereIn('channel_id', $ids)->pluck('channel_id')->flip();
 
         $wanted = [];
-        $answer = $channels->map(function (Channel $channel) use ($forEveryone, $devicesOfAll, $inChannel, $holders, $own, $backedUp, &$wanted) {
+        $answer = $channels->map(function (Channel $channel) use ($forEveryone, $devicesOfAll, $inChannel, $holders, $own, $backedUp, $shutOut, &$wanted) {
             $in = $channel->isOpen() ? $forEveryone : $devicesOfAll($inChannel->get($channel->id, collect())->pluck('user_id'));
-            $missing = $in->reject(fn (int $id) => isset($holders[$channel->id][$id]))->values();
+            $without = $in->reject(fn (int $id) => isset($holders[$channel->id][$id]))->values();
+            $missing = $without->reject(fn (int $id) => $shutOut->has($id))->values();
             $wanted += $missing->flip()->all();
 
             return [
                 'id' => $channel->id,
                 'wrap' => $own->get($channel->id),
                 // Someone in the conversation has the key, so this device waits for it and makes none.
-                'started' => $missing->count() < $in->count(),
+                'started' => $without->count() < $in->count(),
                 'missing' => $missing->all(),
                 'backed_up' => $backedUp->has($channel->id),
             ];
@@ -255,7 +259,7 @@ class E2eController extends ApiController
         $shared = false;
         $bundle = DB::transaction(function () use ($request, $model, $data, &$shared) {
             Channel::query()->whereKey($model->id)->lockForUpdate()->first();
-            $devices = $this->devices($model)->keyBy('id');
+            $devices = $this->devices($model)->whereNotIn('user_id', $this->shutOut($model->workspace_id))->keyBy('id');
             $callerDeviceIds = $devices
                 ->where('user_id', $request->user()->id)
                 ->pluck('id')
@@ -322,6 +326,7 @@ class E2eController extends ApiController
         $member = WorkspaceMember::query()
             ->where('workspace_id', $channel->workspace_id)
             ->where('user_id', $request->user()->id)
+            ->withAccess()
             ->exists();
         abort_unless($member, 403, 'That conversation is private.');
         $access->assertCanView($channel, $request->user());
@@ -329,11 +334,13 @@ class E2eController extends ApiController
 
     private function bundle(Channel $channel): array
     {
-        $devices = $this->devices($channel);
+        $all = $this->devices($channel);
         $wraps = ChannelKeyWrap::query()
             ->where('channel_id', $channel->id)
-            ->whereIn('device_id', $devices->pluck('id'))
+            ->whereIn('device_id', $all->pluck('id'))
             ->get(['device_id', 'wrapped']);
+        // Someone whose access was revoked may be the only one with the key, so it still counts as started.
+        $devices = $all->whereNotIn('user_id', $this->shutOut($channel->workspace_id));
 
         return [
             'devices' => $devices->map(fn (E2eDevice $device) => [
@@ -346,6 +353,12 @@ class E2eController extends ApiController
                 'wrapped' => $wrap->wrapped,
             ])->values()->all(),
         ];
+    }
+
+    /** @return Collection<int, int> people in the workspace whose access was revoked */
+    private function shutOut(int $workspaceId): Collection
+    {
+        return WorkspaceMember::query()->where('workspace_id', $workspaceId)->whereNotNull('access_revoked_at')->pluck('user_id');
     }
 
     private function devices(Channel $channel)

@@ -76,6 +76,10 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 A page that reloads on a live event uses `useRefresh(events, load)` from `refresh.js`; `useAssetRefresh` is that for assets. A `MoneyField` or `InputNumber` says what was typed when it is left, so do not disable the submit button until it has a value: the first press would do nothing.
 
+## HR management
+
+`views/HrView.vue` has the tabs (`components/hr/`), and `office.hrTabs` says which of them someone has: the menu, the router guard and the page all ask it. `office.hr('letters')` says whether the company uses a part. `LetterWrite.vue` writes a new letter and answers a request, also on the Approvals page. `components/FeatureSettings.vue` has the switches of all modules, `HrSettings.vue` how the parts of HR work. `HrOverview.vue` is the dashboard: the marks of today are full, half or empty as well as coloured, so that colour is never the only sign. `LetterAi.vue` is the AI for letters and templates, and starts with the prompt of the template. `LetterEditor.vue` is the only field for the text of a letter: a gap in it is a node, never a bracket. The page beside it is the real PDF.
+
 ## Assistant
 
 The company's chatbot is separate from the above and does go to an outside provider. Never send it anything from the composer, a draft or a chat.

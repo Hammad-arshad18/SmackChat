@@ -17,6 +17,9 @@ class PayPeriodsTest extends TestCase
         $this->assertSame(['2026-12-26', '2027-01-25'], $late->around('2027-01-01'));
         $this->assertSame(['2027-01-26', '2027-02-25'], $late->after('2027-01-25'));
         $this->assertSame(['2027-02-26', '2027-03-25'], $late->around('2027-02-26'));
+        // The last one that has ended, also on the first day of the next.
+        $this->assertSame(['2026-11-26', '2026-12-25'], $late->before('2026-12-29'));
+        $this->assertSame(['2026-11-26', '2026-12-25'], $late->before('2026-12-26'));
     }
 
     public function test_shorter_periods_follow_each_other_without_a_gap(): void

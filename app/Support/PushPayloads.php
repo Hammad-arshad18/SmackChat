@@ -9,8 +9,8 @@ use App\Models\Message;
 use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMember;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * What a push says, shared by Web Push and the native app so the two never
@@ -144,11 +144,14 @@ class PushPayloads
                 'sent-back' => $name.' sent a payroll back',
                 'approved' => $name.' approved a payroll',
                 'asked' => $name.' sent a request to payroll',
+                'deduction-asked' => $name.' asks for a smaller deduction',
+                'deduction-approved' => $name.' approved a smaller deduction',
+                'deduction-declined' => $name.' declined a smaller deduction',
                 'request-approved' => 'Your request was approved',
                 default => 'Your request was declined',
             },
             'url' => '/w/'.$workspace->slug.'/payroll',
-            ...(in_array($what, ['submitted', 'asked'], true) ? self::approvals($workspace) : []),
+            ...(in_array($what, ['submitted', 'asked', 'deduction-asked'], true) ? self::approvals($workspace) : []),
             'tag' => self::payrollTag($tag),
             'workspace' => $workspace->slug,
         ];
@@ -201,6 +204,39 @@ class PushPayloads
         ];
     }
 
+    /**
+     * Never which document or date it is, whose it is, or which letter. `$person` is the token of whoever's own page it opens.
+     *
+     * @return array<string, mixed>
+     */
+    public static function hr(Workspace $workspace, string $what, string $tag, ?string $name = null, ?string $person = null): array
+    {
+        return [
+            'type' => 'hr',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'expiring' => 'Some employee documents or contracts expire soon or have expired',
+                'yours-expires' => 'One of your documents expires soon or has expired. Check the dates in your details.',
+                'letter-asked' => ($name ?? 'Someone').' asked for a letter',
+                'letter-declined' => 'Your letter request was declined',
+                default => 'A letter from HR is ready for you',
+            },
+            'url' => '/w/'.$workspace->slug.match ($what) {
+                'expiring' => '/hr?tab=expiries',
+                'yours-expires' => '/members/'.$person,
+                default => '/hr?tab=letters',
+            },
+            ...($what === 'letter-asked' ? self::approvals($workspace) : []),
+            'tag' => self::hrTag($tag),
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function hrTag(string $tag): string
+    {
+        return 'smack-hr-'.$tag;
+    }
+
     public static function leaveTag(int $id): string
     {
         return 'smack-leave-'.$id;
@@ -228,15 +264,15 @@ class PushPayloads
     }
 
     /**
-     * Everyone who reads the channel.
+     * Everyone who reads the channel. Not someone whose access was revoked.
      *
      * @return Collection<int, int>
      */
     public static function channelAudience(Channel $channel): Collection
     {
-        return $channel->isOpen()
-            ? DB::table('workspace_members')->where('workspace_id', $channel->workspace_id)->pluck('user_id')
-            : $channel->members()->pluck('users.id');
+        $members = WorkspaceMember::query()->where('workspace_id', $channel->workspace_id)->withAccess()->pluck('user_id');
+
+        return $channel->isOpen() ? $members : $channel->members()->pluck('users.id')->intersect($members)->values();
     }
 
     /**

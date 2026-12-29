@@ -5,6 +5,7 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MoneyField from '@/components/MoneyField.vue';
+import SlipRow from '@/components/payroll/SlipRow.vue';
 import { BASES, currencies, itemSummary, labelOf, LOAN_KINDS, PAY_METHODS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -195,6 +196,9 @@ async function settle() {
     }
 }
 
+/* From the last three payslips, until all are asked for. */
+const allDeductions = ref(false);
+
 function openPdf(slip) {
     ui.openMediaPreview({ items: [{ private: true, path: `${base.value}/payslips/${slip.ref}/pdf`, name: `Payslip ${slip.name} ${props.row.user.name}.pdf`, extension: 'pdf', kind: 'file' }], index: 0 });
 }
@@ -240,6 +244,17 @@ function openPdf(slip) {
                 </li>
             </ul>
             <p v-else class="fine">None.</p>
+        </section>
+
+        <section>
+            <header><h3>Deductions</h3><Button v-if="data.deductions.length > 3" :label="allDeductions ? 'Show fewer' : 'Show all'" size="small" text severity="secondary" @click="allDeductions = !allDeductions" /></header>
+            <div v-if="data.deductions.length" class="slip-lines">
+                <section v-for="slip in allDeductions ? data.deductions : data.deductions.slice(0, 3)" :key="slip.ref">
+                    <h4>{{ slip.name }}</h4>
+                    <dl><SlipRow v-for="line in slip.lines" :key="line.key" :line="line" :currency="slip.currency" /></dl>
+                </section>
+            </div>
+            <p v-else class="fine">None in a finished payroll.</p>
         </section>
 
         <section>

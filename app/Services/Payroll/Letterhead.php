@@ -128,29 +128,8 @@ class Letterhead
                 'left' => max(14, $mm($left) + 7),
                 'right' => max(14, $mm($width - $right) + 7),
             ] : null,
-            'accent' => $this->accent($dots),
+            'accent' => Colour::main($page) ?? '#2b3036',
         ];
-    }
-
-    /** @param  array<int, array<int, int>>  $dots */
-    private function accent(array $dots): string
-    {
-        $found = [];
-        foreach ($dots as $row) {
-            foreach ($row as $rgb) {
-                $parts = self::split($rgb);
-                // Grey is no colour, and neither is what is nearly white.
-                if (max($parts) - min($parts) > 60) {
-                    $key = $rgb & 0xE0E0E0;
-                    $found[$key] ??= [0, 0, 0, 0];
-                    $found[$key] = [$found[$key][0] + 1, $found[$key][1] + $parts[0], $found[$key][2] + $parts[1], $found[$key][3] + $parts[2]];
-                }
-            }
-        }
-        usort($found, fn (array $a, array $b) => $b[0] <=> $a[0]);
-        [$count, $r, $g, $b] = $found[0] ?? [0, 0, 0, 0];
-
-        return $count < 40 ? '#2b3036' : Colour::hex([intdiv($r, $count), intdiv($g, $count), intdiv($b, $count)]);
     }
 
     /** @param  array{int, int, int}  $paper */

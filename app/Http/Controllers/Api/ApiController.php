@@ -59,7 +59,9 @@ abstract class ApiController extends Controller
 
     protected function userPayload(User $user): array
     {
-        $current = $user->currentWorkspace;
+        $workspaces = $user->allWorkspaces()->orderBy('name')->get();
+        [$closed, $open] = $workspaces->partition(fn (Workspace $workspace) => $workspace->pivot->access_revoked_at !== null);
+        $current = $open->firstWhere('id', $user->current_workspace_id);
 
         return [
             'id' => $user->id,
@@ -79,13 +81,15 @@ abstract class ApiController extends Controller
                 'slug' => $current->slug,
                 'logo_url' => $current->logoUrl(),
             ] : null,
-            'workspaces' => $user->workspaces()->orderBy('name')->get()->map(fn (Workspace $workspace) => [
+            'workspaces' => $open->map(fn (Workspace $workspace) => [
                 'id' => $workspace->id,
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
                 'logo_url' => $workspace->logoUrl(),
                 'role' => $workspace->pivot->role,
             ])->values()->all(),
+            // Still a member there, but it does not open for them.
+            'revoked_workspaces' => $closed->pluck('name')->values()->all(),
         ];
     }
 }

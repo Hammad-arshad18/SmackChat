@@ -48,6 +48,9 @@ final class Permissions
 
     public const PAYROLL_REQUESTS = 'payroll.requests';
 
+    /** Not in OWNER_GIVES: admins have it. It shows one deduction at a time, and no salary. */
+    public const PAYROLL_DEDUCTIONS = 'payroll.deductions';
+
     public const ASSETS_VIEW = 'assets.view';
 
     public const ASSETS_MANAGE = 'assets.manage';
@@ -67,6 +70,14 @@ final class Permissions
     public const SUPPLIES_ISSUE = 'supplies.issue';
 
     public const SUPPLIES_SETUP = 'supplies.setup';
+
+    public const HR_DASHBOARD = 'hr.dashboard';
+
+    public const HR_LETTERS = 'hr.letters';
+
+    public const HR_OFFBOARDING = 'hr.offboarding';
+
+    public const HR_SETUP = 'hr.setup';
 
     public const CHAT_MODERATE = 'chat.moderate';
 
@@ -99,6 +110,7 @@ final class Permissions
         self::EMPLOYEES_EDIT,
         self::EMPLOYEES_DOCUMENTS,
         ...self::OWNER_GIVES,
+        self::PAYROLL_DEDUCTIONS,
         self::ASSETS_VIEW,
         self::ASSETS_MANAGE,
         self::ASSETS_ASSIGN,
@@ -109,6 +121,10 @@ final class Permissions
         self::SUPPLIES_PAY,
         self::SUPPLIES_ISSUE,
         self::SUPPLIES_SETUP,
+        self::HR_DASHBOARD,
+        self::HR_LETTERS,
+        self::HR_OFFBOARDING,
+        self::HR_SETUP,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];
@@ -129,6 +145,9 @@ final class Permissions
         self::ASSETS_PRICES => self::ASSETS_VIEW,
         self::SUPPLIES_PAY => self::SUPPLIES_VIEW,
         self::SUPPLIES_ISSUE => self::SUPPLIES_VIEW,
+        // Both are made from what the employee record says.
+        self::HR_LETTERS => self::EMPLOYEES_VIEW,
+        self::HR_OFFBOARDING => self::EMPLOYEES_VIEW,
     ];
 
     /**

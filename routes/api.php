@@ -13,12 +13,16 @@ use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\CallController;
 use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ConnectorController;
+use App\Http\Controllers\Api\DepartureController;
 use App\Http\Controllers\Api\E2eController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\GatePassController;
+use App\Http\Controllers\Api\HrController;
+use App\Http\Controllers\Api\HrSettingsController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\LeaveSettingsController;
+use App\Http\Controllers\Api\LetterController;
 use App\Http\Controllers\Api\MachineAccessController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\MessageController;
@@ -147,6 +151,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/members/{user}', [MemberController::class, 'updateRole']);
         Route::put('/members/{user}/permissions', [MemberController::class, 'updatePermissions'])->middleware('throttle:presence');
         Route::delete('/members/{user}', [MemberController::class, 'destroy']);
+        Route::post('/members/{user}/password-reset', [MemberController::class, 'resetPassword'])->middleware('throttle:presence');
+        Route::delete('/members/{user}/access', [MemberController::class, 'revokeAccess'])->middleware('throttle:presence');
+        Route::put('/members/{user}/access', [MemberController::class, 'restoreAccess'])->middleware('throttle:presence');
 
         Route::get('/employees', [EmployeeController::class, 'index']);
         Route::get('/employees/{user}', [EmployeeController::class, 'show'])->whereNumber('user');
@@ -266,6 +273,9 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/runs/{payroll}', [PayrollController::class, 'show']);
             Route::put('/runs/{payroll}', [PayrollController::class, 'update'])->middleware('throttle:messages');
             Route::put('/runs/{payroll}/slips/{slip}', [PayrollController::class, 'updateSlip'])->whereNumber('slip')->middleware('throttle:messages');
+            Route::post('/runs/{payroll}/slips/{slip}/agree', [PayrollController::class, 'agree'])->whereNumber('slip')->middleware('throttle:messages');
+            Route::post('/runs/{payroll}/deductions/{adjustment}/withdraw', [PayrollController::class, 'withdrawDeduction'])->whereNumber('adjustment')->middleware('throttle:presence');
+            Route::post('/deductions/{adjustment}/decide', [PayrollController::class, 'decideDeduction'])->whereNumber('adjustment')->middleware('throttle:presence');
             Route::post('/runs/{payroll}/entries', [PayrollController::class, 'storeEntry'])->middleware('throttle:messages');
             Route::delete('/runs/{payroll}/entries/{entry}', [PayrollController::class, 'destroyEntry'])->whereNumber('entry')->middleware('throttle:messages');
             Route::get('/runs/{payroll}/corrections', [PayrollController::class, 'corrections']);
@@ -327,6 +337,43 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/approvals', [ApprovalController::class, 'index']);
         Route::get('/notices', [NoticeController::class, 'index']);
         Route::post('/notices/read', [NoticeController::class, 'read'])->middleware('throttle:messages');
+
+        Route::put('/paper', [WorkspaceController::class, 'updatePaper'])->middleware('throttle:presence');
+        Route::prefix('hr')->group(function () {
+            Route::get('/settings', [HrSettingsController::class, 'show']);
+            Route::put('/settings', [HrSettingsController::class, 'update'])->middleware('throttle:presence');
+            Route::get('/letters/sample', [HrSettingsController::class, 'sample'])->middleware('throttle:attachments');
+            Route::post('/templates', [HrSettingsController::class, 'storeTemplate'])->middleware('throttle:presence');
+            Route::put('/templates/{template}', [HrSettingsController::class, 'updateTemplate'])->whereNumber('template')->middleware('throttle:presence');
+            Route::delete('/templates/{template}', [HrSettingsController::class, 'destroyTemplate'])->whereNumber('template')->middleware('throttle:presence');
+
+            Route::get('/overview', [HrController::class, 'overview']);
+            Route::get('/expiries', [HrController::class, 'expiries']);
+            Route::get('/gratuity', [HrController::class, 'gratuity']);
+            Route::get('/gratuity/{user}', [HrController::class, 'gratuityOf'])->whereNumber('user');
+
+            Route::get('/departures', [DepartureController::class, 'index']);
+            Route::post('/departures', [DepartureController::class, 'store'])->middleware('throttle:presence');
+            Route::get('/former/{person}', [DepartureController::class, 'former']);
+            Route::get('/departures/{departure}', [DepartureController::class, 'show']);
+            Route::put('/departures/{departure}', [DepartureController::class, 'update'])->middleware('throttle:messages');
+            Route::delete('/departures/{departure}', [DepartureController::class, 'destroy'])->middleware('throttle:presence');
+            Route::post('/departures/{departure}/tasks', [DepartureController::class, 'storeTask'])->middleware('throttle:messages');
+            Route::put('/departures/{departure}/tasks/{task}', [DepartureController::class, 'updateTask'])->whereNumber('task')->middleware('throttle:messages');
+            Route::delete('/departures/{departure}/tasks/{task}', [DepartureController::class, 'destroyTask'])->whereNumber('task')->middleware('throttle:messages');
+            Route::post('/departures/{departure}/finish', [DepartureController::class, 'finish'])->middleware('throttle:presence');
+            Route::post('/departures/{departure}/reopen', [DepartureController::class, 'reopen'])->middleware('throttle:presence');
+
+            Route::get('/letters', [LetterController::class, 'index']);
+            Route::post('/letters', [LetterController::class, 'store'])->middleware('throttle:messages');
+            Route::post('/letters/ask', [LetterController::class, 'ask'])->middleware('throttle:presence');
+            Route::post('/letters/draft', [LetterController::class, 'draft'])->middleware('throttle:messages');
+            Route::post('/letters/preview', [LetterController::class, 'preview'])->middleware('throttle:attachments');
+            Route::post('/letters/assist', [LetterController::class, 'assist'])->middleware('throttle:assistant');
+            Route::post('/letters/{letter}/decide', [LetterController::class, 'decide'])->middleware('throttle:presence');
+            Route::post('/letters/{letter}/cancel', [LetterController::class, 'cancel'])->middleware('throttle:presence');
+            Route::get('/letters/{letter}/pdf', [LetterController::class, 'pdf'])->middleware('throttle:attachments');
+        });
 
         Route::get('/supplies', [SupplyRequestController::class, 'index']);
         Route::post('/supplies', [SupplyRequestController::class, 'store'])->middleware('throttle:messages');

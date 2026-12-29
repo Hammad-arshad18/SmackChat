@@ -7,6 +7,7 @@ use App\Models\ExpenseClaim;
 use App\Models\Notice;
 use App\Models\PayAccount;
 use App\Models\PayLoan;
+use App\Models\PayrollAdjustment;
 use App\Models\Payslip;
 use App\Models\PayTerm;
 use App\Models\User;
@@ -172,6 +173,11 @@ class PayrollAccessTest extends TestCase
         $this->give([Permissions::PAYROLL_MANAGE], $this->accountant);
         $payroll = $this->draft(by: $this->accountant);
         $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/entries", ['people' => [$this->worker->id], 'kind' => 'earning', 'label' => 'Secret bonus', 'amount' => 98_765, 'note' => 'Because of the merger'])->json('payroll');
+        $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/entries", ['people' => [$this->worker->id], 'kind' => 'deduction', 'label' => 'Broken window', 'amount' => 76_543])->json('payroll');
+        $slip = collect($payroll['slips'])->firstWhere('user.id', $this->worker->id);
+        $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/slips/{$slip['id']}/agree", ['version' => $payroll['version'], 'line' => collect($slip['lines'])->firstWhere('label', 'Broken window')['key'], 'amount' => 43_219, 'reason' => 'It was the storm'])->assertOk()->json('payroll');
+        $this->as($this->owner, 'POST', 'deductions/'.PayrollAdjustment::query()->sole()->id.'/decide', ['approve' => true, 'was' => 76_543, 'note' => 'Insured anyway'])->assertOk();
+        $payroll = $this->as($this->accountant, 'GET', 'runs/'.$payroll['ref'])->json('payroll');
         $payroll = $this->step('submit', $payroll, $this->accountant)->json('payroll');
         $this->step('pay', $this->step('approve', $payroll)->json('payroll'), $this->accountant, ['paid_on' => '2026-12-01', 'reference' => 'REF-4711'])->assertOk();
         $this->as($this->worker, 'POST', 'loans', ['kind' => 'loan', 'amount' => 87_654, 'installments' => 1, 'reason' => 'Hospital'])->assertCreated();
@@ -179,10 +185,10 @@ class PayrollAccessTest extends TestCase
         $texts = implode("\n", $said->getArrayCopy());
         $this->assertStringContainsString('Your payslip is ready', $texts);
         $this->assertStringContainsString('payroll.changed', $texts);
-        $rows = collect(['pay_terms', 'pay_accounts', 'payrolls', 'payslips', 'payroll_entries', 'pay_loans', 'pay_loan_payments'])->map(fn (string $table) => DB::table($table)->get()->toJson())->implode("\n");
+        $rows = collect(['pay_terms', 'pay_accounts', 'payrolls', 'payslips', 'payroll_entries', 'payroll_adjustments', 'pay_loans', 'pay_loan_payments'])->map(fn (string $table) => DB::table($table)->get()->toJson())->implode("\n");
         $audit = AuditEvent::query()->get()->toJson();
         $this->assertStringContainsString('payroll.salary_changed', $audit);
-        foreach ([(string) self::SALARY, '98765', '7753086', '87654', $secret, 'merger', 'Hospital', 'Secret bonus', 'REF-4711'] as $private) {
+        foreach ([(string) self::SALARY, '98765', '7753086', '87654', $secret, 'merger', 'Hospital', 'Secret bonus', 'REF-4711', 'Broken window', '76543', '43219', 'storm', 'Insured'] as $private) {
             foreach (['push or event' => $texts, 'audit log' => $audit, 'database' => $rows] as $where => $text) {
                 $this->assertStringNotContainsString($private, $text, "{$private} is in the {$where}");
             }

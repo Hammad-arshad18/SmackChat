@@ -8,6 +8,7 @@ use App\Models\CallSignal;
 use App\Models\Channel;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\PushPayloads;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -64,6 +65,8 @@ class CallService
 
             // Joining a huddle is open to everyone in the channel; ringing them all is not.
             $this->access->assertCanPost($channel, $user);
+            // Nobody whose access was revoked can answer. It does not say why: that is not for the caller.
+            abort_if($channel->type === Channel::DM && PushPayloads::channelAudience($channel)->reject($user->id)->isEmpty(), 422, 'This person cannot take calls right now.');
 
             $call = Call::create([
                 'workspace_id' => $channel->workspace_id,
@@ -193,6 +196,17 @@ class CallService
      * person is left after someone else had joined: hanging up ends the call
      * for the other side too, instead of leaving them in an empty room.
      */
+    /** Out of every call of this workspace, because it no longer opens for them. */
+    public function leaveAll(Workspace $workspace, User $user): void
+    {
+        Call::query()
+            ->where('workspace_id', $workspace->id)
+            ->where('status', Call::LIVE)
+            ->whereHas('participants', fn ($seats) => $seats->where('user_id', $user->id)->whereNull('left_at'))
+            ->get()
+            ->each(fn (Call $call) => $this->leave($call, $user));
+    }
+
     private function isOver(Call $call): bool
     {
         $seated = $call->participants()->whereNull('left_at')->count();

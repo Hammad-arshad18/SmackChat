@@ -55,6 +55,27 @@ business decisions that cannot live in the repository. Work top to bottom.
   CORS policy of every R2 bucket, then open **Settings → Storage** there and check the
   browser again.
 
+## Staging
+
+- `https://staging.wssmanagement.com` is a site of its own on the same hosting account:
+  `~/domains/staging.wssmanagement.com/smackchat`, with its own database and `.env`. A push or
+  merge to the `staging` branch deploys it once CI is green. `main` still deploys production.
+- To try a change: merge its branch into `staging`, test there, then merge the same branch into
+  `main`. Do not merge `staging` into `main`: it may hold changes that are not ready.
+- Its `.env` says `APP_ENV=staging`. That puts the SANDBOX label at the top of every page, so nobody takes
+  it for production. Never set that on production.
+- Its `.env` has no R2, FCM, APNs, TURN or Ably keys, and `MAIL_MAILER=log`: email is written to
+  `storage/logs`, not sent. Never put any of those production keys there. Its `APP_KEY` is its own.
+- To copy production's data again, on the server:
+  `cd ~/domains/staging.wssmanagement.com/smackchat && bash scripts/refresh-staging.sh`.
+  It replaces everything in the staging database. Sign-ins, push tokens, bucket keys, Ably and AI
+  keys and invites are left out, and files are not copied. The rest is real personal data:
+  protect staging like production.
+- Copied data opens there only because production's `APP_KEY` is in `APP_PREVIOUS_KEYS` in staging's
+  `.env`. Without it a copied workspace does not open at all ("SmackChat is not answering"): automatic
+  posts are encrypted with that key, and so are salaries and ID numbers. If production's key ever
+  changes, add the new one there too, then run `php artisan config:cache`.
+
 ## Accounts and services to connect
 
 - **Error tracking** — add Sentry, Flare, or Bugsnag. Nothing reports to a
@@ -117,6 +138,9 @@ business decisions that cannot live in the repository. Work top to bottom.
   and rates, and should have them checked by an accountant. SmackChat does not send money.
 - **Assets** — off until the owner or an admin turns it on in **Settings → Assets**. Nothing is
   needed in `.env`. Late gate passes are reminded of by the scheduler.
+- **HR management** — off until the owner or an admin turns it on in **Settings → Features**, part by
+  part. Nothing is needed in `.env`. Expiry reminders go out by the scheduler. Read the letter templates
+  before using them, and have the steps for end-of-service pay in Payroll checked against your law.
 - **Supplies** — off until the owner or an admin turns it on in **Settings → Supplies**. Nothing is
   needed in `.env`. The owner chooses who approves; set the prefix and next number before the first request.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,

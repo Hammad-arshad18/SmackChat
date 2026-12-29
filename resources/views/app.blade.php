@@ -84,6 +84,9 @@
             }
         })();
     </script>
+    @env('staging')
+        <div class="sandbox-label">Sandbox</div>
+    @endenv
     <div id="app"></div>
 </body>
 </html>

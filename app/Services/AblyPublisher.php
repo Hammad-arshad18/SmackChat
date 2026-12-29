@@ -78,7 +78,7 @@ class AblyPublisher
 
     public function token(User $user, ?Workspace $workspace = null): array
     {
-        $workspace ??= $user->currentWorkspace ?: $user->workspaces()->first();
+        $workspace ??= $user->workspaces()->whereKey($user->current_workspace_id)->first() ?? $user->workspaces()->first();
 
         if (! $workspace) {
             return ['enabled' => false];

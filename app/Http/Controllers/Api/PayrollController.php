@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Api\Concerns\RunsPayroll;
 use App\Models\PayItem;
 use App\Models\Payroll;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollEntry;
 use App\Models\PaySchedule;
 use App\Models\Payslip;
@@ -12,6 +13,7 @@ use App\Models\PayTerm;
 use App\Models\User;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
+use App\Services\Payroll\Deductions;
 use App\Services\Payroll\PayrollBuilder;
 use App\Services\Payroll\PayrollPresenter;
 use App\Services\Payroll\PayrollService;
@@ -43,19 +45,21 @@ class PayrollController extends ApiController
             ->orderByDesc('pay_on')->orderByDesc('id')->get();
         $schedules = PaySchedule::query()->where('workspace_id', $workspace->id)->where('active', true)->orderBy('id')->get();
         $today = now()->timezone($workspace->timezone)->toDateString();
-        $paid = PayTerm::query()->where('workspace_id', $workspace->id)->distinct()->pluck('user_id');
+        $terms = $this->service->termsOfMembers($workspace);
 
         return response()->json([
             'year' => $year,
             'payrolls' => $payrolls->map(fn (Payroll $payroll) => $this->presenter->row($payroll)),
             // The period each schedule is due for, to start from.
-            'due' => $schedules->map(function (PaySchedule $schedule) use ($today) {
-                $last = $schedule->payrolls()->where('kind', Payroll::REGULAR)->where('status', '!=', Payroll::CANCELLED)->max('period_to');
-                [$from, $to] = $last ? $schedule->periods()->after(substr($last, 0, 10)) : $schedule->periods()->around($today);
+            'due' => $schedules->map(function (PaySchedule $schedule) use ($today, $terms) {
+                [$from, $to] = $this->service->duePeriod($schedule, $today);
 
-                return ['schedule_id' => $schedule->id, 'schedule' => $schedule->name, 'period_from' => $from, 'period_to' => $to];
+                return [
+                    'schedule_id' => $schedule->id, 'schedule' => $schedule->name, 'period_from' => $from, 'period_to' => $to,
+                    'past' => $this->service->pastPeriods($schedule, $today, $terms),
+                ];
             }),
-            'without_salary' => $workspace->members()->whereNotIn('users.id', $paid)->orderBy('name')->pluck('name'),
+            'without_salary' => $workspace->members()->whereNotIn('users.id', $terms->pluck('user_id')->unique())->orderBy('name')->pluck('name'),
         ]);
     }
 
@@ -126,6 +130,50 @@ class PayrollController extends ApiController
         return $this->answer($this->service->setSlipStatus($model, $slip, $status), $request);
     }
 
+    /** Takes less than the rules make or removes what was added by hand, once someone approves. Without an amount all of it is taken again. */
+    public function agree(Request $request, string $workspace, string $payroll, Payslip $slip, Deductions $deductions)
+    {
+        $this->allowed($request, Permissions::PAYROLL_MANAGE);
+        $model = $this->payroll($request, $payroll);
+        abort_unless($slip->payroll_id === $model->id, 404);
+        $data = $request->validate([
+            'line' => ['required', 'string', 'max:40'],
+            'remove' => ['sometimes', 'boolean'],
+            'amount' => ['present_unless:remove,true', ...$this->amount(false)],
+            // Whoever decides, and whoever reads it later, has to know why less was taken.
+            'reason' => ['nullable', Rule::requiredIf($request->boolean('remove') || $request->input('amount') !== null), 'string', 'max:300'],
+        ]);
+
+        return $this->answer($deductions->ask(
+            $model, $slip, $data['line'], $data['amount'] ?? null, (bool) ($data['remove'] ?? false), $data['reason'] ?? null, $this->membership($request), $request->user(), $this->version($request),
+        ), $request);
+    }
+
+    /** By someone else than whoever asked. The answer is that one deduction: they may not be allowed to see payroll. */
+    public function decideDeduction(Request $request, string $workspace, PayrollAdjustment $adjustment, Deductions $deductions)
+    {
+        $this->allowed($request, Permissions::PAYROLL_DEDUCTIONS);
+        abort_unless($adjustment->payroll->workspace_id === $this->workspace($request)->id, 404);
+        $data = $request->validate([
+            'approve' => ['required', 'boolean'],
+            'was' => ['nullable', 'required_if_accepted:approve', 'integer'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        $adjustment->payroll->setRelation('workspace', $this->workspace($request));
+        $row = $deductions->decide($this->workspace($request), $adjustment, $this->membership($request), $request->user(), (bool) $data['approve'], (int) ($data['was'] ?? 0), $data['note'] ?? null);
+
+        return response()->json(['deduction' => $this->presenter->deduction($row->load(['payroll', 'user', 'creator', 'decider']))]);
+    }
+
+    public function withdrawDeduction(Request $request, string $workspace, string $payroll, PayrollAdjustment $adjustment, Deductions $deductions)
+    {
+        $this->allowed($request, Permissions::PAYROLL_MANAGE);
+        $model = $this->payroll($request, $payroll);
+        abort_unless($adjustment->payroll_id === $model->id, 404);
+
+        return $this->answer($deductions->withdraw($model, $adjustment, $request->user()), $request);
+    }
+
     // ---- by hand -----------------------------------------------------------------------------
 
     public function storeEntry(Request $request, string $workspace, string $payroll)
@@ -143,6 +191,7 @@ class PayrollController extends ApiController
             'amount' => ['exclude_with:item_id', ...$this->amount(true, 1)],
             'taxable' => ['sometimes', 'boolean'],
             'note' => ['nullable', 'string', 'max:300'],
+            'happened_on' => ['nullable', 'date_format:Y-m-d', 'after:2000-01-01', 'before:2100-01-01'],
             'corrects' => ['nullable', 'integer'],
         ]);
         $item = isset($data['item_id']) ? $units[$data['item_id']] : null;
@@ -161,6 +210,7 @@ class PayrollController extends ApiController
                     'quantity' => $data['quantity'] ?? null,
                     'taxable' => $data['taxable'] ?? true,
                     'note' => $data['note'] ?? null,
+                    'happened_on' => $data['happened_on'] ?? null,
                     'corrects_payslip_id' => $data['corrects'] ?? null,
                     'created_by' => $request->user()->id,
                 ]);
@@ -176,6 +226,7 @@ class PayrollController extends ApiController
         $this->allowed($request, Permissions::PAYROLL_MANAGE);
         $model = $this->payroll($request, $payroll);
         abort_unless($entry->payroll_id === $model->id, 404);
+        abort_if($entry->kind === PayItem::DEDUCTION, 422, 'Removing a deduction needs a reason and an approval. Do it on the deduction itself.');
         $done = $this->service->edit($model, fn () => $entry->delete());
         $this->audit->record('payroll.entry_removed', $this->workspace($request), $request->user(), ['payroll' => $model->name, 'member_ids' => [$entry->user_id]], $model, $request);
 

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Added to one payroll for one person by hand. */
 class PayrollEntry extends Model
 {
-    protected $fillable = ['payroll_id', 'user_id', 'pay_item_id', 'kind', 'label', 'amount', 'quantity', 'taxable', 'note', 'corrects_payslip_id', 'created_by'];
+    protected $fillable = ['payroll_id', 'user_id', 'pay_item_id', 'kind', 'label', 'amount', 'quantity', 'taxable', 'note', 'happened_on', 'corrects_payslip_id', 'created_by'];
 
     protected function casts(): array
     {
@@ -21,6 +21,7 @@ class PayrollEntry extends Model
             'quantity' => 'float',
             'taxable' => 'boolean',
             'note' => 'encrypted',
+            'happened_on' => 'date',
         ];
     }
 

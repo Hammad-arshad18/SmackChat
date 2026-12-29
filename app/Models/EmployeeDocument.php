@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** A file kept with an employee's record, where FileStore keeps it. Like chat attachments, the server can read it. */
 class EmployeeDocument extends Model
 {
-    public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'other'];
+    public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'resignation', 'termination', 'visa_cancellation', 'settlement', 'other'];
 
     /** The papers people hold and renew themselves, so they may hand in a copy of their own. */
     public const OWN_CATEGORIES = ['national_id', 'passport', 'visa'];

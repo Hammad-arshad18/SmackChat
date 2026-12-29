@@ -127,6 +127,23 @@ h3 {
     color: #17181c;
 }
 
+/* Only while APP_ENV is staging (app.blade.php). It is above everything and never in the way of a click. */
+.sandbox-label {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    z-index: 2147483647;
+    transform: translateX(-50%);
+    padding: env(safe-area-inset-top) 10px 0;
+    border-radius: 0 0 7px 7px;
+    background: #f2b84b;
+    color: #17181c;
+    font: 700 9px/13px var(--font-body);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    pointer-events: none;
+}
+
 .p-component {
     font-family: var(--font-body);
 }
@@ -9136,6 +9153,11 @@ html:not(.app-dark) .p-iftalabel label {
 
 html:not(.app-dark) .p-dialog-title,
 html:not(.app-dark) .p-drawer-title,
+/* A longer question wraps instead of filling the window. */
+.p-confirmdialog {
+    max-width: min(30rem, calc(100vw - 2rem));
+}
+
 html:not(.app-dark) .p-confirmdialog-message {
     color: var(--ink);
 }
@@ -13550,7 +13572,7 @@ body:has(.call-dock) .tock-button.right {
     margin-bottom: 0;
 }
 
-.payroll-page .lede .p-tag {
+:is(.payroll-page, .asset-page) .lede .p-tag {
     margin-right: 6px;
 }
 
@@ -13799,9 +13821,9 @@ body:has(.call-dock) .tock-button.right {
 }
 
 .slip-lines dl > div {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
     padding: 8px 0;
     border-top: 1px solid var(--line);
     font-size: 0.86rem;
@@ -13818,10 +13840,109 @@ body:has(.call-dock) .tock-button.right {
     font-size: 0.74rem;
 }
 
+.slip-lines dt .agreed {
+    color: var(--ink);
+}
+
 .slip-lines dd {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
     margin: 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+.slip-lines h4 {
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.slip-lines .slip-days {
+    display: block;
+    grid-column: 1 / -1;
+    white-space: normal;
+}
+
+.day-few {
+    display: block;
+    margin-top: 1px;
+    color: var(--muted);
+}
+
+.day-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-strong);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.day-toggle:hover {
+    color: var(--primary);
+}
+
+.day-toggle .pi {
+    font-size: 0.6rem;
+    transition: transform 0.16s ease;
+}
+
+.day-toggle[aria-expanded='true'] .pi {
+    transform: rotate(180deg);
+}
+
+/* Down one column, then the next, as in a calendar list. */
+.day-grid {
+    columns: 7.3rem;
+    column-gap: 22px;
+    column-rule: 1px solid var(--line);
+    margin: 8px 0 4px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    list-style: none;
+}
+
+.day-grid li {
+    align-items: baseline;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    break-inside: avoid;
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.day-grid li strong {
+    color: var(--ink);
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .day-toggle .pi {
+        transition: none;
+    }
+}
+
+/* Its words end where the amount does. */
+.slip-lines dd .p-button {
+    margin-right: -10px;
 }
 
 .slip-lines .sum {
@@ -14954,5 +15075,954 @@ body:has(.call-dock) .tock-button.right {
 
     .access-holders li {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---- HR management ---- */
+
+.stat-strip.hr-stats {
+    margin-bottom: 0;
+}
+
+.hr-tasks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Writing a letter: the form, and the page beside it. */
+.letter-desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 26px;
+}
+
+.letter-page canvas {
+    border-radius: 3px;
+}
+
+.letter-page figcaption a {
+    color: var(--primary);
+}
+
+.letter-label {
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 650;
+}
+
+.letter-gaps {
+    min-width: 0;
+    margin: 0;
+    padding: 14px 16px 16px;
+    border: 1px solid color-mix(in srgb, var(--citrus) 70%, var(--line));
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--citrus) 10%, var(--surface));
+}
+
+.letter-gaps legend {
+    padding: 0 6px;
+    margin-left: -6px;
+    color: var(--ink);
+    font-size: 0.86rem;
+    font-weight: 700;
+}
+
+.letter-gaps .field.wide {
+    grid-column: 1 / -1;
+}
+
+.letter-box .letter-editor {
+    min-height: 13rem;
+    max-height: 26rem;
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.92rem;
+    line-height: 1.6;
+    overflow-y: auto;
+    outline: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    position: relative;
+}
+
+.letter-box .letter-editor:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.letter-box.disabled .letter-editor {
+    opacity: 0.6;
+}
+
+.letter-box .letter-editor p {
+    margin: 0 0 0.85em;
+}
+
+.letter-box .letter-editor p:last-child {
+    margin-bottom: 0;
+}
+
+/* What still has to be said, by its name. Once it is said it reads like the rest. */
+.letter-gap {
+    padding: 1px 7px 2px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--citrus) 34%, var(--surface));
+    color: var(--ink);
+    font-size: 0.94em;
+    cursor: pointer;
+}
+
+.letter-gap.filled {
+    padding: 0;
+    border-bottom: 1px dotted var(--line-strong);
+    border-radius: 0;
+    background: none;
+    font-size: inherit;
+}
+
+.letter-box.template .letter-gap {
+    background: var(--primary-soft);
+    cursor: default;
+}
+
+.letter-gap.ProseMirror-selectednode {
+    outline: 2px solid var(--primary);
+}
+
+.letter-more {
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.letter-more summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 0;
+    color: var(--ink);
+    font-size: 0.88rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.letter-more summary span {
+    min-width: 0;
+    color: var(--muted);
+    font-weight: 400;
+    text-align: right;
+}
+
+.letter-more .hr-places {
+    padding-bottom: 14px;
+}
+
+.letter-desk .dialog-actions {
+    align-items: center;
+}
+
+.letter-does {
+    align-items: center;
+}
+
+.letter-does .p-button {
+    margin-right: 4px;
+}
+
+.letter-looks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+}
+
+.letter-look {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+}
+
+.letter-look > button:first-child {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    width: 100%;
+    height: 100%;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.letter-look > button:first-child:hover {
+    border-color: var(--line-strong);
+}
+
+.letter-look.chosen > button:first-child {
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.letter-look strong {
+    margin-top: 10px;
+    color: var(--ink);
+    font-size: 0.88rem;
+}
+
+.letter-look small {
+    color: var(--muted);
+    font-size: 0.76rem;
+    line-height: 1.4;
+}
+
+/* A page the size of a stamp. It is paper, so it is white in the dark as well. */
+.letter-thumb {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 5px;
+    width: 84px;
+    height: 112px;
+    padding: 12px 11px 0 15px;
+    border: 1px solid #d5dbd8;
+    border-radius: 3px;
+    background: #fff;
+    overflow: hidden;
+}
+
+.letter-thumb :is(i, b, u, s) {
+    display: block;
+    height: 3px;
+    background: #c5cdc9;
+}
+
+.letter-thumb i {
+    width: 26px;
+    height: 5px;
+    margin-bottom: 9px;
+    background: #6b7671;
+}
+
+.letter-thumb b {
+    width: 40px;
+    height: 5px;
+    margin-bottom: 3px;
+    background: #0e7c66;
+}
+
+.letter-thumb s {
+    width: 28px;
+    height: 1px;
+    margin-top: 18px;
+    background: #1f2523;
+}
+
+.letter-thumb.modern {
+    box-shadow: inset 4px 0 0 #0e7c66;
+}
+
+.letter-thumb.classic {
+    justify-items: center;
+    padding-left: 11px;
+    border-top: 1px solid #d5dbd8;
+}
+
+.letter-thumb.classic i {
+    box-shadow: 0 7px 0 -2px #0e7c66;
+}
+
+.letter-thumb.classic b,
+.letter-thumb.plain b {
+    background: #1f2523;
+}
+
+.letter-thumb.classic u {
+    width: 100%;
+}
+
+.letter-thumb.classic s {
+    justify-self: start;
+}
+
+.letter-thumb.plain i {
+    visibility: hidden;
+}
+
+/* The dashboard. Today has the colour; the rest is quiet and stands on the grid of the weeks. */
+.hr-board {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.hr-board :is(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.hr-board h2 {
+    margin: 0;
+    font-size: 1.12rem;
+    letter-spacing: -0.03em;
+}
+
+.hr-today {
+    --on: #d7f171;
+    --off: #f2b84b;
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 26px;
+    padding: 28px 30px 22px;
+    border-radius: var(--radius-xl);
+    background: #0c3b32;
+    color: #f4f2ea;
+}
+
+.hr-today header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px 28px;
+}
+
+.hr-today h2 {
+    font-size: clamp(2rem, 4.4vw, 2.9rem);
+    line-height: 1;
+    letter-spacing: -0.05em;
+    color: #fbfaf4;
+}
+
+.hr-today header p {
+    margin: 10px 0 0;
+    color: #c9dbd3;
+    font-size: 0.95rem;
+    line-height: 1.45;
+}
+
+.hr-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    color: #c9dbd3;
+    font-size: 0.78rem;
+}
+
+.hr-key li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+/* In is full, on leave is half, not in is empty, so the colour is not the only sign. */
+.hr-mark {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    border: 1.5px solid #6f9688;
+    border-radius: 50%;
+}
+
+.hr-mark.here {
+    border-color: var(--on);
+    background: var(--on);
+}
+
+.hr-mark.away {
+    border-color: var(--off);
+    background: linear-gradient(90deg, var(--off) 50%, transparent 50%);
+}
+
+.hr-mark.known {
+    border-color: #a9c6bb;
+    background: #a9c6bb;
+}
+
+.hr-rooms {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 0 26px;
+    margin-top: -22px;
+}
+
+/* The marks, names and figures of one row stand on the same lines, however long a name is. */
+.hr-rooms li {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding-top: 22px;
+}
+
+.hr-marks {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-end;
+    gap: 5px;
+    margin-bottom: 9px;
+}
+
+.hr-rooms strong {
+    padding-top: 9px;
+    border-top: 1px solid rgba(244, 242, 234, 0.2);
+    color: #fbfaf4;
+    font-size: 0.88rem;
+    font-weight: 650;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.hr-rooms small,
+.hr-today footer {
+    color: #a9c6bb;
+    font-size: 0.78rem;
+}
+
+.hr-today footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 24px;
+}
+
+.hr-ahead {
+    grid-column: span 8;
+}
+
+.hr-todo,
+.hr-cost {
+    grid-column: span 4;
+}
+
+.hr-year {
+    grid-column: span 8;
+}
+
+.hr-year.alone {
+    grid-column: 1 / -1;
+}
+
+.hr-lanes {
+    display: grid;
+    margin-top: 14px;
+}
+
+.hr-lane {
+    display: grid;
+    grid-template-columns: minmax(6.6rem, 1.6fr) 3.2rem repeat(13, minmax(0, 1fr));
+    align-items: center;
+    min-height: 44px;
+    border-top: 1px solid var(--line);
+}
+
+.hr-lane > * {
+    min-width: 0;
+}
+
+.hr-lane strong {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.hr-lane strong i {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.hr-scale {
+    min-height: 28px;
+    border-top: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.hr-scale b {
+    font-weight: 500;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.hr-lane button {
+    justify-self: center;
+    width: min(28px, calc(100% - 2px));
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.hr-lane button:hover {
+    outline: 2px solid var(--line-strong);
+    outline-offset: 1px;
+}
+
+.hr-lane .late {
+    background: #b93815;
+    color: #fff;
+}
+
+.hr-lane .soon {
+    background: var(--citrus);
+    color: #2a1d00;
+}
+
+.hr-lane .later {
+    background: var(--surface-4);
+    color: var(--ink);
+}
+
+.hr-todo ul {
+    display: grid;
+    margin-top: 12px;
+}
+
+.hr-todo li {
+    border-top: 1px solid var(--line);
+}
+
+.hr-todo li > * {
+    display: grid;
+    grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 50px;
+    color: var(--text);
+    font-size: 0.88rem;
+    line-height: 1.35;
+    text-decoration: none;
+}
+
+.hr-todo b {
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    letter-spacing: -0.04em;
+}
+
+.hr-todo .late b {
+    color: var(--danger);
+}
+
+.hr-todo i {
+    color: var(--muted);
+    font-size: 0.7rem;
+}
+
+.hr-todo a:hover span {
+    color: var(--primary);
+}
+
+.hr-year header p {
+    margin: 4px 0 0;
+    color: var(--muted-strong);
+    font-size: 0.84rem;
+}
+
+.hr-line {
+    margin-top: 18px;
+}
+
+.hr-line svg {
+    display: block;
+    width: 100%;
+    height: 92px;
+    overflow: visible;
+}
+
+.hr-line .fill {
+    fill: var(--primary-soft);
+}
+
+.hr-line .edge {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+}
+
+.hr-line ol {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    border-top: 1px solid var(--line-strong);
+}
+
+.hr-line li {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 2px;
+    min-height: 58px;
+    padding-top: 8px;
+}
+
+.hr-line strong {
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.hr-line small {
+    color: var(--muted);
+    font-size: 0.7rem;
+}
+
+.hr-line li > span:not(.sr-only) {
+    display: flex;
+    gap: 4px;
+}
+
+.hr-line em {
+    font-size: 0.72rem;
+    font-style: normal;
+    font-weight: 650;
+}
+
+.hr-line .plus {
+    color: var(--primary);
+}
+
+.hr-line .minus {
+    color: var(--danger);
+}
+
+.hr-cost {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+}
+
+.hr-sum {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+}
+
+.hr-sum strong {
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    letter-spacing: -0.04em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.hr-sum span {
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.hr-cost-months {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 3px;
+    height: 54px;
+    border-bottom: 1px solid var(--line-strong);
+}
+
+.hr-cost-months li {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+}
+
+.hr-cost-months i {
+    width: 100%;
+    border-radius: 3px 3px 0 0;
+    background: var(--primary);
+}
+
+.hr-halves {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 18px;
+}
+
+.hr-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+}
+
+.hr-group {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+.hr-group span {
+    margin-left: 4px;
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.hr-more {
+    justify-self: center;
+}
+
+.hr-day {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 0.86rem;
+}
+
+.hr-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+}
+
+.hr-link:hover {
+    color: var(--primary);
+}
+
+.hr-table tbody tr {
+    cursor: pointer;
+}
+
+.hr-warn {
+    margin-left: 6px;
+    color: var(--danger);
+    font-size: 0.8rem;
+}
+
+.detail-rows span > small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.detail-rows .hr-total strong {
+    font-size: 1.05rem;
+}
+
+.hr-tasks li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+}
+
+.hr-tasks li:first-child {
+    border-top: 0;
+}
+
+.hr-tasks label {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+
+.hr-tasks small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.hr-add {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.hr-add .p-button {
+    flex: none;
+}
+
+.hr-note {
+    margin: 12px 0 0;
+    color: var(--muted-strong);
+    font-size: 0.84rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.hr-places {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.hr-places button:not(.p-button) {
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.76rem;
+    cursor: pointer;
+}
+
+.hr-places button:not(.p-button):hover:not(:disabled) {
+    border-color: var(--primary);
+}
+
+.hr-places button[aria-pressed='true'] {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--ink);
+    font-weight: 650;
+}
+
+.hr-places button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.hr-places button .pi {
+    margin-right: 6px;
+    font-size: 0.7rem;
+}
+
+.letter-ai {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+    padding: 15px 16px 13px;
+    border-radius: var(--radius-md);
+    background: var(--primary-soft);
+}
+
+.letter-ai header,
+.letter-ai-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+}
+
+.letter-ai header strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+    font-size: 0.88rem;
+}
+
+.letter-ai header .pi {
+    color: var(--primary);
+}
+
+.letter-ai .fine {
+    margin: 0;
+    color: var(--muted-strong);
+}
+
+.letter-ai-note {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--ink);
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+.letter-ai-note > span {
+    flex: 1 1 14rem;
+}
+
+.letter-ai-note.bad {
+    color: var(--danger);
+}
+
+.employee-head-copy .employee-left {
+    margin-top: 6px;
+}
+
+.feature-row.setting {
+    justify-content: flex-start;
+    gap: 14px;
+}
+
+@media (max-width: 1080px) {
+    .letter-desk {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .letter-page {
+        position: static;
+    }
+
+    .hr-halves {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hr-board > * {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 640px) {
+    .hr-today {
+        padding: 22px 20px 18px;
+        border-radius: var(--radius-lg);
+    }
+
+    .hr-rooms {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0 18px;
+    }
+
+    /* The name stands above its weeks: beside them there is no room for thirteen. */
+    .hr-lane {
+        grid-template-columns: 2.7rem repeat(13, minmax(0, 1fr));
+        padding: 8px 0;
+    }
+
+    .hr-lane strong {
+        grid-column: 1 / -1;
+        padding-bottom: 6px;
+    }
+
+    .hr-scale > span {
+        display: none;
+    }
+
+    .hr-lane button {
+        height: 26px;
+        border-radius: 6px;
+        font-size: 0.74rem;
+    }
+
+    .hr-line small {
+        font-size: 0.62rem;
+    }
+
+    .asset-list > li.hr-row {
+        flex-wrap: wrap;
+    }
+
+    .hr-row .setting-copy {
+        flex-basis: calc(100% - 60px);
+    }
+
+    .hr-row .approval-actions {
+        margin-left: auto;
     }
 }

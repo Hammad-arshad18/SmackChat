@@ -74,14 +74,16 @@ class PayTermsController extends ApiController
             $details['account_number'] = PayAccount::masked($details['account_number']);
         }
 
+        $slips = Payslip::query()->with('payroll')->where('workspace_id', $model->id)->where('user_id', $user->id)->where('status', '!=', Payslip::LEFT_OUT)
+            ->whereHas('payroll', fn ($query) => $query->whereIn('status', [Payroll::APPROVED, Payroll::PAID]))->latest('id')->limit(36)->get();
+
         return response()->json([
             'user' => $this->presenter->person($user),
             'terms' => PayTerm::query()->with('creator')->where('workspace_id', $model->id)->where('user_id', $user->id)->orderByDesc('effective_from')->get()->map(fn (PayTerm $term) => $term->present()),
             'account' => $account ? [...$details, 'ready' => $account->ready(), 'changed_at' => $account->changed_at?->toIso8601String(), 'left_on' => $account->left_on?->toDateString()] : null,
             'loans' => PayLoan::query()->with(['payments', 'user', 'decider'])->where('workspace_id', $model->id)->where('user_id', $user->id)->latest('id')->get()->map(fn (PayLoan $loan) => $this->presenter->loan($loan)),
-            'payslips' => Payslip::query()->with('payroll')->where('workspace_id', $model->id)->where('user_id', $user->id)->where('status', '!=', Payslip::LEFT_OUT)
-                ->whereHas('payroll', fn ($query) => $query->whereIn('status', [Payroll::APPROVED, Payroll::PAID]))->latest('id')->limit(36)->get()
-                ->map(fn (Payslip $slip) => $this->presenter->slipRow($slip)),
+            'deductions' => $this->presenter->deductions($model, $slips),
+            'payslips' => $slips->map(fn (Payslip $slip) => $this->presenter->slipRow($slip)),
             'hired_on' => EmployeeRecord::query()->where('workspace_id', $model->id)->where('user_id', $user->id)->first()?->hired_on?->toDateString(),
         ]);
     }

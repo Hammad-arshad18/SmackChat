@@ -23,6 +23,9 @@ class LeaveService
     /** Sick leave is often written down afterwards. */
     public const DAYS_BACK = 90;
 
+    /** @var array<int, list<int>> workspace id => people whose access was revoked */
+    private array $shutOut = [];
+
     public function __construct(
         private LeavePlanner $planner,
         private LeaveBalances $balances,
@@ -35,7 +38,8 @@ class LeaveService
 
     /**
      * The person's own approver, else the workspace's, else the owner. Looked up each time, so a
-     * request never waits on someone who has left. Nobody is sent their own request but the owner.
+     * request never waits on someone who has left or whose access was revoked. Nobody is sent their
+     * own request but the owner.
      *
      * @param  Collection<int, int|null>|null  $members  user id => their approver
      */
@@ -44,7 +48,7 @@ class LeaveService
         $members ??= $this->members($workspace);
 
         foreach ([$members->get($userId), $workspace->leave_approver_id, $workspace->owner_id] as $id) {
-            if ($id && (int) $id !== $userId && $members->has($id)) {
+            if ($id && (int) $id !== $userId && $members->has($id) && ! $this->isShutOut($workspace, (int) $id)) {
                 return (int) $id;
             }
         }
@@ -341,6 +345,13 @@ class LeaveService
         $members = $this->members($workspace);
 
         return $members->keys()->filter(fn (int $id) => $this->approverId($workspace, $id, $members) === $user->id)->values();
+    }
+
+    private function isShutOut(Workspace $workspace, int $userId): bool
+    {
+        $this->shutOut[$workspace->id] ??= WorkspaceMember::query()->where('workspace_id', $workspace->id)->whereNotNull('access_revoked_at')->pluck('user_id')->all();
+
+        return in_array($userId, $this->shutOut[$workspace->id], true);
     }
 
     /** @return Collection<int, int|null> user id => their own approver */

@@ -12,6 +12,7 @@ use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\FileStore;
+use App\Services\Hr\People;
 use App\Support\Permissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -222,6 +223,8 @@ class EmployeeController extends ApiController
                 'avatar_color' => $user->avatar_color,
                 ...$details,
             ],
+            // Null while they work here.
+            'former' => app(People::class)->isMember($workspace, $user->id) ? null : ['left_on' => $this->record($workspace, $user)->left_on?->toDateString()],
             'documents' => $seesDocuments
                 ? EmployeeDocument::query()->with('uploader:id,name')->where('workspace_id', $workspace->id)->where('user_id', $user->id)->latest('id')->get()->map->present()
                 : [],
@@ -275,7 +278,10 @@ class EmployeeController extends ApiController
 
     private function employee(Request $request, User $user): void
     {
-        abort_unless(WorkspaceMember::query()->where('workspace_id', $this->workspace($request)->id)->where('user_id', $user->id)->exists(), 404);
+        $workspace = $this->workspace($request);
+        $people = app(People::class);
+        // The file of someone who left opens again for whoever may see details, while the company uses offboarding.
+        abort_unless($people->isMember($workspace, $user->id) || $people->opensFormer($workspace, $user->id), 404);
     }
 
     private function ownDocument(Request $request, User $user, EmployeeDocument $document): void
@@ -319,12 +325,13 @@ class EmployeeController extends ApiController
     /** One account serves every workspace, so no single one may rename someone who is also in another. */
     private function accountIsOurs(Request $request, User $user): bool
     {
-        return $user->id === $request->user()->id || $user->workspaces()->count() === 1;
+        return $user->id === $request->user()->id
+            || ($user->allWorkspaces()->count() === 1 && app(People::class)->isMember($this->workspace($request), $user->id));
     }
 
     private function requireOwnAccount(Request $request, User $user): void
     {
-        abort_unless($this->accountIsOurs($request, $user), 403, 'This person is also in another workspace, so only they can change their name, title, and photo.');
+        abort_unless($this->accountIsOurs($request, $user), 403, 'This person is also in another workspace, or has left, so only they can change their name, title, and photo.');
     }
 
     private function recordDocument(Request $request, AuditLogger $audit, string $action, EmployeeDocument $document): void

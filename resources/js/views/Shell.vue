@@ -77,6 +77,7 @@ const pageTitle = computed(() => {
     if (route.params.asset) return 'Asset';
     if (route.path.endsWith('/assets')) return 'Assets';
     if (route.meta.supplies) return 'Supplies';
+    if (route.meta.hr) return 'HR';
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.path.endsWith('/members/access')) return 'Access';
@@ -122,6 +123,12 @@ async function load(slug) {
         if (left || slug !== route.params.slug) return;
         const status = answeredBySmackChat(error) ? error.response.status : 0;
 
+        if (status === 403 && await leaveFor(slug)) {
+            toast.add({ severity: 'warn', summary: 'Workspace', detail: errorText(error), life: 6000 });
+
+            return;
+        }
+
         if ([401, 403, 404].includes(status)) {
             if (status !== 404) auth.user = null;
             toast.add({ severity: 'error', summary: 'Workspace', detail: errorText(error), life: 4000 });
@@ -156,6 +163,22 @@ async function load(slug) {
     await maybeAskPermissions();
 }
 
+/** Goes to a workspace that still opens for them, or to the page that says there is none. False when this one is still in their list. */
+async function leaveFor(slug) {
+    await auth.fetchMe();
+    if (left || !auth.user || auth.user.workspaces.some((item) => item.slug === slug)) return false;
+    await router.replace('/app');
+
+    return true;
+}
+
+/** Their access ended while this page was open. */
+async function onShutOut(event) {
+    if (await leaveFor(route.params.slug)) {
+        toast.add({ severity: 'warn', summary: 'Workspace', detail: event.detail, life: 6000 });
+    }
+}
+
 /** The person may be in another conversation by now. */
 function tellNotSent(item) {
     const channel = office.channels.find((entry) => entry.id === item.channelId);
@@ -178,6 +201,7 @@ onMounted(() => {
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('smack-message', onOfficeMessage);
     window.addEventListener('smack-notice', onNotice);
+    window.addEventListener('smack-shut-out', onShutOut);
     window.addEventListener('focus', readOpenPage);
     heartbeat.start();
     ensurePush().then((ok) => {
@@ -198,10 +222,10 @@ watch(() => route.params.slug, (slug, previous) => {
 
 /**
  * A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open. `ownerOnly`: the owner.
- * The assistant's page is there while an owner or admin has it turned on, and payroll, assets and supplies while the company uses them.
+ * The assistant's page is there while an owner or admin has it turned on, and payroll, assets, supplies and HR while the company uses them.
  */
 const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
-    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.assistant && !office.workspace.assistant?.enabled)
+    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.hr && !office.hrTabs.length) || (route.meta.assistant && !office.workspace.assistant?.enabled)
         || (route.meta.payroll && !office.workspace.payroll?.enabled) || (route.meta.needs && !office.can(route.meta.needs)))));
 
 /* An owner may have added this person to a workspace since the page loaded. */
@@ -229,6 +253,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('keydown', onGlobalKey);
     window.removeEventListener('smack-message', onOfficeMessage);
     window.removeEventListener('smack-notice', onNotice);
+    window.removeEventListener('smack-shut-out', onShutOut);
     window.removeEventListener('focus', readOpenPage);
     document.title = 'SmackChat — your team\'s day, in one place';
     office.reset();

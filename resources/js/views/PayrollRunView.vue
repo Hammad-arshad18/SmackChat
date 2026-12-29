@@ -5,9 +5,10 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MoneyField from '@/components/MoneyField.vue';
+import DeductionDays from '@/components/payroll/DeductionDays.vue';
 import SlipLines from '@/components/payroll/SlipLines.vue';
 import { downloadFile } from '@/download';
-import { changeText, payMoney, problemText, STATUS } from '@/lib/payroll';
+import { ADJUSTMENT_STATUS, adjustmentTitle, changeText, payMoney, problemText, STATUS } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import { isoDateInZone, minutesLabel } from '@/time';
@@ -138,7 +139,7 @@ function openPdf(row) {
 /* ---- something added by hand ---- */
 
 const entryOpen = ref(false);
-const entry = reactive({ people: [], what: 'earning', label: '', amount: null, quantity: null, taxable: true, note: '' });
+const entry = reactive({ people: [], what: 'earning', label: '', amount: null, quantity: null, taxable: true, note: '', happened_on: '' });
 const whats = computed(() => [
     { value: 'earning', label: 'Add to pay' },
     { value: 'deduction', label: 'Take off pay' },
@@ -150,16 +151,47 @@ const entryCurrency = computed(() => payroll.value.slips.find((row) => entry.peo
 const mixed = computed(() => new Set(payroll.value.slips.filter((row) => entry.people.includes(row.user.id)).map((row) => row.currency)).size > 1);
 const byUnit = computed(() => typeof entry.what === 'number');
 function openEntry(person = null) {
-    Object.assign(entry, { people: person ? [person] : [], what: 'earning', label: '', amount: null, quantity: null, taxable: true, note: '' });
+    Object.assign(entry, { people: person ? [person] : [], what: 'earning', label: '', amount: null, quantity: null, taxable: true, note: '', happened_on: '' });
     entryOpen.value = true;
 }
 async function saveEntry() {
     const body = {
-        people: entry.people, note: entry.note.trim() || null,
+        people: entry.people, note: entry.note.trim() || null, happened_on: entry.what === 'deduction' ? entry.happened_on || null : null,
         ...(byUnit.value ? { item_id: entry.what, quantity: entry.quantity } : { kind: entry.what, label: entry.label.trim(), amount: entry.amount, taxable: entry.taxable }),
     };
     if (await act('entry', () => api.post(`${base.value}/entries`, body), 'Added.')) entryOpen.value = false;
 }
+/* ---- less than the rules make ---- */
+
+const agreeOpen = ref(false);
+const agreement = reactive({ line: null, remove: false, was: 0, amount: null, reason: '' });
+function openAgree(line) {
+    Object.assign(agreement, { line, remove: false, was: line.agreed?.was ?? line.amount, amount: line.agreed ? line.amount : null, reason: line.agreed?.reason || '' });
+    agreeOpen.value = true;
+}
+/** What was added by hand goes away altogether, with the same approval. By the unit it is a part of a line. */
+const lineOf = (row) => slip.value.lines.find((line) => line.key === `entry-${row.id}`) || { key: `entry-${row.id}`, kind: 'deduction', label: row.label, amount: row.taken, how: row.quantity ? `${row.quantity} units` : null };
+const waitsFor = (key) => slip.value.agreed.some((row) => row.line === key && row.status === 'waiting');
+function openRemove(row) {
+    const line = lineOf(row);
+    Object.assign(agreement, { line, remove: true, was: line.agreed?.was ?? line.amount, amount: 0, reason: '' });
+    agreeOpen.value = true;
+}
+const canRemove = (row) => row.kind !== 'deduction' || !waitsFor(`entry-${row.id}`);
+/** Only the owner needs nobody. Taking more than is taken now needs nobody either; the same again does. */
+const needsApproval = computed(() => !office.isOwner && (agreement.remove || agreement.amount === null || agreement.amount <= (agreement.line?.amount ?? 0)));
+const newReason = computed(() => agreement.reason.trim() !== (agreement.line?.agreed?.reason || ''));
+const agreeReady = computed(() => (agreement.remove ? agreement.reason.trim() : agreement.amount !== null && agreement.amount < agreement.was && agreement.reason.trim() && (newReason.value || agreement.amount !== agreement.line.amount)));
+async function saveAgree(whole = false) {
+    // The old reason was why less was taken, not why all of it is taken again.
+    const reason = whole && !newReason.value ? null : agreement.reason.trim() || null;
+    const body = { version: payroll.value.version, line: agreement.line.key, amount: whole ? null : agreement.amount, reason, ...(agreement.remove ? { remove: true } : {}) };
+    const done = !whole && needsApproval.value ? 'Sent for approval. All of it is taken until then.' : agreement.remove ? 'Deduction removed.' : 'Deduction changed.';
+    if (await act(whole ? 'agree-whole' : 'agree', () => api.post(`${base.value}/slips/${openId.value}/agree`, body), done)) agreeOpen.value = false;
+}
+const withdraw = (row) => act(`withdraw-${row.id}`, () => api.post(`${base.value}/deductions/${row.id}/withdraw`), 'Taken back.');
+const momentOf = (at) => shortDay(isoDateInZone(office.workspace.timezone, new Date(at)));
+
 const removeEntry = (row) => act(`entry-${row.id}`, () => api.delete(`${base.value}/entries/${row.id}`), 'Removed.');
 
 /* ---- differences in the payroll before ---- */
@@ -380,13 +412,28 @@ async function save(kind, format) {
                     <p v-for="(change, index) in slip.changes" :key="index" :class="{ own: change.own }">{{ changeText(change, slip.currency) }}</p>
                 </section>
                 <SelectButton v-if="canEdit" :model-value="slip.status" :options="slipStatuses" option-label="label" option-value="value" :allow-empty="false" :disabled="!!busy" aria-label="What to do with this payslip" @update:model-value="act('slip', () => api.put(`${base}/slips/${slip.id}`, { status: $event }))" />
-                <SlipLines :slip="slip" />
+                <SlipLines :slip="slip" :editable="canEdit" @agree="openAgree" />
+                <section v-if="slip.agreed.length">
+                    <header><h3>Changes to deductions</h3></header>
+                    <ul class="leave-list">
+                        <li v-for="row in slip.agreed" :key="row.id">
+                            <div class="setting-copy">
+                                <strong>{{ adjustmentTitle(row) }}</strong>
+                                <small v-if="row.reason">{{ row.reason }}</small>
+                                <small>{{ [momentOf(row.at), row.by].filter(Boolean).join(' · ') }}</small>
+                                <small v-if="row.decided_by && row.decided_by !== row.by">{{ row.status === 'declined' ? 'Declined' : 'Approved' }} {{ momentOf(row.decided_at) }} by {{ row.decided_by }}{{ row.note ? `: ${row.note}` : '' }}</small>
+                            </div>
+                            <Tag v-if="row.status !== 'approved'" :value="ADJUSTMENT_STATUS[row.status].label" :severity="ADJUSTMENT_STATUS[row.status].severity" />
+                            <Button v-if="canEdit && row.status === 'waiting'" label="Take back" text size="small" severity="secondary" :aria-label="`Take back the request for ${row.label}`" :loading="busy === `withdraw-${row.id}`" @click="withdraw(row)" />
+                        </li>
+                    </ul>
+                </section>
                 <section v-if="slip.entries.length">
                     <header><h3>Added by hand</h3></header>
                     <ul class="leave-list">
                         <li v-for="row in slip.entries" :key="row.id">
-                            <div class="setting-copy"><strong>{{ row.label }}</strong><small>{{ [row.quantity ? `${row.quantity} units` : payMoney(row.kind === 'deduction' ? -row.amount : row.amount, slip.currency), row.note, row.by].filter(Boolean).join(' · ') }}</small></div>
-                            <Button v-if="canEdit" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Remove ${row.label}`" :loading="busy === `entry-${row.id}`" @click="removeEntry(row)" />
+                            <div class="setting-copy"><strong>{{ row.label }}</strong><small>{{ [row.quantity ? `${row.quantity} units` : payMoney(row.kind === 'deduction' ? -row.amount : row.amount, slip.currency), row.happened_on && `for ${shortDay(row.happened_on)}`, row.note, `added ${momentOf(row.at)}${row.by ? ` by ${row.by}` : ''}`].filter(Boolean).join(' · ') }}</small></div>
+                            <Button v-if="canEdit && canRemove(row)" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Remove ${row.label}`" :loading="busy === `entry-${row.id}`" @click="row.kind === 'deduction' ? openRemove(row) : removeEntry(row)" />
                         </li>
                     </ul>
                 </section>
@@ -420,10 +467,29 @@ async function save(kind, format) {
                         <ToggleSwitch v-model="entry.taxable" aria-labelledby="entry-taxable" />
                     </div>
                 </template>
-                <div class="field"><label for="entry-note">Note (optional)</label><InputText id="entry-note" v-model="entry.note" maxlength="300" placeholder="Shown on the payslip" fluid /></div>
+                <div v-if="entry.what === 'deduction'" class="field"><label for="entry-day">Day it is for (optional)</label><DateField v-model="entry.happened_on" input-id="entry-day" /></div>
+                <div class="field"><label for="entry-note">{{ entry.what === 'deduction' ? 'Why (optional)' : 'Note (optional)' }}</label><InputText id="entry-note" v-model="entry.note" maxlength="300" placeholder="Shown on the payslip" fluid /></div>
                 <div class="dialog-actions">
                     <Button label="Cancel" text severity="secondary" type="button" @click="entryOpen = false" />
                     <Button type="submit" label="Add" :disabled="!entry.people.length || (!byUnit && (!entry.label.trim() || mixed))" :loading="busy === 'entry'" />
+                </div>
+            </form>
+        </Dialog>
+
+        <Dialog v-model:visible="agreeOpen" modal :style="{ width: '30rem' }" class="smack-dialog" :header="agreement.remove ? 'Remove a deduction' : 'Change a deduction'">
+            <form v-if="agreement.line && slip" class="form-stack" @submit.prevent="saveAgree()">
+                <div class="setting-copy">
+                    <strong>{{ agreement.line.label }}: {{ payMoney(agreement.was, slip.currency) }}</strong>
+                    <DeductionDays v-if="agreement.line.kind !== 'repayment' && (agreement.line.how || agreement.line.days?.length)" :key="agreement.line.key" :line="agreement.line" />
+                </div>
+                <div v-if="!agreement.remove" class="field"><label for="agree-amount">Take this instead</label><MoneyField v-model="agreement.amount" input-id="agree-amount" :currency="slip.currency" /><small v-if="agreement.amount >= agreement.was" class="fine pay-warning">Enter less than {{ payMoney(agreement.was, slip.currency) }}. To take more, use Add.</small></div>
+                <div class="field"><label for="agree-reason">Why</label><Textarea id="agree-reason" v-model="agreement.reason" rows="2" maxlength="300" auto-resize :placeholder="agreement.remove ? 'Kept with this payroll' : 'Shown on the payslip'" fluid /></div>
+                <p v-if="needsApproval" class="fine">The owner, an admin or someone the owner chose has to approve this. Until then all of it is taken, and the payroll cannot be submitted.</p>
+                <p class="fine">{{ agreement.line.kind === 'repayment' ? 'What is not taken stays on the loan.' : 'The amount it was, the reason and your name are kept with this payroll.' }}</p>
+                <div class="dialog-actions">
+                    <Button v-if="agreement.line.agreed && !agreement.remove" label="Take all of it" text severity="secondary" type="button" :loading="busy === 'agree-whole'" @click="saveAgree(true)" />
+                    <Button label="Cancel" text severity="secondary" type="button" @click="agreeOpen = false" />
+                    <Button type="submit" :label="needsApproval ? 'Ask for approval' : agreement.remove ? 'Remove' : 'Save'" :disabled="!agreeReady" :loading="busy === 'agree'" />
                 </div>
             </form>
         </Dialog>
