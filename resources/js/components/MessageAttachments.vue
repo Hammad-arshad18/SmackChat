@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { sizeLabel } from '@/lib/files';
 import { useUiStore } from '@/stores/ui';
 import {
     attachmentFrameStyle,
@@ -22,13 +23,6 @@ const sources = reactive({});
 const loaded = reactive({});
 const failed = reactive({});
 const retained = ref(new Set());
-
-function sizeLabel(bytes) {
-    const value = Number(bytes) || 0;
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function iconFor(item) {
     if (item.kind === 'image') return 'pi pi-image';

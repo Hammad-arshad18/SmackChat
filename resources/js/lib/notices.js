@@ -6,6 +6,7 @@ const KINDS = {
     asset: { label: 'Assets', icon: 'pi pi-box' },
     supplies: { label: 'Supplies', icon: 'pi pi-shopping-bag' },
     hr: { label: 'HR', icon: 'pi pi-briefcase' },
+    feed: { label: 'Feed', icon: 'pi pi-images' },
 };
 export const noticeKind = (type) => KINDS[type] ?? { label: 'SmackChat', icon: 'pi pi-bell' };
 

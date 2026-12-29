@@ -7,6 +7,8 @@ use App\Services\FileStore;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
+use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -34,6 +36,19 @@ class AppServiceProvider extends ServiceProvider
         $this->healthCheck();
         $this->passwordResetUrl();
         $this->rateLimiters();
+        $this->keepSpacesInPosts();
+    }
+
+    /**
+     * A post of the feed is a document of pieces of text, and the space at the end of one piece is the
+     * space before the next word. Requests that carry one are not trimmed or emptied: FeedDocument
+     * looks at every piece, and the controllers trim what else they take.
+     */
+    private function keepSpacesInPosts(): void
+    {
+        $post = fn (Request $request) => $request->is('api/workspaces/*/feed/posts', 'api/workspaces/*/feed/posts/*') && is_array($request->input('document'));
+        TrimStrings::skipWhen($post);
+        ConvertEmptyStringsToNull::skipWhen($post);
     }
 
     private function forceHttpsInProduction(): void
@@ -75,6 +90,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
         RateLimiter::for('messages', fn (Request $request) => Limit::perMinute(120)->by($byUser($request)));
         RateLimiter::for('attachments', fn (Request $request) => Limit::perMinute(180)->by($byUser($request)));
+        // The feed has its own: a few screens of pictures must not use up what chat's files have, and
+        // a post of ten pictures is up to thirty requests (a link, the check, the small copy).
+        RateLimiter::for('feed', fn (Request $request) => Limit::perMinute(60)->by($byUser($request)));
+        RateLimiter::for('feed-actions', fn (Request $request) => Limit::perMinute(90)->by($byUser($request)));
+        RateLimiter::for('feed-uploads', fn (Request $request) => Limit::perMinute(90)->by($byUser($request)));
+        // Links to files in the bucket. The pictures themselves are not counted: see routes/api.php.
+        RateLimiter::for('feed-files', fn (Request $request) => Limit::perMinute(300)->by($byUser($request)));
         RateLimiter::for('uploads', fn (Request $request) => Limit::perMinute(20)->by($byUser($request)));
         // Each one is a request to an AI provider that the company pays for.
         RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(15)->by($byUser($request)));

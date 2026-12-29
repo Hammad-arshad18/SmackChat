@@ -77,6 +77,13 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Digital approval:** the owner, or whoever the owner chooses, approves; their name, the time and a verification code sign the form.
 - **Until it is there:** the money released, in numbers and words, the items issued, and received. Prints as one form at any step. Off until the company turns it on.
 
+### Feed
+
+- **A company feed:** people post words, pictures and documents, and others react and comment. Pinned posts stay on top.
+- **A real editor:** headings, bold, lists, quotes, code, links, emoji and @mentions, with AI that drafts a post or improves the wording, from the company's own assistant or on the device.
+- **Made for looking:** pictures are shown together, documents are known by their colour, and everything opens inside the app.
+- **The company decides:** everyone posts, or only chosen people for a feed of announcements. Comments and reactions can be turned off. Off until the company turns it on.
+
 ### HR management
 
 - **HR dashboard:** headcount, who came and left, attendance, what needs attention, and for those who see payroll its cost.
@@ -216,6 +223,7 @@ Not everything is end-to-end encrypted:
 | Welcome posts and timesheet entries | Written by the server, encrypted at rest |
 | Polls | The question and options are end-to-end encrypted. The server can read the votes |
 | Attachments, photos and employee documents | Private storage, readable by the server |
+| The feed: posts, comments, reactions and files | Words encrypted at rest, readable by the server. Not end-to-end |
 | ID, passport and visa numbers, home address | Encrypted at rest |
 | Call audio and video | Peer to peer over WebRTC. The server can read the signaling |
 | Questions to Tock | Encrypted at rest, and sent to the AI provider the company chose |

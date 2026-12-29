@@ -16,6 +16,10 @@ use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\DepartureController;
 use App\Http\Controllers\Api\E2eController;
 use App\Http\Controllers\Api\EmployeeController;
+use App\Http\Controllers\Api\FeedCommentController;
+use App\Http\Controllers\Api\FeedController;
+use App\Http\Controllers\Api\FeedFileController;
+use App\Http\Controllers\Api\FeedSettingsController;
 use App\Http\Controllers\Api\GatePassController;
 use App\Http\Controllers\Api\HrController;
 use App\Http\Controllers\Api\HrSettingsController;
@@ -387,6 +391,33 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/supplies/{supply}/receive', [SupplyRequestController::class, 'receive'])->middleware('throttle:presence');
         Route::post('/supplies/{supply}/cancel', [SupplyRequestController::class, 'cancel'])->middleware('throttle:presence');
         Route::get('/supplies/{supply}/pdf', [SupplyRequestController::class, 'pdf'])->middleware('throttle:attachments');
+
+        Route::get('/feed', [FeedController::class, 'index'])->middleware('throttle:feed');
+        Route::get('/feed/changes', [FeedController::class, 'changes'])->middleware('throttle:feed');
+        Route::post('/feed/seen', [FeedController::class, 'seen'])->middleware('throttle:feed-actions');
+        Route::get('/feed/settings', [FeedSettingsController::class, 'show']);
+        Route::put('/feed/settings', [FeedSettingsController::class, 'update'])->middleware('throttle:presence');
+        Route::post('/feed/assist', [FeedController::class, 'assist'])->middleware('throttle:assistant');
+        Route::post('/feed/posts', [FeedController::class, 'store'])->middleware('throttle:feed-actions');
+        Route::get('/feed/posts/{post}', [FeedController::class, 'show'])->middleware('throttle:feed');
+        Route::patch('/feed/posts/{post}', [FeedController::class, 'update'])->middleware('throttle:feed-actions');
+        Route::delete('/feed/posts/{post}', [FeedController::class, 'destroy'])->middleware('throttle:feed-actions');
+        Route::put('/feed/posts/{post}/pin', [FeedController::class, 'pin'])->middleware('throttle:feed-actions');
+        Route::delete('/feed/posts/{post}/pin', [FeedController::class, 'unpin'])->middleware('throttle:feed-actions');
+        Route::put('/feed/posts/{post}/reactions', [FeedController::class, 'react'])->middleware('throttle:feed-actions');
+        Route::get('/feed/posts/{post}/comments', [FeedCommentController::class, 'index'])->middleware('throttle:feed');
+        Route::post('/feed/posts/{post}/comments', [FeedCommentController::class, 'store'])->middleware('throttle:feed-actions');
+        Route::delete('/feed/comments/{comment}', [FeedCommentController::class, 'destroy'])->middleware('throttle:feed-actions');
+        Route::post('/feed/files', [FeedFileController::class, 'store'])->middleware('throttle:feed-uploads');
+        Route::post('/feed/files/uploads', [FeedFileController::class, 'issue'])->middleware('throttle:feed-uploads');
+        Route::post('/feed/files/uploads/{upload}', [FeedFileController::class, 'confirm'])->middleware('throttle:feed-uploads');
+        Route::delete('/feed/files/uploads/{upload}', [FeedFileController::class, 'cancel'])->middleware('throttle:feed-actions');
+        Route::post('/feed/files/{file}/thumb', [FeedFileController::class, 'thumb'])->middleware('throttle:feed-uploads');
+        // No limiter, like profile photos: a page asks for a dozen pictures at once, each count is a write to
+        // the cache, and with the cache in the database those writes turned one of them away now and then.
+        Route::get('/feed/files/{file}', [FeedFileController::class, 'show']);
+        Route::get('/feed/files/{file}/link', [FeedFileController::class, 'link'])->middleware('throttle:feed-files');
+        Route::delete('/feed/files/{file}', [FeedFileController::class, 'destroy'])->middleware('throttle:feed-actions');
 
         Route::post('/billing/archive', [BillingController::class, 'archive']);
         Route::post('/billing/standard', [BillingController::class, 'standard']);

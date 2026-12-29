@@ -143,6 +143,11 @@ business decisions that cannot live in the repository. Work top to bottom.
   before using them, and have the steps for end-of-service pay in Payroll checked against your law.
 - **Supplies** — off until the owner or an admin turns it on in **Settings → Supplies**. Nothing is
   needed in `.env`. The owner chooses who approves; set the prefix and next number before the first request.
+- **Feed** — off until the owner or an admin turns it on in **Settings → Features**. Nothing is
+  needed in `.env`. Its pictures and documents go to the company's bucket like chat files; without
+  one that browsers can reach, each picture is a request to this server, so connect a bucket and let
+  its CORS check pass before a large company uses it. `upload_max_filesize` and `post_max_size`
+  must allow 20 MB.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
   `php artisan config:cache`. It takes the backups. Chat files and photos from
@@ -207,6 +212,10 @@ business decisions that cannot live in the repository. Work top to bottom.
   deletes their account. Say so in your DPA.
 - Supplies requests keep the names of who asked, approved, paid, issued and received, also after one of
   them deletes their account. Say so in your DPA.
+- Posts and comments on the feed are encrypted at rest and readable by the server, unlike chat
+  messages. Posts stay until someone deletes them. When the
+  assistant is on, a post that someone asks it to help write goes to the company's AI provider, without
+  the names of colleagues. Say so in your DPA.
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

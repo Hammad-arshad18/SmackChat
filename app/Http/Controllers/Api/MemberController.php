@@ -20,6 +20,7 @@ use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\CallService;
+use App\Services\Feed\Feed;
 use App\Services\FileMover;
 use App\Services\Hr\HrStatus;
 use App\Services\Hr\Letters;
@@ -103,6 +104,7 @@ class MemberController extends ApiController
             'assets' => $assets->status($workspace, $viewer),
             'supplies' => $supplies->status($workspace, $viewer),
             'hr' => app(HrStatus::class)->status($workspace),
+            'feed' => app(Feed::class)->status($workspace, $viewer),
             'leave_to_decide' => $leaveToDecide,
             'approvals' => $approvals->status($workspace, $viewer, $request->user(), $leaveToDecide, $payrollStatus),
             // The bell: a tab without live events finds out here.

@@ -79,6 +79,13 @@ final class Permissions
 
     public const HR_SETUP = 'hr.setup';
 
+    /** Only asked for when the company lets chosen people post. */
+    public const FEED_POST = 'feed.post';
+
+    public const FEED_MODERATE = 'feed.moderate';
+
+    public const FEED_SETUP = 'feed.setup';
+
     public const CHAT_MODERATE = 'chat.moderate';
 
     public const WORKSPACE_MANAGE = 'workspace.manage';
@@ -125,6 +132,9 @@ final class Permissions
         self::HR_LETTERS,
         self::HR_OFFBOARDING,
         self::HR_SETUP,
+        self::FEED_POST,
+        self::FEED_MODERATE,
+        self::FEED_SETUP,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];

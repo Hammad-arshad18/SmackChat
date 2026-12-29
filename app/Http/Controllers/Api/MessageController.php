@@ -16,6 +16,7 @@ use App\Services\MessageWriter;
 use App\Services\ReadReceipts;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
+use App\Support\ReactionEmoji;
 use App\Support\RichText;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -242,8 +243,7 @@ class MessageController extends ApiController
         abort_if($message->deleted_at !== null, 422, 'Deleted messages cannot take reactions.');
 
         $data = $request->validate([
-            // No words: someone who may only react must not be able to write with it. ℹ counts as a letter.
-            'emoji' => ['required', 'string', 'max:16', 'not_regex:/(?!ℹ)\p{L}|\s/u'],
+            'emoji' => ReactionEmoji::rules(),
             // Without `on` this toggles. With it, the reaction ends up on or off,
             // so the offline outbox can send it again without flipping it back.
             'on' => ['sometimes', 'boolean'],

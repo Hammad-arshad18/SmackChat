@@ -12,6 +12,7 @@ use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\CallIceServers;
 use App\Services\ChatFiles;
+use App\Services\Feed\Feed;
 use App\Services\FileStore;
 use App\Services\Hr\HrStatus;
 use App\Services\OfficePresence;
@@ -92,6 +93,7 @@ class WorkspaceController extends ApiController
                 'assets' => app(AssetService::class)->status($workspace, $this->membership($request)),
                 'supplies' => app(SupplyRequests::class)->status($workspace, $this->membership($request)),
                 'hr' => app(HrStatus::class)->status($workspace),
+                'feed' => app(Feed::class)->status($workspace, $this->membership($request)),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),

@@ -32,6 +32,10 @@ const code = computed(() => (props.node.content || [])
     <p v-else-if="node.type === 'paragraph'">
         <MessageBody v-for="(child, index) in node.content || []" :key="index" :node="child" />
     </p>
+    <h3 v-else-if="node.type === 'heading'">
+        <MessageBody v-for="(child, index) in node.content || []" :key="index" :node="child" />
+    </h3>
+    <hr v-else-if="node.type === 'horizontalRule'">
     <blockquote v-else-if="node.type === 'blockquote'">
         <MessageBody v-for="(child, index) in node.content || []" :key="index" :node="child" />
     </blockquote>

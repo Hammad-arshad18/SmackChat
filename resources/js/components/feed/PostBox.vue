@@ -1,0 +1,205 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import api, { errorText } from '@/api';
+import FeedEditor from '@/components/feed/FeedEditor.vue';
+import { documentKind, documentText, postBlock } from '@/lib/feed';
+import { sizeLabel } from '@/lib/files';
+import { discardFile, refusal, sendFile } from '@/lib/uploads';
+import { prepare } from '@/pictures';
+import { useAuthStore } from '@/stores/auth';
+import { useFeedStore } from '@/stores/feed';
+import { useOfficeStore } from '@/stores/office';
+import { useToast } from '@/toast';
+
+/**
+ * Where a post is made: words, pictures and documents, or any of them. Each file is uploaded as
+ * it is added, so that posting is one short request and a failed file can be tried again alone.
+ */
+const SUPPORTED = 'The feed takes pictures, PDFs, Word, Excel and PowerPoint documents, and text and CSV files.';
+const AT_ONCE = 2;
+
+const office = useOfficeStore();
+const feed = useFeedStore();
+const auth = useAuthStore();
+const toast = useToast();
+/** What is written, as the editor makes it. Null while it is empty. */
+const words = ref(null);
+const files = ref([]);
+const posting = ref(false);
+const dragging = ref(false);
+const chooser = ref(null);
+let clientId = crypto.randomUUID();
+let key = 0;
+/** A post that failed and was changed since is another post: sent under the old name, the change would be lost. */
+let failedAs = '';
+const content = () => `${documentText(words.value)}|${files.value.map((item) => item.key).join(',')}`;
+
+const most = computed(() => office.workspace.feed.max_files);
+const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+/** The chooser offers pictures or documents, by the button that opened it. Dropping and pasting take both. */
+const wantsPictures = ref(true);
+const accept = computed(() => Object.keys(feed.uploads.types).filter((extension) => PICTURES.includes(extension) === wantsPictures.value).map((extension) => `.${extension}`).join(','));
+const firstName = computed(() => (auth.user?.name || '').split(' ')[0] || 'you');
+async function choose(pictures) {
+    wantsPictures.value = pictures;
+    await nextTick();
+    chooser.value.click();
+}
+const block = computed(() => postBlock(files.value, most.value, Boolean(words.value)));
+const path = () => feed.path('/files');
+
+function add(list) {
+    for (const file of list) {
+        const why = files.value.length >= most.value ? `A post takes ${most.value} files at most.` : refusal(file, feed.uploads.types, SUPPORTED);
+        if (why) {
+            toast.add({ severity: 'warn', summary: file.name, detail: why, life: 5000 });
+            continue;
+        }
+
+        files.value.push(reactive({
+            key: ++key, file, name: file.name, size: file.size, extension: file.name.split('.').pop().toLowerCase(),
+            preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '',
+            status: 'waiting', progress: 0, error: '', ref: null, job: {}, controller: null, ready: null,
+        }));
+    }
+    next();
+}
+
+/** Two at a time: a phone on a slow line sends ten pictures one after the other anyway. */
+function next() {
+    const running = files.value.filter((item) => item.status === 'uploading').length;
+    files.value.filter((item) => item.status === 'waiting').slice(0, Math.max(0, AT_ONCE - running)).forEach(upload);
+}
+
+async function upload(item) {
+    item.status = 'uploading';
+    item.error = '';
+    item.controller = new AbortController();
+    try {
+        // Made smaller and without the camera's notes, once: a second try sends the same file.
+        item.ready ??= await prepare(item.file);
+        const made = await sendFile({
+            api, path: path(), file: item.ready.file, direct: feed.uploads.direct, job: item.job,
+            onProgress: (percent) => { item.progress = percent; }, signal: item.controller.signal,
+        });
+        item.ref = made.ref;
+        if (item.ready.thumb) {
+            const form = new FormData();
+            form.append('file', item.ready.thumb);
+            // Without its small copy the picture itself is shown: not a reason to fail.
+            await api.post(`${path()}/${made.ref}/thumb`, form, { signal: item.controller.signal }).catch(() => {});
+        }
+        item.status = 'done';
+    } catch (error) {
+        // Taken away while it was on its way.
+        if (!files.value.includes(item)) return;
+        item.status = 'failed';
+        item.error = errorText(error, 'The upload failed.');
+    } finally {
+        next();
+    }
+}
+
+function retry(item) {
+    item.status = 'waiting';
+    item.progress = 0;
+    next();
+}
+
+function take(item) {
+    // It may be in the post that is on its way: taking it back now would take it out of that post.
+    if (posting.value) return;
+    files.value = files.value.filter((other) => other !== item);
+    item.controller?.abort();
+    if (item.preview) URL.revokeObjectURL(item.preview);
+    // Whatever reached the server or the bucket is deleted there too.
+    discardFile({ api, path: path(), job: item.job, ref: item.ref, files: path() });
+    next();
+}
+
+async function submit() {
+    if (block.value || posting.value) return;
+
+    posting.value = true;
+    if (failedAs && failedAs !== content()) clientId = crypto.randomUUID();
+    failedAs = '';
+    try {
+        await feed.publish({ document: words.value, files: files.value.map((item) => item.ref), client_id: clientId });
+        files.value.forEach((item) => item.preview && URL.revokeObjectURL(item.preview));
+        files.value = [];
+        words.value = null;
+        clientId = crypto.randomUUID();
+    } catch (error) {
+        // Everything stays as it is, to be posted again.
+        failedAs = content();
+        toast.add({ severity: 'error', summary: 'Your post was not sent', detail: errorText(error), life: 6000 });
+    } finally {
+        posting.value = false;
+    }
+}
+
+function chosen(event) {
+    add([...event.target.files]);
+    event.target.value = '';
+}
+function dropped(event) {
+    dragging.value = false;
+    add([...(event.dataTransfer?.files || [])]);
+}
+function pasted(event) {
+    const list = [...(event.clipboardData?.files || [])];
+    if (!list.length) return;
+    event.preventDefault();
+    add(list);
+}
+
+// Leaving the page with files that were not posted: they are of no use to anyone. Not while a post
+// is on its way with them: the server sweeps what that leaves behind.
+onBeforeUnmount(() => {
+    if (!posting.value) [...files.value].forEach(take);
+});
+</script>
+
+<template>
+    <section
+        class="feed-compose"
+        :class="{ dragging, filled: files.length }"
+        aria-label="Make a post"
+        @dragover.prevent="dragging = true"
+        @dragleave.self="dragging = false"
+        @drop.prevent="dropped"
+        @paste="pasted"
+    >
+        <div class="feed-compose-top">
+            <PersonAvatar :person="auth.user" size="large" />
+            <FeedEditor v-model="words" dark label="Your post" :placeholder="`What's new, ${firstName}?`" @files="add" />
+        </div>
+
+        <ul v-if="files.length" class="feed-compose-files">
+            <li v-for="item in files" :key="item.key" class="feed-compose-file" :class="[item.status, { paper: !item.preview }]">
+                <img v-if="item.preview" :src="item.preview" alt="">
+                <template v-else>
+                    <i :class="documentKind(item.extension).icon" aria-hidden="true" />
+                    <strong>{{ item.name }}</strong>
+                </template>
+                <span v-if="item.status === 'failed'" class="feed-compose-state" role="alert">{{ item.error }}</span>
+                <span v-else-if="item.status !== 'done'" class="feed-compose-state">{{ item.status === 'uploading' ? `${item.progress}%` : 'Waiting' }}</span>
+                <span v-else-if="!item.preview" class="feed-compose-state quiet">{{ sizeLabel(item.size) }}</span>
+                <span v-if="item.status === 'uploading'" class="feed-compose-bar" :style="{ width: `${item.progress}%` }" aria-hidden="true" />
+                <button v-if="item.status === 'failed'" type="button" class="feed-compose-retry" :aria-label="`Try ${item.name} again`" @click="retry(item)"><i class="pi pi-refresh" aria-hidden="true" /></button>
+                <button type="button" class="feed-compose-remove" :aria-label="`Remove ${item.name}`" :disabled="posting" @click="take(item)"><i class="pi pi-times" aria-hidden="true" /></button>
+            </li>
+        </ul>
+        <p v-if="dragging" class="feed-compose-drop"><i class="pi pi-download" aria-hidden="true" /> Drop them here</p>
+
+        <div class="feed-compose-foot">
+            <input ref="chooser" type="file" class="sr-only" multiple :accept="accept" tabindex="-1" aria-hidden="true" @change="chosen">
+            <button type="button" class="feed-compose-add pictures" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-images" aria-hidden="true" /> Pictures</button>
+            <button type="button" class="feed-compose-add papers" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-file" aria-hidden="true" /> Documents</button>
+            <span class="feed-compose-hint" aria-live="polite">{{ files.length ? (block || `${files.length} of ${most}`) : '' }}</span>
+            <button type="button" class="feed-compose-post" :disabled="Boolean(block) || posting" @click="submit">
+                <i :class="posting ? 'pi pi-spin pi-spinner' : 'pi pi-arrow-up'" aria-hidden="true" /> Post
+            </button>
+        </div>
+    </section>
+</template>

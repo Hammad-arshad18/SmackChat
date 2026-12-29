@@ -33,6 +33,7 @@ const roleLabel = computed(() => (office.workspace?.role || 'member').replace(/^
 /** `front` is always in the menu unless the person arranged it themself. The rest is folded, or a company that uses everything has no room left for its conversations. */
 const links = computed(() => [
     { front: true, key: 'today', label: 'Today', icon: 'pi pi-home', to: `/w/${office.slug}`, exact: true },
+    ...(office.workspace.feed?.enabled ? [{ front: true, key: 'feed', label: 'Feed', icon: 'pi pi-images', to: `/w/${office.slug}/feed`, count: office.workspace.feed.unseen, countLabel: 'new posts' }] : []),
     { front: true, key: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', to: `/w/${office.slug}/attendance`, badge: office.today?.status === 'open' ? 'Live' : null },
     // All decisions are there, so the pages that requests come from have no count for them.
     ...(office.approvals.shown ? [{ front: true, key: 'approvals', label: 'Approvals', icon: 'pi pi-verified', to: `/w/${office.slug}/approvals`, count: office.approvals.waiting }] : []),

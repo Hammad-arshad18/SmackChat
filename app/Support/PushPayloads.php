@@ -232,6 +232,33 @@ class PushPayloads
         ];
     }
 
+    /**
+     * Which post, and who it was. Never a word of the caption or the comment, and not what was posted.
+     *
+     * @return array<string, mixed>
+     */
+    public static function feed(Workspace $workspace, string $what, string $post, string $tag, string $name): array
+    {
+        return [
+            'type' => 'feed',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'commented' => $name.' commented on your post',
+                'reacted' => $name.' reacted to your post',
+                'mentioned-comment' => $name.' mentioned you in a comment',
+                default => $name.' mentioned you in a post',
+            },
+            'url' => '/w/'.$workspace->slug.'/feed?post='.$post,
+            'tag' => $tag,
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function feedTag(string $tag): string
+    {
+        return 'smack-feed-'.$tag;
+    }
+
     public static function hrTag(string $tag): string
     {
         return 'smack-hr-'.$tag;

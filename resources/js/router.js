@@ -117,6 +117,11 @@ const router = createRouter({
                     meta: { title: 'Approvals — SmackChat' },
                 },
                 {
+                    path: 'feed',
+                    component: () => import('@/views/FeedView.vue'),
+                    meta: { title: 'Feed — SmackChat', feed: true },
+                },
+                {
                     path: 'supplies',
                     component: () => import('@/views/SuppliesView.vue'),
                     meta: { title: 'Supplies — SmackChat', supplies: true },

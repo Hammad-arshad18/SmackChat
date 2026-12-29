@@ -84,6 +84,15 @@ export const PERMISSION_GROUPS = [
         ],
     },
     {
+        label: 'Feed',
+        module: 'feed',
+        items: [
+            { key: 'feed.post', label: 'Post on the feed', help: 'Only counts while the company lets chosen people post. Everyone can read, comment and react.' },
+            { key: 'feed.moderate', label: 'Moderate the feed', help: 'Delete anyone\'s posts and comments, and pin a post to the top.' },
+            { key: 'feed.setup', label: 'Set up the feed', help: 'Turn it on or off, who can post, and whether people comment and react.' },
+        ],
+    },
+    {
         label: 'Chat and workspace',
         items: [
             { key: 'chat.moderate', label: 'Moderate chat', help: 'Delete anyone\'s messages. In private channels they are in, remove people and choose who can send.' },
@@ -124,7 +133,7 @@ export function togglePermission(chosen, key, on) {
 
 /** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
 export const PRESETS = [
-    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup'] },
+    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup', 'feed.post', 'feed.moderate'] },
     { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices', 'supplies.view', 'supplies.pay'] },
     { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes', 'supplies.view', 'supplies.issue'] },
     { value: 'security', label: 'Security desk', keys: ['assets.view'] },
