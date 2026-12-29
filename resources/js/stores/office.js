@@ -5,11 +5,13 @@ import { deliverMessage, deliverRead, forgetConversations, keepConversations } f
 import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
 import { sendFromPlace } from '@/lib/place';
 import { stopOutbox } from '@/outbox';
+import { refreshDelay } from '@/lib/feed';
 import { createPoll } from '@/lib/poll';
 import { isViewingMessage } from '@/push';
 import { bindOffice, followChannels, realtimeBoundTo, realtimeConnected, stopRealtime } from '@/realtime';
 import { useAssistantStore } from '@/stores/assistant';
 import { useAuthStore } from '@/stores/auth';
+import { useFeedStore } from '@/stores/feed';
 import { useNoticeStore } from '@/stores/notices';
 
 let channelRefreshTimer = null;
@@ -21,6 +23,7 @@ let payrollTimer = null;
 let assetTimer = null;
 let supplyTimer = null;
 let hrTimer = null;
+let feedTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -124,6 +127,24 @@ function queueHrRefresh(store) {
     queueMemberRefresh(store);
     clearTimeout(hrTimer);
     hrTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-hr')), 300 + Math.random() * 1200);
+}
+
+/**
+ * The feed is different: a reaction is not a reason for every tab to ask who works here. Only an open
+ * feed looks, each tab after a wait of its own, and a burst of events is one look. A new post is
+ * counted here, and the next list of people puts the count right.
+ */
+function queueFeedRefresh(store, posted) {
+    const feed = store.workspace?.feed;
+    if (posted && feed?.enabled && Date.now() - useFeedStore().postedAt > 5000) {
+        store.workspace = { ...store.workspace, feed: { ...feed, unseen: feed.unseen + 1 } };
+    }
+    if (feedTimer) return;
+
+    feedTimer = setTimeout(() => {
+        feedTimer = null;
+        window.dispatchEvent(new CustomEvent('smack-feed'));
+    }, refreshDelay());
 }
 
 function queueKeyShare(store) {
@@ -357,6 +378,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'hr.changed') {
                 queueHrRefresh(this);
             }
+            if (event === 'feed.posted' || event === 'feed.changed') {
+                queueFeedRefresh(this, event === 'feed.posted');
+            }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
             }
@@ -405,6 +429,9 @@ export const useOfficeStore = defineStore('office', {
             }
             if (this.workspace && JSON.stringify(this.workspace.hr) !== JSON.stringify(data.hr)) {
                 this.workspace = { ...this.workspace, hr: data.hr };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.feed) !== JSON.stringify(data.feed)) {
+                this.workspace = { ...this.workspace, feed: data.feed };
             }
             await this.applyAccess(data.viewer);
         },
@@ -486,8 +513,10 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer, supplyTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer, supplyTimer, hrTimer, feedTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
+            feedTimer = null;
+            useFeedStore().reset();
             stopRealtime();
             forgetConversations();
             stopOutbox();

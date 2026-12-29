@@ -15,6 +15,7 @@ import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
 import AssetSettings from '@/components/AssetSettings.vue';
 import SupplySettings from '@/components/SupplySettings.vue';
+import FeedSettings from '@/components/FeedSettings.vue';
 import FeatureSettings from '@/components/FeatureSettings.vue';
 import PaperDetails from '@/components/PaperDetails.vue';
 import HrSettings from '@/components/HrSettings.vue';
@@ -70,13 +71,14 @@ const allSections = [
     { id: 'notifications', label: 'Notifications', icon: 'pi pi-bell' },
     { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
-    { id: 'features', label: 'Features', icon: 'pi pi-th-large', shown: () => office.manages || ['hr.setup', 'payroll.setup', 'assets.setup', 'supplies.setup'].some((key) => office.can(key)) },
+    { id: 'features', label: 'Features', icon: 'pi pi-th-large', shown: () => office.manages || ['hr.setup', 'payroll.setup', 'assets.setup', 'supplies.setup', 'feed.setup'].some((key) => office.can(key)) },
     { id: 'hr', label: 'HR', icon: 'pi pi-briefcase', needs: 'hr.setup', shown: uses('hr') },
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
     { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup', shown: uses('payroll') },
     { id: 'assets', label: 'Assets', icon: 'pi pi-box', needs: 'assets.setup', shown: uses('assets') },
     { id: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', needs: 'supplies.setup', shown: uses('supplies') },
+    { id: 'feed', label: 'Feed', icon: 'pi pi-images', needs: 'feed.setup', shown: uses('feed') },
     // Its set-up is for the owner and admins. Its button is for everyone, once it is on.
     { id: 'assistant', label: ASSISTANT, icon: 'tock-icon', shown: () => office.manages || Boolean(office.workspace?.assistant?.enabled) },
     { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
@@ -796,6 +798,7 @@ async function deleteAccount() {
                     <AssetSettings v-else-if="current.id === 'assets'" />
 
                     <SupplySettings v-else-if="current.id === 'supplies'" />
+                    <FeedSettings v-else-if="current.id === 'feed'" />
 
                     <AssistantSettings v-else-if="current.id === 'assistant'" />
 

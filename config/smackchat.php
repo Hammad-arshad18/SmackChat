@@ -63,6 +63,47 @@ return [
         ],
     ],
 
+    // The company feed takes pictures and documents, and nothing else: no video and no archive.
+    // Same shape as `uploads` above.
+    'feed' => [
+        'max_bytes' => [
+            'image' => 20 * 1024 * 1024,
+            'file' => 20 * 1024 * 1024,
+        ],
+        'types' => [
+            'jpg' => ['kind' => 'image', 'mime' => 'image/jpeg', 'contents' => ['image/jpeg']],
+            'jpeg' => ['kind' => 'image', 'mime' => 'image/jpeg', 'contents' => ['image/jpeg']],
+            'png' => ['kind' => 'image', 'mime' => 'image/png', 'contents' => ['image/png']],
+            'gif' => ['kind' => 'image', 'mime' => 'image/gif', 'contents' => ['image/gif']],
+            'webp' => ['kind' => 'image', 'mime' => 'image/webp', 'contents' => ['image/webp']],
+            'pdf' => ['kind' => 'file', 'mime' => 'application/pdf', 'contents' => ['application/pdf']],
+            'txt' => ['kind' => 'file', 'mime' => 'text/plain', 'contents' => ['text/*']],
+            'csv' => ['kind' => 'file', 'mime' => 'text/csv', 'contents' => ['text/*']],
+            'doc' => ['kind' => 'file', 'mime' => 'application/msword', 'contents' => ['application/x-ole-storage', 'text/rtf']],
+            'docx' => ['kind' => 'file', 'mime' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'contents' => ['application/zip']],
+            'xls' => ['kind' => 'file', 'mime' => 'application/vnd.ms-excel', 'contents' => ['application/x-ole-storage']],
+            'xlsx' => ['kind' => 'file', 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'contents' => ['application/zip']],
+            'ppt' => ['kind' => 'file', 'mime' => 'application/vnd.ms-powerpoint', 'contents' => ['application/x-ole-storage']],
+            'pptx' => ['kind' => 'file', 'mime' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'contents' => ['application/zip']],
+        ],
+        // The small copy of a picture that the app makes: its largest size and longest side.
+        'thumb_bytes' => 400 * 1024,
+        'thumb_side' => 1024,
+        // A picture with more points than this is refused: nothing could show it.
+        'max_pixels' => 50_000_000,
+        // Files someone uploaded and did not post yet. With this many, nothing more is taken until some are posted or removed.
+        'unsent_most' => 40,
+        'unsent_hours' => 24,
+        'page' => 10,
+        'pins' => 3,
+        // Characters a post may say, and a comment.
+        'caption' => 5000,
+        'comment' => 1000,
+        'mentions' => 20,
+        // A deleted post stays this long as a mark, so a tab that was closed meanwhile drops it too.
+        'tombstone_days' => 30,
+    ],
+
     // Huddles. The free (standard) plan is one-to-one; the archive plan adds
     // group huddles. Media is peer to peer, so this is a seat cap for the mesh.
     // Off: calls are for direct messages, and no channel can be rung.

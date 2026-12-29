@@ -44,6 +44,11 @@ const modules = computed(() => [
     { key: 'supplies', title: 'Office supplies', needs: 'supplies.setup', icon: 'pi pi-shopping-bag', help: 'Requests that are approved, paid for, issued and printed.', off: 'The page is hidden for everyone, and nobody can ask or approve.' },
 ].filter((row) => office.can(row.needs)).map((row) => ({ ...row, on: Boolean(office.workspace[row.key]?.enabled) })));
 
+/** Not pay and not the office: what the company shares with itself. */
+const social = computed(() => [
+    { key: 'feed', title: 'Feed', needs: 'feed.setup', icon: 'pi pi-images', help: 'A place where people post words, pictures and documents, and others react and comment. Not end to end encrypted like chat.', off: 'The page is hidden for everyone, and nobody can post or comment.' },
+].filter((row) => office.can(row.needs)).map((row) => ({ ...row, on: Boolean(office.workspace[row.key]?.enabled) })));
+
 async function save(key, path, body, title, on) {
     busy.value = key;
     try {
@@ -114,6 +119,17 @@ const lacks = (part) => {
     <section v-if="modules.length" class="panel settings-card">
         <header class="settings-card-head"><div><h2>Pay and office</h2><p>Each works by itself.</p></div></header>
         <div v-for="row in modules" :key="row.key" class="setting feature-row">
+            <span class="stat-icon"><i :class="row.icon" aria-hidden="true" /></span>
+            <div class="setting-copy"><label :for="`feature-${row.key}`">{{ row.title }}</label><small>{{ row.help }}</small></div>
+            <div class="setting-control">
+                <Button v-if="row.on" label="Set up" size="small" severity="secondary" text :aria-label="`Set up ${row.title}`" @click="router.push({ hash: `#${row.key}` })" />
+                <ToggleSwitch :model-value="row.on" :input-id="`feature-${row.key}`" :disabled="busy === row.key" @update:model-value="(on) => turnModule(row, on)" />
+            </div>
+        </div>
+    </section>
+    <section v-if="social.length" class="panel settings-card">
+        <header class="settings-card-head"><div><h2>Company life</h2><p>What people share with the whole company.</p></div></header>
+        <div v-for="row in social" :key="row.key" class="setting feature-row">
             <span class="stat-icon"><i :class="row.icon" aria-hidden="true" /></span>
             <div class="setting-copy"><label :for="`feature-${row.key}`">{{ row.title }}</label><small>{{ row.help }}</small></div>
             <div class="setting-control">

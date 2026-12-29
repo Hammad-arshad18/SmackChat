@@ -24,11 +24,14 @@ const percent = (event) => (event.total ? Math.round((event.loaded / event.total
 /** Worth another try: no answer at all, or storage says it is busy. */
 const passing = (error) => !error.response || [408, 429].includes(error.response.status) || error.response.status >= 500;
 
-/** Why a file would be refused, or '' when it may be sent. `types` is extension => largest size. */
-export function refusal(file, types = {}) {
+/**
+ * Why a file would be refused, or '' when it may be sent. `types` is extension => largest size, and
+ * `supported` what to say of a kind that is not among them: the feed takes fewer than chat.
+ */
+export function refusal(file, types = {}, supported = 'Images, videos, PDFs, documents, and ZIP files are supported.') {
     const extension = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
 
-    if (!types[extension]) return 'Images, videos, PDFs, documents, and ZIP files are supported.';
+    if (!types[extension]) return supported;
     if (!file.size) return 'That file is empty.';
     if (file.size > types[extension]) return `Files must be ${Math.round(types[extension] / 1024 / 1024)} MB or smaller.`;
 
@@ -62,7 +65,7 @@ async function put(link, file, { onProgress, signal, send, wait }) {
 }
 
 /**
- * `path` is the channel's attachments path. `job` is an empty object kept with
+ * `path` is where files of this kind go: the channel's attachments path, or the feed's files. `job` is an empty object kept with
  * the file: after a failure it remembers what is already in R2, so Retry does
  * not send the file twice, and `discardFile` knows what to delete.
  */
@@ -107,10 +110,11 @@ export async function sendFile({ api, path, file, direct, job = {}, onProgress =
 /**
  * Deletes a file that was taken back before it was sent, however far it got:
  * `ref` when it is an attachment already, otherwise what `job` remembers.
+ * `files` is where a checked file is deleted: chat's own address, or the `path` of the feed.
  * What this misses, the server clears at night.
  */
-export async function discardFile({ api, path, job = {}, ref }) {
+export async function discardFile({ api, path, job = {}, ref, files = '/attachments' }) {
     if (!ref && !job.upload) return;
 
-    await api.delete(ref ? `/attachments/${ref}` : `${path}/uploads/${job.upload}`).catch(() => {});
+    await api.delete(ref ? `${files}/${ref}` : `${path}/uploads/${job.upload}`).catch(() => {});
 }

@@ -18,6 +18,8 @@ use App\Models\AttendancePunch;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeRecord;
 use App\Models\ExpenseClaim;
+use App\Models\FeedComment;
+use App\Models\FeedPost;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\Letter;
@@ -34,6 +36,8 @@ use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\ChatFiles;
+use App\Services\Feed\FeedNotices;
+use App\Services\Feed\FeedPosts;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollExport;
@@ -325,6 +329,28 @@ class AuthController extends ApiController
                     'serial' => $asset->serial,
                     'since' => $asset->held_since?->toDateString(),
                 ]),
+            // What they wrote on a company feed. The pictures and documents are named, not included.
+            'feed_posts' => FeedPost::query()
+                ->with('files:id,feed_post_id,original_name')
+                ->where('user_id', $user->id)
+                ->shown()
+                ->orderBy('id')
+                ->get()
+                ->map(fn (FeedPost $post) => [
+                    'workspace_id' => $post->workspace_id,
+                    'text' => $post->text(),
+                    'files' => $post->files->pluck('original_name'),
+                    'created_at' => $post->created_at?->toIso8601String(),
+                ]),
+            'feed_comments' => FeedComment::query()
+                ->where('user_id', $user->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (FeedComment $comment) => [
+                    'post_ref' => OpaqueId::encode($comment->feed_post_id),
+                    'text' => $comment->body,
+                    'created_at' => $comment->created_at?->toIso8601String(),
+                ]),
             'supply_requests' => SupplyRequest::query()
                 ->with('items')
                 ->where('user_id', $user->id)
@@ -398,7 +424,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies, FeedPosts $feed, FeedNotices $feedNotices)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -446,10 +472,12 @@ class AuthController extends ApiController
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies): void {
+        $feeds = DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies, $feed): array {
             // There may be thousands, more than one request can delete. What it does not get to goes at night,
             // and the keys of the company's bucket are kept until then.
             $store->rememberToDelete($files);
+            // What they posted on a feed goes with them, and says so to the pages that have it open.
+            $feeds = $feed->accountGoing($user, $ownedAlone->modelKeys());
             StorageBucket::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->update(['active' => false]);
 
             foreach ($ownedAlone as $workspace) {
@@ -465,7 +493,13 @@ class AuthController extends ApiController
             $user->tokens()->delete();
             $user->forceFill(['current_workspace_id' => null])->saveQuietly();
             $user->delete();
+
+            return $feeds;
         });
+
+        foreach ($feeds as $workspaceId) {
+            $feedNotices->changed($workspaceId);
+        }
 
         defer(fn () => $store->sweep());
 

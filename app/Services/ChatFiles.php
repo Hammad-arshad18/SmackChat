@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 /**
  * Chat files and profile photos. Where they are kept is up to FileStore: the company's own
@@ -31,7 +30,7 @@ class ChatFiles
     /** A phone can hold a message in its outbox this long before its files count as never sent. */
     private const UNSENT_DAYS = 3;
 
-    public function __construct(private FileStore $store) {}
+    public function __construct(private FileStore $store, private DirectUploads $uploads) {}
 
     /** Apps upload this company's files to its bucket themselves. */
     public function direct(?Workspace $workspace): bool
@@ -56,7 +55,7 @@ class ChatFiles
             'user_id' => $user->id,
             'disk' => $disk,
             'path' => $path,
-            'original_name' => $this->cleanName($name),
+            'original_name' => UploadRules::cleanName($name),
             'extension' => $extension,
             'size' => $size,
             'expires_at' => $expires,
@@ -103,13 +102,7 @@ class ChatFiles
     /** A file that came through this server, as the mobile app sends it. */
     public function keep(Channel $channel, User $user, UploadedFile $file): Attachment
     {
-        $extension = UploadRules::accept($file->getClientOriginalName(), (int) $file->getSize());
-        $head = (string) file_get_contents($file->getRealPath(), length: UploadRules::HEAD_BYTES);
-
-        if (! UploadRules::matches($extension, $head)) {
-            UploadRules::refuse($this->wrongType($extension));
-        }
-
+        [$extension, $head] = UploadRules::acceptFile($file);
         $disk = $this->store->diskFor($channel->workspace);
         $path = $this->newPath($disk, $channel, $extension);
 
@@ -252,52 +245,14 @@ class ChatFiles
 
     private function admit(AttachmentUpload $upload): Attachment
     {
-        $disk = $upload->disk;
+        $path = $this->newPath($upload->disk, $upload->channel, $upload->extension);
 
-        if (! $this->store->exists($disk, $upload->path)) {
-            UploadRules::refuse('The file did not arrive. Try the upload again.');
-        }
+        return $this->uploads->settle($upload->disk, $upload->path, $path, $upload->size, $upload->extension, UploadRules::CHAT, fn (int $size, string $head) => DB::transaction(function () use ($upload, $path, $size, $head) {
+            $attachment = $this->record($upload->channel_id, $upload->user_id, $upload->disk, $path, $upload->original_name, $upload->extension, $size, $head);
+            $upload->update(['attachment_id' => $attachment->id]);
 
-        if ($this->store->size($disk, $upload->path) !== $upload->size) {
-            $this->reject($upload, 'The file that arrived is not the size it should be. Try the upload again.');
-        }
-
-        // The upload link still works for a few minutes. The file is moved out of
-        // its reach first and checked there, so it cannot be swapped afterwards.
-        $path = $this->newPath($disk, $upload->channel, $upload->extension);
-
-        try {
-            $this->store->duplicate($disk, $upload->path, $path);
-            $size = $this->store->size($disk, $path);
-            $head = $this->store->head($disk, $path);
-
-            if ($size !== $upload->size || ! UploadRules::matches($upload->extension, $head)) {
-                $this->reject($upload, $this->wrongType($upload->extension));
-            }
-
-            $attachment = DB::transaction(function () use ($upload, $disk, $path, $size, $head) {
-                $attachment = $this->record($upload->channel_id, $upload->user_id, $disk, $path, $upload->original_name, $upload->extension, $size, $head);
-                $upload->update(['attachment_id' => $attachment->id]);
-
-                return $attachment;
-            });
-        } catch (Throwable $exception) {
-            $this->store->eraseOrRemember($disk, $path);
-
-            throw $exception;
-        }
-
-        // Left to `sweep` when this fails.
-        $this->store->erase($upload->disk, $upload->path);
-
-        return $attachment;
-    }
-
-    /** The row stays for `sweep`: its link can still put something there. */
-    private function reject(AttachmentUpload $upload, string $message): never
-    {
-        $this->store->erase($upload->disk, $upload->path);
-        UploadRules::refuse($message);
+            return $attachment;
+        }));
     }
 
     private function record(int $channelId, int $userId, string $disk, string $path, string $name, string $extension, int $size, string $head): Attachment
@@ -310,7 +265,7 @@ class ChatFiles
             'user_id' => $userId,
             'disk' => $disk,
             'path' => $path,
-            'original_name' => $this->cleanName($name),
+            'original_name' => UploadRules::cleanName($name),
             'extension' => $extension,
             'mime_type' => $mime,
             'size' => $size,
@@ -323,15 +278,5 @@ class ChatFiles
     private function newPath(string $disk, Channel $channel, string $extension): string
     {
         return FileStore::newPath($disk === FileStore::LOCAL ? 'attachments/'.$channel->workspace_id.'/'.$channel->id : 'chats/'.$channel->id, $extension);
-    }
-
-    private function cleanName(string $name): string
-    {
-        return mb_substr((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', mb_scrub($name)), -180);
-    }
-
-    private function wrongType(string $extension): string
-    {
-        return 'That file is not a real .'.$extension.' file.';
     }
 }

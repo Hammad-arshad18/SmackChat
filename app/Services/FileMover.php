@@ -6,6 +6,7 @@ use App\Models\AssetFile;
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
+use App\Models\FeedFile;
 use App\Models\PayslipDesign;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
@@ -35,14 +36,14 @@ class FileMover
 
     public function __construct(private FileStore $store) {}
 
-    /** @return array{chat: int, documents: int, receipts: int, letterheads: int, assets: int, photos: int, logo: int} */
+    /** @return array{chat: int, documents: int, receipts: int, letterheads: int, assets: int, feed: int, feed_previews: int, photos: int, logo: int} */
     public function waiting(Workspace $workspace): array
     {
         $bucket = $this->store->activeBucket($workspace);
 
         return $bucket
             ? array_map(fn (array $kind) => $kind['query']->count(), $this->kinds($workspace, $bucket))
-            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'photos' => 0, 'logo' => 0];
+            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 0, 'logo' => 0];
     }
 
     /**
@@ -181,6 +182,8 @@ class FileMover
             + ExpenseClaim::query()->where('disk', $disk)->whereNotNull('path')->count()
             + PayslipDesign::query()->where('disk', $disk)->count()
             + AssetFile::query()->where('disk', $disk)->count()
+            + FeedFile::query()->where('disk', $disk)->count()
+            + FeedFile::query()->where('thumb_disk', $disk)->whereNotNull('thumb_path')->count()
             + User::query()->where('avatar_disk', $disk)->whereNotNull('avatar_path')->count()
             + Workspace::query()->where('logo_disk', $disk)->whereNotNull('logo_path')->count();
     }
@@ -215,6 +218,7 @@ class FileMover
 
         return $this->held($bucket) > 0
             || DB::table('attachment_uploads')->where('disk', $disk)->exists()
+            || DB::table('feed_uploads')->where('disk', $disk)->exists()
             || StaleFile::query()->where('disk', $disk)->orWhere('now_disk', $disk)->exists();
     }
 
@@ -286,6 +290,21 @@ class FileMover
                 'path' => 'path',
                 'type' => fn (AssetFile $file) => $file->mime(),
                 'to' => fn (AssetFile $file) => FileStore::newPath($file->folder(), $file->extension),
+            ],
+            'feed' => [
+                'query' => FeedFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'disk' => 'disk',
+                'path' => 'path',
+                'type' => fn (FeedFile $file) => $file->mime(),
+                'to' => fn (FeedFile $file) => FileStore::newPath(FeedFile::folder($file->workspace_id), $file->extension),
+            ],
+            // The small copy of a picture is a file of its own, and is moved by itself.
+            'feed_previews' => [
+                'query' => FeedFile::query()->whereNotNull('thumb_path')->where('thumb_disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'disk' => 'thumb_disk',
+                'path' => 'thumb_path',
+                'type' => fn (FeedFile $file) => $file->thumbMime(),
+                'to' => fn (FeedFile $file) => FileStore::newPath(FeedFile::thumbFolder($file->workspace_id), pathinfo($file->thumb_path, PATHINFO_EXTENSION) ?: 'jpg'),
             ],
             'photos' => [
                 ...$this->photo(),

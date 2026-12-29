@@ -228,6 +228,12 @@ const actionItems = computed(() => {
             keywords: ['letters', 'certificate', 'expiry', 'visa', 'gratuity', 'offboarding', 'resignation', 'headcount'],
             command: run(() => go(`/w/${office.slug}/hr`)),
         }] : []),
+        ...(office.workspace?.feed?.enabled ? [{
+            label: 'Feed',
+            icon: 'pi pi-images',
+            keywords: ['posts', 'pictures', 'photos', 'news', 'announcements', 'social'],
+            command: run(() => go(`/w/${office.slug}/feed`)),
+        }] : []),
         ...(office.workspace?.supplies?.enabled ? [{
             label: 'Supplies',
             icon: 'pi pi-shopping-bag',

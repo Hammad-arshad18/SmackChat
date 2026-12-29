@@ -8,7 +8,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 - Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or someone given it; payroll has to be given to an admin too), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
 - Channel visibility goes through `ChannelAccess::assertCanView`. Call it on every path that reads or writes a channel, including attachments and calls.
 - Sending goes through `ChannelAccess::assertCanPost` as well: a private channel can keep it for chosen people.
-- New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `assistant`, `login`). They are keyed by user, and by IP only for login.
+- New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `assistant`, `login`, and `feed`, `feed-actions`, `feed-uploads`, `feed-files` for the feed). They are keyed by user, and by IP only for login.
 
 ## Messages
 
@@ -57,6 +57,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Supplies
 
 `Services/Supplies/`: `SupplyRequests` has the steps of a request and who may do each, `SupplyPresenter` makes the JSON, `SupplyRequestPdf` the form, `SupplyNotices` the live event and the pushes. Read "Supplies" in `Rules.md` first.
+
+## Feed
+
+`Services/Feed/`: `FeedPosts` has posts, comments, reactions and what an account takes along when it is deleted, `FeedFiles` the uploads, small copies, links and the nightly sweep, `FeedPresenter` the JSON, `FeedWriter` asks the company's AI to help with a post that is being written, `Feed` the status and the count of new posts, `FeedNotices` the two live events and the notices. `Concerns/HandlesFeed` has what the controllers share: start each action with `feed($request)` or `post($request, $ref)`, which are a 404 while it is off. What a post says is a document that `Support/FeedDocument` makes safe before it is kept. Read "Feed" in `Rules.md` first.
 
 ## HR management
 

@@ -12,6 +12,7 @@ use App\Models\Message;
 use App\Models\Notice;
 use App\Models\RegistrationChallenge;
 use App\Services\ChatFiles;
+use App\Services\Feed\FeedFiles;
 use App\Services\FileMover;
 use App\Services\FileStore;
 use Illuminate\Console\Command;
@@ -103,7 +104,8 @@ class PruneHistory extends Command
         AssistantUsage::query()->where('day', '<', now()->subYear()->toDateString())->delete();
 
         $uploads = $chatFiles->sweep();
-        $unused = $chatFiles->sweepUnused() + $store->sweep();
+        // Posts of the feed are never pruned. What was uploaded for it and not posted is.
+        $unused = $chatFiles->sweepUnused() + app(FeedFiles::class)->sweep() + $store->sweep();
         $mover->forgetFormerBuckets();
 
         $this->info('Housekeeping: '.$uploads.' unfinished uploads, '.$unused.' unused files, '.$challenges.' expired codes, '.$audit.' audit rows, '.$attendance.' attendance rows, '.$talks.' assistant conversations.');

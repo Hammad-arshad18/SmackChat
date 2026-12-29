@@ -23,6 +23,7 @@ class WorkspaceMember extends Model
         'permissions',
         'leave_approver_id',
         'access_revoked_at',
+        'feed_seen_post_id',
     ];
 
     protected function casts(): array

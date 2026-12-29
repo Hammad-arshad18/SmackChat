@@ -16026,3 +16026,1536 @@ body:has(.call-dock) .tock-button.right {
         margin-left: auto;
     }
 }
+
+/* ---- Feed ------------------------------------------------------------------------------------ */
+
+/*
+ * The feed is the one page of the app that is for looking, not for filling in. So the posts carry
+ * it: pictures run to the edge of their card, cards have no outline, and the only loud thing is the
+ * dark box at the top where a post is made.
+ */
+.feed-page {
+    --feed-ink: #101318;
+    --feed-ink-2: #1a1e26;
+    --feed-ink-line: rgba(255, 255, 255, 0.1);
+    --feed-ink-text: #f4f2ea;
+    --feed-ink-muted: #9aa0ab;
+    --feed-card-shadow: 0 1px 0 rgba(23, 30, 42, 0.04), 0 18px 40px -28px rgba(23, 30, 42, 0.38);
+    padding-top: 22px;
+}
+
+.app-dark .feed-page {
+    --feed-ink: #1d2129;
+    --feed-ink-2: #262b35;
+    --feed-card-shadow: 0 0 0 1px var(--line), 0 18px 40px -26px rgba(0, 0, 0, 0.8);
+}
+
+.feed-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 620px);
+    justify-content: center;
+    align-items: start;
+    gap: 28px;
+}
+
+.feed-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    gap: 18px;
+    min-width: 0;
+}
+
+/* Beside the posts, where a wide screen would be empty: what people come back to look for. */
+.feed-rail {
+    display: none;
+}
+
+@media (min-width: 1240px) {
+    .feed-layout.railed {
+        grid-template-columns: minmax(0, 620px) 300px;
+    }
+
+    .feed-rail {
+        position: sticky;
+        top: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 26px;
+        padding-top: 6px;
+    }
+}
+
+.feed-rail-block h2 {
+    margin: 0 0 12px;
+    font-family: var(--font-display);
+    font-size: 1.02rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+}
+
+.feed-rail-pictures {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    border-radius: 18px;
+    overflow: hidden;
+}
+
+.feed-rail-pictures button {
+    aspect-ratio: 1;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: var(--surface-3);
+    cursor: zoom-in;
+}
+
+.feed-rail-pictures button:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.feed-rail-pictures img {
+    transition: transform 0.3s ease;
+}
+
+.feed-rail-pictures button:hover img {
+    transform: scale(1.06);
+}
+
+.feed-rail-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.feed-rail-row,
+.feed-rail-person {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--text);
+    text-align: left;
+}
+
+.feed-rail-row {
+    cursor: pointer;
+    transition: background 0.16s ease;
+}
+
+.feed-rail-row:hover {
+    background: var(--surface);
+}
+
+/* New posts wait behind this while someone reads further down. It floats over the posts and takes no room. */
+.feed-fresh-bar {
+    position: sticky;
+    top: 4px;
+    z-index: 3;
+    display: flex;
+    justify-content: center;
+    height: 0;
+}
+
+.feed-fresh {
+    flex: none;
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 999px;
+    padding: 10px 18px;
+    background: var(--feed-ink);
+    color: var(--lime);
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: var(--shadow-lift);
+}
+
+.feed-back {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 999px;
+    padding: 8px 14px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.8rem;
+    font-weight: 650;
+    cursor: pointer;
+    box-shadow: var(--feed-card-shadow);
+}
+
+.feed-note {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 14px 18px;
+    border-radius: 18px;
+    background: var(--primary-soft);
+    color: var(--primary-strong);
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.feed-more {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+}
+
+.feed-end {
+    margin: 4px 0 18px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* Where a post will be, while it loads: its own shape, so nothing jumps when it comes. */
+.feed-ghost {
+    display: grid;
+    gap: 14px;
+    width: 100%;
+    padding: 20px;
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--feed-card-shadow);
+}
+
+.feed-ghost span {
+    display: block;
+    border-radius: 12px;
+    background: var(--surface-3);
+}
+
+.feed-ghost span:nth-child(1) {
+    width: 46%;
+    height: 40px;
+    border-radius: 999px;
+}
+
+.feed-ghost span:nth-child(2) {
+    width: 78%;
+    height: 14px;
+}
+
+.feed-ghost span:nth-child(3) {
+    height: 240px;
+    border-radius: 16px;
+}
+
+.feed-empty {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 46px 28px;
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--feed-card-shadow);
+    text-align: center;
+}
+
+.feed-empty-mark {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 6px;
+    border-radius: 20px;
+    background: var(--lime);
+    color: #101318;
+    font-size: 1.5rem;
+    transform: rotate(-6deg);
+}
+
+.feed-empty h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+}
+
+.feed-empty p {
+    max-width: 26rem;
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+/* ---- Where a post is made: the one dark thing on the page. */
+.feed-compose {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 18px;
+    border-radius: 26px;
+    background: var(--feed-ink);
+    color: var(--feed-ink-text);
+    box-shadow: 0 22px 50px -30px rgba(16, 19, 24, 0.75);
+    transition: box-shadow 0.18s ease;
+}
+
+.feed-compose.dragging {
+    box-shadow: 0 0 0 3px var(--lime), 0 22px 50px -30px rgba(16, 19, 24, 0.75);
+}
+
+.feed-compose-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.feed-compose-top > .feed-editor {
+    flex: 1;
+}
+
+.feed-compose-files {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.feed-compose-file {
+    position: relative;
+    aspect-ratio: 1;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--feed-ink-2);
+}
+
+.feed-compose-file img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.feed-compose-file.waiting img,
+.feed-compose-file.uploading img {
+    opacity: 0.45;
+}
+
+.feed-compose-file.paper {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 6px;
+    padding: 10px 8px;
+    text-align: center;
+}
+
+.feed-compose-file.paper > i {
+    font-size: 1.3rem;
+    color: var(--lime);
+}
+
+.feed-compose-file.paper strong {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 0.66rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.feed-compose-state {
+    position: absolute;
+    left: 6px;
+    bottom: 8px;
+    max-width: calc(100% - 12px);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(16, 19, 24, 0.78);
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.feed-compose-state.quiet {
+    background: none;
+    color: var(--feed-ink-muted);
+    font-weight: 500;
+}
+
+.feed-compose-file.failed {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.feed-compose-file.failed .feed-compose-state {
+    background: var(--accent);
+}
+
+.feed-compose-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--lime);
+    transition: width 0.2s ease;
+}
+
+.feed-compose-remove,
+.feed-compose-retry {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(16, 19, 24, 0.78);
+    color: #fff;
+    font-size: 0.62rem;
+    cursor: pointer;
+}
+
+.feed-compose-retry {
+    right: 34px;
+}
+
+.feed-compose-remove:hover,
+.feed-compose-retry:hover {
+    background: #000;
+}
+
+.feed-compose-drop {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 0;
+    padding: 22px;
+    border: 2px dashed var(--lime);
+    border-radius: 16px;
+    color: var(--lime);
+    font-weight: 650;
+    pointer-events: none;
+}
+
+.feed-compose-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.feed-compose-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 999px;
+    padding: 9px 14px;
+    background: var(--feed-ink-2);
+    color: var(--feed-ink-text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.16s ease;
+}
+
+.feed-compose-add:hover:not(:disabled) {
+    background: #2c323d;
+}
+
+.feed-compose-add:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.feed-compose-add.pictures i {
+    color: var(--lime);
+}
+
+.feed-compose-add.papers i {
+    color: var(--citrus);
+}
+
+.feed-compose-hint {
+    flex: 1 1 6rem;
+    min-width: 0;
+    color: var(--feed-ink-muted);
+    font-size: 0.74rem;
+    text-align: right;
+}
+
+.feed-compose-post {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 999px;
+    padding: 10px 20px;
+    background: var(--lime);
+    color: #101318;
+    font-size: 0.86rem;
+    font-weight: 750;
+    cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.16s ease;
+}
+
+.feed-compose-post:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.feed-compose-post:disabled {
+    background: var(--feed-ink-2);
+    color: var(--feed-ink-muted);
+    cursor: default;
+}
+
+.feed-compose button:focus-visible {
+    outline: 2px solid var(--lime);
+    outline-offset: 2px;
+}
+
+/* ---- The editor of a post: the words, the tools under them, and the AI that helps with the wording. */
+.feed-editor {
+    --ed-text: var(--text);
+    --ed-muted: var(--muted);
+    --ed-tool: var(--surface-3);
+    --ed-line: var(--line);
+    --ed-accent: var(--primary);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+}
+
+.feed-editor.dark {
+    --ed-text: var(--feed-ink-text);
+    --ed-muted: var(--feed-ink-muted);
+    --ed-tool: var(--feed-ink-2);
+    --ed-line: var(--feed-ink-line);
+    --ed-accent: var(--lime);
+}
+
+.feed-editor:not(.dark) {
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--surface);
+}
+
+.feed-editor-text .ProseMirror {
+    min-height: 2.6rem;
+    max-height: 46vh;
+    overflow: auto;
+    outline: none;
+    color: var(--ed-text);
+    font-size: 0.98rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+/* On the dark box the first words are as large as a headline: it is where the page begins. */
+.feed-editor.dark .feed-editor-text .ProseMirror {
+    padding-top: 7px;
+    font-size: 1.06rem;
+}
+
+.feed-editor.dark.active .feed-editor-text .ProseMirror {
+    min-height: 5.2rem;
+}
+
+.feed-editor-text .ProseMirror p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--ed-muted);
+    pointer-events: none;
+}
+
+.feed-editor.dark .feed-editor-text .ProseMirror p.is-editor-empty:first-child::before {
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.feed-editor-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ed-line);
+}
+
+.feed-editor-tools button {
+    display: inline-grid;
+    place-items: center;
+    min-width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 9px;
+    padding: 0 8px;
+    background: none;
+    color: var(--ed-muted);
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+.feed-editor-tools button:hover {
+    background: var(--ed-tool);
+    color: var(--ed-text);
+}
+
+.feed-editor-tools button.on {
+    background: var(--ed-tool);
+    color: var(--ed-accent);
+}
+
+.feed-editor-tools button:focus-visible {
+    outline: 2px solid var(--ed-accent);
+    outline-offset: 1px;
+}
+
+.feed-editor-divider {
+    width: 1px;
+    height: 18px;
+    margin: 0 5px;
+    background: var(--ed-line);
+}
+
+.feed-editor-tools .feed-editor-ai {
+    display: inline-flex;
+    gap: 6px;
+    margin-left: auto;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--ed-tool);
+    color: var(--ed-accent);
+    font-weight: 700;
+}
+
+.feed-editor-link {
+    display: flex;
+    gap: 8px;
+}
+
+/* What is written, in the editor and in a post: the same shapes in both. */
+.feed-editor-text .ProseMirror > * + *,
+.feed-body > * + * {
+    margin-top: 0.6em;
+}
+
+.feed-editor-text .ProseMirror p,
+.feed-body p {
+    margin: 0;
+}
+
+.feed-editor-text .ProseMirror h2,
+.feed-body h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.22rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+}
+
+.feed-editor-text .ProseMirror ul,
+.feed-editor-text .ProseMirror ol,
+.feed-body ul,
+.feed-body ol {
+    margin-bottom: 0;
+    padding-left: 1.3em;
+}
+
+.feed-editor-text .ProseMirror li + li,
+.feed-body li + li {
+    margin-top: 0.2em;
+}
+
+.feed-editor-text .ProseMirror blockquote,
+.feed-body blockquote {
+    margin-left: 0;
+    margin-right: 0;
+    padding: 2px 0 2px 14px;
+    border-left: 3px solid var(--primary);
+    color: var(--muted-strong);
+}
+
+.feed-editor.dark .feed-editor-text .ProseMirror blockquote {
+    border-color: var(--lime);
+    color: var(--feed-ink-muted);
+}
+
+.feed-editor-text .ProseMirror pre,
+.feed-body pre {
+    margin-bottom: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.feed-editor.dark .feed-editor-text .ProseMirror pre {
+    background: var(--feed-ink-2);
+}
+
+.feed-editor-text .ProseMirror :not(pre) > code,
+.feed-body .rt-code {
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.86em;
+}
+
+.feed-editor.dark .feed-editor-text .ProseMirror :not(pre) > code {
+    background: var(--feed-ink-2);
+}
+
+.feed-editor-text .ProseMirror a,
+.feed-body a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.feed-editor.dark .feed-editor-text .ProseMirror a {
+    color: var(--lime);
+}
+
+.feed-editor.dark .feed-editor-text .mention {
+    background: rgba(215, 241, 113, 0.16);
+    color: var(--lime);
+}
+
+.feed-body hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+.feed-body .rt-bold {
+    font-weight: 700;
+}
+
+.feed-body .rt-italic {
+    font-style: italic;
+}
+
+.feed-body .rt-under {
+    text-decoration: underline;
+}
+
+.feed-body .rt-strike {
+    text-decoration: line-through;
+}
+
+.feed-body {
+    padding: 0 18px 14px;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+/* The AI that helps with the wording. */
+.feed-ai {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--ed-tool);
+    color: var(--ed-text);
+}
+
+.feed-ai header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.feed-ai header strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+}
+
+.feed-ai header strong i {
+    color: var(--ed-accent);
+}
+
+.feed-ai-engine,
+.feed-ai-privacy {
+    margin: 0;
+    color: var(--ed-muted);
+    font-size: 0.72rem;
+}
+
+.feed-ai-ask {
+    display: flex;
+    gap: 8px;
+}
+
+/* The app gives every field a light surface with !important. On the dark box this one is dark. */
+.feed-editor.dark .feed-ai .p-inputtext {
+    background: var(--feed-ink) !important;
+    color: var(--feed-ink-text) !important;
+    border-color: var(--feed-ink-line);
+}
+
+.feed-editor.dark .feed-ai .p-inputtext::placeholder {
+    color: var(--feed-ink-muted) !important;
+}
+
+.feed-ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.feed-ai-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--ed-line);
+    border-radius: 999px;
+    padding: 6px 12px;
+    background: none;
+    color: var(--ed-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.feed-ai-actions button:hover:not(:disabled) {
+    border-color: var(--ed-accent);
+    color: var(--ed-accent);
+}
+
+.feed-ai-actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.feed-ai-note {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.78rem;
+}
+
+.feed-ai-note.bad {
+    color: var(--accent);
+}
+
+/* ---- A field for a comment, with the people it can name under it. */
+.feed-field {
+    position: relative;
+    min-width: 0;
+}
+
+.feed-field .p-textarea {
+    display: block;
+    max-height: 14rem;
+    resize: none;
+}
+
+/* Under the field: a post is at the top of the page, and there is no room above it. */
+.feed-mention-menu {
+    top: calc(100% + 4px);
+    bottom: auto;
+    left: 0;
+    max-width: min(100%, 320px);
+}
+
+/* ---- A post. No outline: the shadow and the picture say where it ends. */
+.feed-post {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--feed-card-shadow);
+    overflow: hidden;
+}
+
+.feed-post-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 16px 12px 12px 18px;
+}
+
+.feed-post-who {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+}
+
+.feed-post-who strong {
+    overflow: hidden;
+    font-size: 0.93rem;
+    font-weight: 700;
+    color: var(--ink);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-post-who small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.74rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-pin {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--lime);
+    color: #101318;
+    font-size: 0.68rem;
+    font-weight: 750;
+}
+
+.feed-pin i {
+    font-size: 0.66rem;
+}
+
+.feed-text {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.feed-post > .feed-text {
+    padding: 0 18px 14px;
+}
+
+.feed-mention {
+    color: var(--primary);
+    font-weight: 650;
+}
+
+.feed-edit {
+    display: grid;
+    gap: 8px;
+    padding: 0 18px 14px;
+}
+
+.feed-files {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Pictures run to the edge of the card. One alone has its own shape, several share a frame. */
+.feed-grid {
+    display: grid;
+    gap: 3px;
+    aspect-ratio: 4 / 3;
+    background: var(--surface);
+}
+
+.feed-grid.one {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 76vh;
+}
+
+.feed-grid.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.feed-grid.three {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.feed-grid.three > :first-child {
+    grid-row: span 2;
+}
+
+.feed-grid.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.feed-grid-item {
+    position: relative;
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 0;
+    padding: 0;
+    background: var(--surface-3);
+    cursor: zoom-in;
+}
+
+.feed-grid-item:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+    z-index: 1;
+}
+
+.feed-picture {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    background: var(--surface-3);
+    color: var(--muted);
+}
+
+.feed-picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.feed-grid-item .feed-picture img {
+    transition: transform 0.35s ease;
+}
+
+.feed-grid-item:hover .feed-picture img {
+    transform: scale(1.025);
+}
+
+.feed-grid-more {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(16, 19, 24, 0.62);
+    color: #fff;
+    font-family: var(--font-display);
+    font-size: 2rem;
+    font-weight: 700;
+}
+
+/* Documents: each kind has its colour, because people look for "the red PDF" before they read a name. */
+.feed-documents {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0 18px 4px;
+}
+
+.feed-grid + .feed-documents {
+    padding-top: 14px;
+}
+
+.feed-document {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px 10px 10px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--surface-2);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.16s ease;
+}
+
+.feed-document:hover {
+    background: var(--surface-3);
+}
+
+.feed-document-badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--kind, var(--muted));
+    color: #fff;
+    font-size: 1.05rem;
+}
+
+.pdf {
+    --kind: #d9412b;
+}
+
+.word {
+    --kind: #2f6fd0;
+}
+
+.sheet {
+    --kind: #1c8f5a;
+}
+
+.slides {
+    --kind: #d97a12;
+}
+
+.text {
+    --kind: #6b6f7a;
+}
+
+.feed-document-name {
+    flex: 1;
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.feed-document-name strong {
+    overflow: hidden;
+    font-size: 0.86rem;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-document-name small {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.72rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.feed-document-open {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.feed-rail .feed-document-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    font-size: 0.9rem;
+}
+
+.feed-rail .feed-document-name strong {
+    font-size: 0.8rem;
+}
+
+/* What people made of it: the reactions and how many comments, above the buttons. */
+.feed-post-tally {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 18px 0;
+}
+
+.feed-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.feed-reaction {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 999px;
+    padding: 5px 11px 5px 8px;
+    background: var(--surface-3);
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.feed-reaction span {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.feed-reaction:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.feed-reaction.mine {
+    background: var(--primary-soft);
+    color: var(--primary-strong);
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.feed-reaction:disabled {
+    cursor: default;
+}
+
+.feed-count {
+    margin-left: auto;
+    border: 0;
+    padding: 4px 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.feed-count:hover {
+    color: var(--text);
+    text-decoration: underline;
+}
+
+.feed-actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 12px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--line);
+}
+
+.feed-post > .feed-files + .feed-actions,
+.feed-post > .feed-body + .feed-actions {
+    margin-top: 14px;
+}
+
+/* A post of words alone: they are what it is, so they stand larger. */
+.feed-post.wordy > .feed-body {
+    font-size: 1.08rem;
+}
+
+.feed-action {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    border: 0;
+    border-radius: 12px;
+    padding: 10px 8px;
+    background: none;
+    color: var(--muted-strong);
+    font-size: 0.84rem;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.feed-action:hover {
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.feed-action.on {
+    color: var(--primary-strong);
+}
+
+.feed-action-emoji {
+    font-size: 1.05rem;
+    line-height: 1;
+    filter: grayscale(1);
+    opacity: 0.75;
+    transition: filter 0.16s ease, transform 0.2s ease;
+}
+
+.feed-action:hover .feed-action-emoji,
+.feed-action.on .feed-action-emoji {
+    filter: none;
+    opacity: 1;
+}
+
+.feed-action.on .feed-action-emoji {
+    transform: scale(1.18) rotate(-8deg);
+}
+
+.feed-post button:focus-visible,
+.feed-rail button:focus-visible,
+.feed-back:focus-visible,
+.feed-fresh:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* ---- Comments. */
+.feed-comments {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px 18px 18px;
+    background: var(--surface-2);
+    border-top: 1px solid var(--line);
+}
+
+.feed-earlier {
+    justify-self: start;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--primary);
+    font-size: 0.78rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.feed-comment-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.feed-comment {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+}
+
+.feed-comment-body {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+
+.feed-comment-bubble {
+    justify-self: start;
+    max-width: 100%;
+    padding: 9px 14px;
+    border-radius: 4px 18px 18px 18px;
+    background: var(--surface);
+    box-shadow: 0 1px 0 rgba(23, 30, 42, 0.05);
+}
+
+.app-dark .feed-comment-bubble {
+    background: var(--surface-3);
+}
+
+.feed-comment-bubble strong {
+    font-size: 0.8rem;
+    color: var(--ink);
+}
+
+.feed-comment-bubble .feed-text {
+    font-size: 0.87rem;
+    line-height: 1.45;
+}
+
+.feed-comment-foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-left: 14px;
+    color: var(--muted);
+    font-size: 0.7rem;
+}
+
+.feed-comment-foot button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.feed-comment-foot button:hover {
+    color: var(--danger);
+}
+
+.feed-comment-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+}
+
+.feed-comment-form > .feed-field {
+    flex: 1;
+}
+
+.feed-comment-form .p-textarea {
+    border-radius: 20px;
+    padding: 9px 14px;
+}
+
+.feed-comment-send {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #fff;
+    cursor: pointer;
+    transition: opacity 0.16s ease;
+}
+
+.app-dark .feed-comment-send {
+    color: #101318;
+}
+
+.feed-comment-send:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+/* ---- Settings. */
+.feed-max-files .p-inputnumber-input {
+    width: 3.4rem;
+    text-align: center;
+}
+
+.feed-facts {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding-left: 18px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+.p-menu .danger-item .p-menu-item-link,
+.p-menu .danger-item .p-menu-item-icon {
+    color: var(--danger);
+}
+
+@media (max-width: 640px) {
+    /* A phone gives the pictures the whole width. */
+    .feed-page {
+        padding: 12px 10px 40px;
+    }
+
+    .feed-column {
+        gap: 12px;
+    }
+
+    .feed-compose {
+        padding: 14px;
+        border-radius: 22px;
+    }
+
+
+    .feed-compose-hint {
+        flex-basis: 100%;
+        order: 3;
+        text-align: left;
+    }
+
+    .feed-compose-post {
+        margin-left: auto;
+    }
+
+    .feed-post,
+    .feed-ghost,
+    .feed-empty {
+        border-radius: 20px;
+    }
+
+    .feed-post-head {
+        padding: 14px 8px 10px 14px;
+    }
+
+    .feed-body,
+    .feed-edit {
+        padding: 0 14px 12px;
+    }
+
+    .feed-documents {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+
+    .feed-post-tally {
+        padding: 12px 14px 0;
+    }
+
+    .feed-comments {
+        padding: 12px 14px 14px;
+    }
+
+    .feed-grid.one {
+        max-height: 64vh;
+    }
+}
+
+@media (pointer: coarse) {
+    .feed-reaction {
+        min-height: 36px;
+    }
+
+    .feed-action {
+        min-height: 44px;
+    }
+
+    .feed-comment-foot button,
+    .feed-count {
+        min-height: 36px;
+    }
+
+    .feed-compose-remove,
+    .feed-compose-retry {
+        width: 30px;
+        height: 30px;
+    }
+
+    .feed-compose-retry {
+        right: 40px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .feed-picture img,
+    .feed-rail-pictures img,
+    .feed-action-emoji,
+    .feed-reaction,
+    .feed-compose-post {
+        transition: none;
+    }
+}

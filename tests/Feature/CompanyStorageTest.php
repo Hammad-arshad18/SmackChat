@@ -6,6 +6,7 @@ use App\Models\AssetFile;
 use App\Models\Attachment;
 use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
+use App\Models\FeedFile;
 use App\Models\PayslipDesign;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
@@ -14,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\BucketCheck;
 use App\Services\FileMover;
 use App\Services\WorkspaceProvisioner;
+use App\Support\OpaqueId;
 use Aws\Command;
 use Aws\CommandInterface;
 use Aws\Exception\AwsException;
@@ -196,7 +198,7 @@ class CompanyStorageTest extends TestCase
 
         $disk = $this->connected();
         $this->getJson($this->url('storage'))
-            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'photos' => 1, 'logo' => 1])
+            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 1, 'logo' => 1])
             ->assertJsonPath('storage.files', 0);
 
         $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();
@@ -265,6 +267,36 @@ class CompanyStorageTest extends TestCase
         $this->deleteJson($this->url('storage'))->assertConflict();
         $this->deleteJson($this->url("assets/{$asset}"))->assertOk();
         $this->assertSame([], Storage::disk($disk)->allFiles());
+    }
+
+    public function test_files_of_the_feed_go_to_the_bucket_and_older_ones_follow_with_their_small_copies(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')->putJson($this->url('feed/settings'), ['enabled' => true])->assertOk();
+        $send = function () {
+            $file = $this->post($this->url('feed/files'), ['file' => UploadedFile::fake()->image('team.png', 400, 300)], ['Accept' => 'application/json'])->assertCreated()->json('attachment.ref');
+            $this->post($this->url("feed/files/{$file}/thumb"), ['file' => UploadedFile::fake()->image('small.jpg', 200, 150)], ['Accept' => 'application/json'])->assertCreated();
+
+            return $this->postJson($this->url('feed/posts'), ['files' => [$file]])->assertCreated()->json('post.ref');
+        };
+        $older = $send();
+        $disk = $this->connected();
+        $send();
+        $this->assertSame([['local', 'local'], [$disk, $disk]], FeedFile::query()->orderBy('id')->get()->map(fn (FeedFile $file) => [$file->disk, $file->thumb_disk])->all());
+        $this->getJson($this->url('storage'))->assertJsonPath('storage.waiting.feed', 1)->assertJsonPath('storage.waiting.feed_previews', 1);
+
+        // The picture and its small copy are two files, and each is moved by itself.
+        $this->artisan('smackchat:move-files')->assertSuccessful();
+        $moved = FeedFile::query()->orderBy('id')->first();
+        $this->assertSame([$disk, $disk], [$moved->disk, $moved->thumb_disk]);
+        $this->assertCount(4, Storage::disk($disk)->allFiles('feed'));
+        Storage::disk($disk)->assertExists($moved->thumb_path);
+        $this->get($this->url('feed/files/'.OpaqueId::encode($moved->id).'?size=thumb'))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->deleteJson($this->url('storage'))->assertConflict();
+
+        // Deleting the post deletes both, and the originals they were moved from.
+        $this->deleteJson($this->url("feed/posts/{$older}"))->assertOk();
+        $this->assertCount(2, Storage::disk($disk)->allFiles('feed'));
+        $this->assertSame([], Storage::disk('local')->allFiles('feed'));
     }
 
     public function test_a_letterhead_goes_to_the_bucket_and_an_older_one_follows(): void

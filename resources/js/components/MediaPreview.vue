@@ -51,13 +51,15 @@ async function loadCurrent() {
     loading.value = Boolean(item);
     if (!item) return;
 
-    const { url, blob } = item.private ? await loadPrivate(item) : await loadAttachment(item);
+    // A file with a `load` of its own, such as one of the feed, is opened by it and belongs to this dialog like a private one.
+    const own = Boolean(item.private || item.load);
+    const { url, blob } = item.load ? await item.load().catch(() => ({ url: '', blob: null })) : item.private ? await loadPrivate(item) : await loadAttachment(item);
     if (mine !== asked) {
-        if (item.private && url) URL.revokeObjectURL(url);
+        if (own && url) URL.revokeObjectURL(url);
         return;
     }
 
-    if (item.private) ownUrl = url;
+    if (own) ownUrl = url;
     const words = url && preview.value === 'text' ? await blob.slice(0, TEXT_BYTES).text() : '';
     if (mine !== asked) return;
 

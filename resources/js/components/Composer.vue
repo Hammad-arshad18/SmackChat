@@ -19,6 +19,7 @@ import {
 import AgentAsk from '@/components/AgentAsk.vue';
 import axios from 'axios';
 import api, { errorText } from '@/api';
+import { sizeLabel } from '@/lib/files';
 import { warmAttachmentCache } from '@/lib/attachments';
 import { discardFile, refusal, sendFile } from '@/lib/uploads';
 import { useOfficeStore } from '@/stores/office';
@@ -848,13 +849,6 @@ function uploadLabel(item) {
     if (!item.uploading) return sizeLabel(item.size);
 
     return item.progress < 100 ? `Uploading ${item.progress}%` : 'Checking…';
-}
-
-function sizeLabel(bytes) {
-    const value = Number(bytes) || 0;
-    if (value < 1024) return `${value} B`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function emptyDocument() {
