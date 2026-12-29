@@ -13835,10 +13835,22 @@ body:has(.call-dock) .tock-button.right {
     font-size: 0.74rem;
 }
 
+.slip-lines dt .agreed {
+    color: var(--ink);
+}
+
 .slip-lines dd {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
     margin: 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+/* Its words end where the amount does. */
+.slip-lines dd .p-button {
+    margin-right: -10px;
 }
 
 .slip-lines .sum {

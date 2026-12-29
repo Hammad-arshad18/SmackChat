@@ -4,6 +4,7 @@ namespace App\Services\Payroll;
 
 use App\Models\PayAccount;
 use App\Models\Payroll;
+use App\Models\PayrollAdjustment;
 use App\Models\PayrollEntry;
 use App\Models\PayrollSetting;
 use App\Models\PaySchedule;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
+use App\Support\PayrollCalculator;
 use App\Support\Permissions;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -231,6 +233,35 @@ class PayrollService
     public function setSlipStatus(Payroll $payroll, Payslip $slip, string $status): Payroll
     {
         return $this->edit($payroll, fn () => $slip->update(['status' => $status]));
+    }
+
+    /**
+     * A smaller deduction than the rules make, because that is what was agreed on. Each one is a row of its
+     * own, so what it was before, why it changed and who changed it stay known.
+     *
+     * @param  int|null  $amount  what is taken instead; null for all of it again
+     * @param  int  $seen  the version whoever changes it had on the screen
+     */
+    public function agree(Payroll $payroll, Payslip $slip, string $key, ?int $amount, ?string $reason, User $by, int $seen): Payroll
+    {
+        $payroll = $this->edit($payroll, function (Payroll $payroll) use ($slip, $key, $amount, $reason, $by, $seen) {
+            abort_if($payroll->version !== $seen, 409, 'This payroll changed since you opened it. Look at it once more.');
+            $slip = $payroll->payslips()->findOrFail($slip->id);
+            $line = collect($slip->figures['lines'] ?? [])->firstWhere('key', $key);
+            abort_unless($line && $slip->user_id && PayrollCalculator::canAgree($line, $payroll->frozen['items'] ?? []), 422, 'That cannot be changed here.');
+            $was = $line['agreed']['was'] ?? $line['amount'];
+            abort_if($amount === null && ! isset($line['agreed']), 422, 'All of it is taken already.');
+            if ($amount !== null && $amount >= $was) {
+                throw ValidationException::withMessages(['amount' => 'Enter less than what was worked out.']);
+            }
+            PayrollAdjustment::query()->create([
+                'payroll_id' => $payroll->id, 'user_id' => $slip->user_id, 'line' => $key, 'label' => $line['label'], 'currency' => $slip->currency,
+                'was' => $was, 'amount' => $amount, 'reason' => $reason, 'created_by' => $by->id,
+            ]);
+        });
+        $this->audit->record('payroll.deduction_changed', $payroll->workspace, $by, ['payroll' => $payroll->name, 'member_id' => $slip->user_id], $payroll);
+
+        return $payroll;
     }
 
     // ---- approval ----------------------------------------------------------------------------

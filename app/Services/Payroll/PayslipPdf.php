@@ -68,7 +68,7 @@ class PayslipPdf
         [$across, $down] = PayslipDesign::PAPERS[$chosen->paper ?? 'a4'];
         $payroll = $slip->payroll;
         $record = $slip->user_id ? EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $slip->user_id)->first(['employee_number', 'department']) : null;
-        $lines = collect($slip->figures['lines']);
+        $lines = collect($slip->figures['lines'])->map(fn (array $line) => [...$line, 'how' => PayslipWords::details($line, $slip->currency)]);
         $totals = $slip->figures['totals'];
         $other = $lines->whereIn('kind', ['expense', 'advance', 'repayment', 'rounding'])->map($this->signed(...));
 

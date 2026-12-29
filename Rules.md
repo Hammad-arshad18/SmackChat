@@ -51,6 +51,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - An amount, a bank detail, a reason or a note is in an encrypted column, and never in a log, the audit log, a push, a live event or a URL. The audit log says what changed and for whom.
 - Money is a whole number (`Money`). No floats for an amount, and no adding up in SQL.
 - What a payslip comes to is worked out in `PayrollCalculator` only. The PDF, the screens and the files show its lines; they do not calculate.
+- Make a deduction smaller only through `PayrollService::agree`, with a reason. Add a row to `payroll_adjustments`; never change or delete one, and never overwrite a line of a payslip.
 - Never work out an approved payroll again or change its payslips. A mistake is put right in the next one.
 - A change of a payroll goes through `PayrollService`, inside its lock, and a new one checks the state and, where someone decides on figures, the `version` they saw.
 - Nobody approves what they submitted (unless the company allows it) and nobody but the owner decides on their own request.
