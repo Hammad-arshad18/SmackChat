@@ -100,12 +100,29 @@ async function draft(from) {
         body.value = drafted = data.body;
         [known.value, facts.value, countersign.value, prompt.value, legal.value] = [data.known, data.facts, data.countersign, data.prompt, data.name];
     } catch (error) {
-        if (mine === asked) toast.add({ severity: 'error', summary: 'Letter', detail: errorText(error), life: 5000 });
+        if (mine !== asked) return;
+        toast.add({ severity: 'error', summary: 'Letter', detail: errorText(error), life: 5000 });
+        // Nothing to write on yet: choosing the letter again asks for it again.
+        if (!request.value && !body.value) template.value = null;
     } finally {
         if (mine === asked) drafting.value = false;
     }
 }
-/** Another person or letter starts the text again. */
+/**
+ * Another person or letter. Nothing of the one before may stay, also when the next one does not load: the text says
+ * what the company knows about someone, and would be issued to, or sent to the AI for, the wrong person.
+ */
+function startOver() {
+    // An answer that is still on its way is about the one before, too. So is what the AI is writing: LetterAi goes with its key.
+    asked++;
+    [drafting.value, helping.value] = [false, false];
+    [body.value, known.value, facts.value, countersign.value, prompt.value, legal.value] = ['', {}, [], false, '', ''];
+    drafted = '';
+    Object.keys(typed).forEach((key) => delete typed[key]);
+    wipePage();
+    again();
+}
+/** Asks for the text of what is chosen. */
 function again() {
     const chosen = usable.value.find((row) => row.id === template.value);
     if (chosen) name.value = chosen.name;
@@ -145,6 +162,13 @@ async function draw() {
     } finally {
         if (mine === round) drawing.value = false;
     }
+}
+/** Nor does the page on the screen stay, or one that is being drawn. */
+function wipePage() {
+    clearTimeout(timer);
+    round++;
+    drawing.value = false;
+    page.value?.getContext('2d').clearRect(0, 0, page.value.width, page.value.height);
 }
 /** The head of the paper is bare until someone enters where the company is. */
 const bareHead = computed(() => office.can('workspace.manage') && !Object.values(office.workspace.paper || {}).some(Boolean));
@@ -203,8 +227,8 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
         <form v-else class="letter-desk" @submit.prevent="issue">
             <div class="form-stack">
                 <div v-if="!request" class="form-grid two">
-                    <div v-if="!person" class="field"><label id="letter-person">Person</label><Select v-model="user" :options="people" option-label="label" option-value="value" filter aria-labelledby="letter-person" placeholder="Choose a person" fluid @change="again" /></div>
-                    <div class="field"><label id="letter-template">Letter</label><Select v-model="template" :options="usable" option-label="name" option-value="id" aria-labelledby="letter-template" placeholder="Choose a letter" fluid @change="again" /></div>
+                    <div v-if="!person" class="field"><label id="letter-person">Person</label><Select v-model="user" :options="people" option-label="label" option-value="value" filter aria-labelledby="letter-person" placeholder="Choose a person" fluid @change="startOver" /></div>
+                    <div class="field"><label id="letter-template">Letter</label><Select v-model="template" :options="usable" option-label="name" option-value="id" aria-labelledby="letter-template" placeholder="Choose a letter" fluid @change="startOver" /></div>
                     <div class="field"><label for="letter-name">Title</label><InputText id="letter-name" v-model="name" maxlength="80" autocomplete="off" fluid /></div>
                     <div class="field"><label for="letter-addressed">Addressed to (optional)</label><InputText id="letter-addressed" v-model="addressed" maxlength="160" placeholder="Such as a bank or an embassy" autocomplete="off" fluid @change="address" /></div>
                 </div>
@@ -221,7 +245,7 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
                     </div>
                 </fieldset>
 
-                <LetterAi v-if="started" v-model="body" :prompt="prompt" :text="text" :name="request?.name || name" :user-id="user" :letter="request?.ref" :addressed="addressed" :keep="[legal, about?.name, request?.addressed_to || addressed, office.workspace.name]" @busy="(on) => { helping = on; }" />
+                <LetterAi v-if="started" :key="`${user}-${template}`" v-model="body" :prompt="prompt" :text="text" :name="request?.name || name" :user-id="user" :letter="request?.ref" :addressed="addressed" :keep="[legal, about?.name, request?.addressed_to || addressed, office.workspace.name]" @busy="(on) => { helping = on; }" />
 
                 <div class="field">
                     <span class="letter-label">Text</span>
