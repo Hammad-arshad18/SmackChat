@@ -66,7 +66,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 ### Approvals and notifications
 
-- **One page for every decision:** leave, advances, expenses, payrolls and supplies, with what is needed to decide.
+- **One page for every decision:** leave, advances, expenses, payrolls, supplies and HR letters, with what is needed to decide.
 - **Live notifications:** a request or an answer pops up at once, stays in the bell, and reaches the phone.
 
 ### Supplies
@@ -74,6 +74,15 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Office supplies requests:** a form with quantity, urgency and remarks, and the usual items one press away.
 - **Digital approval:** the owner, or whoever the owner chooses, approves; their name, the time and a verification code sign the form.
 - **Until it is there:** the money released, in numbers and words, the items issued, and received. Prints as one form at any step. Off until the company turns it on.
+
+### HR management
+
+- **HR dashboard:** headcount, who came and left, attendance, what needs attention, and for those who see payroll its cost.
+- **Expiry reminders:** before a visa, ID, passport, contract or probation runs out, on days the company chooses.
+- **Letters:** certificates and other letters filled in from employee details, asked for by people and issued with a number, a signature line and a verification code. The company's own AI, which never sees whom a letter is about, or the one on the device helps with the text. Choosing a letter fills in the text, the table of details and what the AI is asked, missing details are asked for in fields, and the page is seen as it will print. Three looks in the company's colour, with its address and contacts.
+- **Offboarding:** last day, visa cancellation and a clearance checklist, and the files of former employees.
+- **Gratuity estimate:** what end-of-service pay comes to on any date, by the company's own payroll rules.
+- **Only what a company needs:** each part, and HR altogether, has its own switch under Settings, Features. All of it is off at first.
 
 ### People and administration
 

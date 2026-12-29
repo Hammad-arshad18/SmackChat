@@ -20,6 +20,7 @@ use App\Models\EmployeeRecord;
 use App\Models\ExpenseClaim;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
+use App\Models\Letter;
 use App\Models\Message;
 use App\Models\PayslipDesign;
 use App\Models\PollVote;
@@ -337,6 +338,22 @@ class AuthController extends ApiController
                     'department' => $supply->department,
                     'items' => $supply->items->map->only(['name', 'quantity', 'urgency', 'remarks']),
                     'decision_note' => $supply->decision_note,
+                ]),
+            // Not one that HR chose to keep to itself: that would be the back door to it.
+            'letters' => Letter::query()
+                ->where('user_id', $user->id)
+                ->where('shared', true)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Letter $letter) => [
+                    'workspace_id' => $letter->workspace_id,
+                    'name' => $letter->name,
+                    'number' => $letter->number,
+                    'status' => $letter->status,
+                    'addressed_to' => $letter->addressed_to,
+                    'purpose' => $letter->purpose,
+                    'body' => $letter->body,
+                    'decided_at' => $letter->decided_at?->toIso8601String(),
                 ]),
             'leave_requests' => LeaveRequest::query()
                 ->with(['type', 'days'])

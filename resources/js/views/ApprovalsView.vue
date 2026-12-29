@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
+import LetterWrite from '@/components/hr/LetterWrite.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
 import PayRequestDialog from '@/components/payroll/PayRequestDialog.vue';
 import SupplyDecisionDialog from '@/components/supplies/SupplyDecisionDialog.vue';
@@ -12,7 +13,7 @@ import { useOfficeStore } from '@/stores/office';
 import { timeAgo } from '@/time';
 import { useToast } from '@/toast';
 
-/** Everything this person decides on, whatever it is about: leave, money, payrolls and supplies. */
+/** Everything this person decides on, whatever it is about: leave, money, payrolls, supplies and letters. */
 const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
@@ -33,7 +34,7 @@ const groups = computed(() => (show.value === 'decided'
     : [{ title: 'To approve', rows: rows.value.filter((item) => !isStep(item)) }, { title: 'Approved, next step is yours', rows: rows.value.filter(isStep) }]
 ).filter((group) => group.rows.length));
 
-useRefresh(['smack-leave', 'smack-payroll', 'smack-supplies'], load);
+useRefresh(['smack-leave', 'smack-payroll', 'smack-supplies', 'smack-hr'], load);
 watch(show, () => {
     items.value = null;
     only.value = '';
@@ -65,10 +66,12 @@ const leave = ref(null);
 const pay = ref(null);
 const supply = ref(null);
 const money = ref(null);
+const letter = ref(null);
 const linkOf = ({ kind, data }) => ({ payroll: `/w/${office.slug}/payroll/${data.ref}`, supplies: `/w/${office.slug}/supplies/${data.ref}` })[kind];
 function review(item) {
     if (item.kind === 'leave') leave.value = item.data;
     else if (item.kind === 'supplies') supply.value = item.data;
+    else if (item.kind === 'letter') letter.value = item.data;
     // The figures of everyone do not fit in a dialog.
     else if (item.kind === 'payroll') router.push(linkOf(item));
     else pay.value = { ...item.data, type: item.kind };
@@ -134,6 +137,7 @@ async function step(item, name, done) {
         <LeaveDecisionDialog v-model:request="leave" @decided="again" />
         <PayRequestDialog v-model:request="pay" @decided="again" />
         <SupplyDecisionDialog v-model:request="supply" @decided="again" />
+        <LetterWrite v-model:request="letter" @done="again" />
         <SupplyMoneyDialog v-model:request="money" @saved="again" />
     </div>
 </template>

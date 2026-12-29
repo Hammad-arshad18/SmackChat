@@ -297,6 +297,15 @@ async function removeLeaver() {
     }
 }
 
+/* The page of someone who leaves sends people here for it. */
+watch(() => route.query.remove, (ref) => {
+    const person = ref && office.members.find((member) => member.ref === ref);
+    if (!ref) return;
+    router.replace({ query: { ...route.query, remove: undefined } });
+    if (person && person.id !== auth.user.id && canRemove(person)) askRemove(person);
+    else toast.add({ severity: 'warn', summary: 'Remove person', detail: 'You cannot remove this person. Ask the owner or an admin.', life: 4000 });
+}, { immediate: true });
+
 function removePerson(person) {
     if (person.id !== auth.user.id) {
         askRemove(person);

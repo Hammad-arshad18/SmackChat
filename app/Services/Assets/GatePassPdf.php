@@ -27,6 +27,7 @@ class GatePassPdf
                 'scrapped' => 'Scrapped',
                 default => 'Other',
             },
+            'accent' => $this->paper->accent($workspace),
             'logo' => $this->paper->logo($workspace),
             'wide' => Paper::wide(...),
         ])->render());

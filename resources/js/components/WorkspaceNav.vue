@@ -37,6 +37,7 @@ const links = computed(() => [
     // All decisions are there, so the pages that requests come from have no count for them.
     ...(office.approvals.shown ? [{ front: true, key: 'approvals', label: 'Approvals', icon: 'pi pi-verified', to: `/w/${office.slug}/approvals`, count: office.approvals.waiting }] : []),
     { front: true, key: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', to: `/w/${office.slug}/leave` },
+    ...(office.hrTabs.length ? [{ key: 'hr', label: 'HR', icon: 'pi pi-briefcase', to: `/w/${office.slug}/hr` }] : []),
     ...(office.workspace.payroll?.enabled ? [{ key: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', to: `/w/${office.slug}/payroll` }] : []),
     // Someone who has nothing of the company's and does not manage it has nothing to see there.
     ...(office.workspace.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{ key: 'assets', label: 'Assets', icon: 'pi pi-box', to: `/w/${office.slug}/assets`, count: office.workspace.assets.waiting, countLabel: 'to look at' }] : []),

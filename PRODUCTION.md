@@ -117,6 +117,9 @@ business decisions that cannot live in the repository. Work top to bottom.
   and rates, and should have them checked by an accountant. SmackChat does not send money.
 - **Assets** — off until the owner or an admin turns it on in **Settings → Assets**. Nothing is
   needed in `.env`. Late gate passes are reminded of by the scheduler.
+- **HR management** — off until the owner or an admin turns it on in **Settings → Features**, part by
+  part. Nothing is needed in `.env`. Expiry reminders go out by the scheduler. Read the letter templates
+  before using them, and have the steps for end-of-service pay in Payroll checked against your law.
 - **Supplies** — off until the owner or an admin turns it on in **Settings → Supplies**. Nothing is
   needed in `.env`. The owner chooses who approves; set the prefix and next number before the first request.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,

@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\ExpenseClaim;
+use App\Models\HrSetting;
 use App\Models\LeaveRequest;
+use App\Models\Letter;
 use App\Models\PayLoan;
 use App\Models\Payroll;
 use App\Models\PayrollSetting;
@@ -12,6 +14,7 @@ use App\Models\SupplySetting;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Hr\Letters;
 use App\Services\Payroll\PayRequests;
 use App\Services\Payroll\PayrollPresenter;
 use App\Services\Payroll\PayrollService;
@@ -37,6 +40,7 @@ class Approvals
         private PayrollPresenter $payrollPresenter,
         private SupplyRequests $supplies,
         private SupplyPresenter $supplyPresenter,
+        private Letters $letters,
     ) {}
 
     /**
@@ -48,7 +52,8 @@ class Approvals
     public function status(Workspace $workspace, WorkspaceMember $member, User $user, int $leave, array $payroll): array
     {
         $settings = SupplySetting::for($workspace);
-        $waiting = $leave + $payroll['waiting'] + ($settings->enabled ? $this->supplies->waitingFor($workspace, $settings, $member)->count() : 0);
+        $waiting = $leave + $payroll['waiting'] + ($settings->enabled ? $this->supplies->waitingFor($workspace, $settings, $member)->count() : 0)
+            + $this->letters->waitingFor($workspace, $member)->count();
 
         return [
             // Someone who never decides on anything has no use for the page.
@@ -56,6 +61,7 @@ class Approvals
                 || $member->role === WorkspaceMember::OWNER
                 || ($payroll['enabled'] && ($member->allows(Permissions::PAYROLL_APPROVE) || $member->allows(Permissions::PAYROLL_REQUESTS)))
                 || ($settings->enabled && $this->supplies->decides($workspace, $settings, $member))
+                || ($member->allows(Permissions::HR_LETTERS) && HrSetting::for($workspace)->has(HrSetting::LETTERS))
                 || $this->leave->decidesFor($workspace, $user)->isNotEmpty(),
             'waiting' => $waiting,
         ];
@@ -81,6 +87,7 @@ class Approvals
                 ->map(fn (Payroll $run) => $this->item('payroll', $run->id, $run->submitted_at, $this->payrollPresenter->row($run))) : [])
             ->concat($settings->enabled ? $this->supplies->waitingFor($workspace, $settings, $member)->load('items')
                 ->map(fn (SupplyRequest $request) => $this->item('supplies', $request->id, $request->created_at, $this->supplyPresenter->full($workspace, $settings, $member, $request))) : [])
+            ->concat($this->letters->waitingFor($workspace, $member)->map(fn (Letter $letter) => $this->item('letter', $letter->id, $letter->created_at, $this->letters->present($member, $letter))))
             ->sortBy('at')->values();
     }
 
@@ -98,6 +105,9 @@ class Approvals
             ->concat($requests ? $latest(ExpenseClaim::query()->with(['user', 'payslip', 'decider']))->map(fn (ExpenseClaim $claim) => $this->item('expense', $claim->id, $claim->decided_at, $this->payrollPresenter->claim($claim))) : [])
             ->concat($payroll && $member->allows(Permissions::PAYROLL_APPROVE) ? $latest(Payroll::query()->with(['payslips', 'schedule', 'submitter', 'approver']), 'approved_by', 'approved_at')->map(fn (Payroll $run) => $this->item('payroll', $run->id, $run->approved_at, $this->payrollPresenter->row($run))) : [])
             ->concat($settings->enabled && $this->supplies->seesAll($settings, $member) ? $latest(SupplyRequest::query()->with('items'))->map(fn (SupplyRequest $request) => $this->item('supplies', $request->id, $request->decided_at, $this->supplyPresenter->full($workspace, $settings, $member, $request))) : [])
+            ->concat($member->allows(Permissions::HR_LETTERS) && HrSetting::for($workspace)->has(HrSetting::LETTERS)
+                // What HR wrote without being asked was not a decision.
+                ? $latest(Letter::query()->with('user')->whereColumn('requested_by', 'user_id'))->map(fn (Letter $letter) => $this->item('letter', $letter->id, $letter->decided_at, $this->letters->present($member, $letter))) : [])
             ->sortByDesc('at')->take(self::DECIDED_SHOWN)->values();
     }
 

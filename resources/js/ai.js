@@ -1160,6 +1160,11 @@ function localInputCap() {
 }
 
 function localMaxTokens(kind = 'write') {
+    // A letter is a page, not a chat message. A phone writes less of it, and the person sees that.
+    if (kind === 'letter') {
+        return ai.isIos ? 220 : ai.isMobile ? 300 : 480;
+    }
+
     const ceiling = ai.isIos ? 150 : 200;
     const wanted = kind === 'act' ? 160 : kind === 'write' ? 180 : kind === 'summarize' ? 160 : 140;
 
@@ -1323,7 +1328,8 @@ async function runPromptSession(systemPrompt, user, hooks) {
 }
 
 async function runNano(kind, instruction, options, hooks) {
-    if (kind === 'act') {
+    // The Writer and Rewriter of the browser are told about chat messages, so a letter goes to the model itself.
+    if (kind === 'act' || kind === 'letter') {
         return runPromptSession(instruction.system, instruction.user, hooks);
     }
 
@@ -1701,6 +1707,43 @@ export async function writeDraftLocally(
         instruction: writeInstruction(protectedBrief.text, { tone, length }),
         tokens: protectedBrief.tokens,
         hooks: { onChunk, onDownloadProgress },
+    });
+}
+
+/**
+ * Write or change the text of a letter on the device. `task` says what to do and `wish` what HR asks for.
+ * Names, figures and {places} are held back, so a small model cannot bend them.
+ */
+export async function writeLetterLocally({ name, body, task, wish, keep = [], places = [] }, { onDownloadProgress } = {}) {
+    await initAiCapabilities();
+
+    const tokens = [];
+    const stash = (match) => {
+        const known = tokens.indexOf(match);
+        if (known >= 0) return placeholder(known);
+        tokens.push(match);
+
+        return placeholder(tokens.length - 1);
+    };
+    const escaped = keep.filter(Boolean).sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const guard = new RegExp([...escaped, '\\{[a-z_]+\\}', '\\p{N}{1,2} \\p{L}+ \\p{N}{4}', '[\\p{L}]*\\p{N}[\\p{L}\\p{N}]*(?:[.,/-]\\p{N}+)*'].join('|'), 'gu');
+    const hold = (text) => String(text || '').replace(guard, stash);
+    const system = [
+        'You write letters for the HR department of a company.',
+        'Keep placeholders like __SMACK_TOKEN_0__ exactly as written: they stand for names, dates and amounts.',
+        'Never invent a fact, a date or an amount. Where something is missing, write in [square brackets] what has to be added.',
+        'Write plain text with an empty line between paragraphs. No subject line, no date, no signature.',
+        places.length ? `Where the letter needs one of these details, write its place: ${places.map((place) => `{${place}}`).join(', ')}.` : '',
+        'Return ONLY the text of the letter.',
+    ].filter(Boolean).join(' ');
+    const user = [`Kind of letter: ${name || 'letter'}`, `Task: ${task}`, wish ? `What it should say: ${hold(wish)}` : '', body?.trim() ? `Text:\n${hold(body)}` : ''].filter(Boolean).join('\n\n');
+
+    return executeTask({
+        kind: 'letter',
+        options: {},
+        instruction: { system, user, fromEnd: false, maxTokens: localMaxTokens('letter') },
+        tokens,
+        hooks: { onDownloadProgress },
     });
 }
 

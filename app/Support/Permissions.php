@@ -68,6 +68,14 @@ final class Permissions
 
     public const SUPPLIES_SETUP = 'supplies.setup';
 
+    public const HR_DASHBOARD = 'hr.dashboard';
+
+    public const HR_LETTERS = 'hr.letters';
+
+    public const HR_OFFBOARDING = 'hr.offboarding';
+
+    public const HR_SETUP = 'hr.setup';
+
     public const CHAT_MODERATE = 'chat.moderate';
 
     public const WORKSPACE_MANAGE = 'workspace.manage';
@@ -109,6 +117,10 @@ final class Permissions
         self::SUPPLIES_PAY,
         self::SUPPLIES_ISSUE,
         self::SUPPLIES_SETUP,
+        self::HR_DASHBOARD,
+        self::HR_LETTERS,
+        self::HR_OFFBOARDING,
+        self::HR_SETUP,
         self::CHAT_MODERATE,
         self::WORKSPACE_MANAGE,
     ];
@@ -129,6 +141,9 @@ final class Permissions
         self::ASSETS_PRICES => self::ASSETS_VIEW,
         self::SUPPLIES_PAY => self::SUPPLIES_VIEW,
         self::SUPPLIES_ISSUE => self::SUPPLIES_VIEW,
+        // Both are made from what the employee record says.
+        self::HR_LETTERS => self::EMPLOYEES_VIEW,
+        self::HR_OFFBOARDING => self::EMPLOYEES_VIEW,
     ];
 
     /**

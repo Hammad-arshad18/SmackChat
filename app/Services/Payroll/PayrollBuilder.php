@@ -547,6 +547,51 @@ class PayrollBuilder
         ];
     }
 
+    /** The first day that counts as service: the start date, else when they joined, else their first salary. */
+    public function serviceSince(Workspace $workspace, int $userId): ?string
+    {
+        $of = fn (string $model) => $model::query()->where('workspace_id', $workspace->id)->where('user_id', $userId);
+
+        return $of(EmployeeRecord::class)->first()?->hired_on?->toDateString()
+            ?? $of(WorkspaceMember::class)->first()?->created_at?->toDateString()
+            ?? $of(PayTerm::class)->orderBy('effective_from')->first()?->effective_from->toDateString();
+    }
+
+    /**
+     * A whole month on these terms with nothing taken off, and what leaving would add to it. Nothing is
+     * saved. It is the calculation of a real payslip, so an estimate and the settlement that follows agree.
+     *
+     * @param  array<string, mixed>  $context
+     * @param  array<string, float|int>  $rates
+     * @param  array{unused_units: int, service_days: int}|null  $leaving
+     * @return array{lines: list<array<string, mixed>>, totals: array<string, int>}
+     */
+    public function imagined(array $context, array $rates, PayTerm $terms, string $on, ?array $leaving = null): array
+    {
+        $none = array_fill_keys([
+            'worked_minutes', 'regular_minutes', 'missing_break', 'present_units', 'off_units', 'paid_leave_units', 'holiday_units',
+            'unpaid_units', 'absent_units', 'late_minutes', 'early_minutes', 'paid_leave_minutes', 'holiday_minutes',
+        ], 0);
+
+        return PayrollCalculator::run([
+            'currency' => $terms->currency,
+            'main' => $context['currency'],
+            'rate' => $terms->currency === $context['currency'] ? 1.0 : (float) ($rates[$terms->currency] ?? 0),
+            'frequency' => PayPeriods::MONTHLY,
+            'kind' => $leaving ? Payroll::SETTLEMENT : Payroll::REGULAR,
+            'rules' => PayrollRules::complete($context['rules']),
+            'standard' => $context['standard'],
+            'segments' => [[
+                'period' => ['key' => $on, 'working' => 1, 'calendar' => 1], 'working' => 1, 'calendar' => 1, 'whole' => true,
+                'basis' => $terms->basis, 'amount' => $terms->amount, 'time' => [...$none, 'overtime' => ['work' => 0, 'off' => 0, 'holiday' => 0]],
+            ]],
+            'items' => $this->itemsOf($context['items'], $terms, $on),
+            'entries' => [], 'expenses' => [], 'loans' => [],
+            'earns_overtime' => false, 'follows_attendance' => false,
+            'leaving' => $leaving,
+        ]);
+    }
+
     /** Leave someone earned by their last day and did not take, in days, of the types the company pays out. */
     public function unusedLeave(Workspace $workspace, User $user, string $lastDay, ?string $since): float
     {

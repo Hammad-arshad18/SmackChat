@@ -15,6 +15,9 @@ import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
 import AssetSettings from '@/components/AssetSettings.vue';
 import SupplySettings from '@/components/SupplySettings.vue';
+import FeatureSettings from '@/components/FeatureSettings.vue';
+import PaperDetails from '@/components/PaperDetails.vue';
+import HrSettings from '@/components/HrSettings.vue';
 import AssistantSettings from '@/components/AssistantSettings.vue';
 import AttendanceSettings from '@/components/AttendanceSettings.vue';
 import LeaveSettings from '@/components/LeaveSettings.vue';
@@ -58,6 +61,8 @@ const form = reactive({
     timezone: 'UTC',
 });
 
+/** A company that does not use something has no section for it. It is turned on under Features, whose links open one that is off. */
+const uses = (key) => () => Boolean(office.workspace?.[key]?.enabled) || route.hash === `#${key}`;
 /* One section shows at a time. The hash names it, so a refresh or a shared link opens the same one. */
 const allSections = [
     { id: 'profile', label: 'Profile', icon: 'pi pi-user' },
@@ -65,11 +70,13 @@ const allSections = [
     { id: 'notifications', label: 'Notifications', icon: 'pi pi-bell' },
     { id: 'ai', label: 'On-device AI', icon: 'pi pi-microchip-ai' },
     { id: 'workspace', label: 'Workspace', icon: 'pi pi-building' },
+    { id: 'features', label: 'Features', icon: 'pi pi-th-large', shown: () => office.manages || ['hr.setup', 'payroll.setup', 'assets.setup', 'supplies.setup'].some((key) => office.can(key)) },
+    { id: 'hr', label: 'HR', icon: 'pi pi-briefcase', needs: 'hr.setup', shown: uses('hr') },
     { id: 'attendance', label: 'Attendance', icon: 'pi pi-stopwatch', needs: 'attendance.setup' },
     { id: 'leave', label: 'Leave', icon: 'pi pi-calendar-minus', needs: 'leave.manage' },
-    { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup' },
-    { id: 'assets', label: 'Assets', icon: 'pi pi-box', needs: 'assets.setup' },
-    { id: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', needs: 'supplies.setup' },
+    { id: 'payroll', label: 'Payroll', icon: 'pi pi-wallet', needs: 'payroll.setup', shown: uses('payroll') },
+    { id: 'assets', label: 'Assets', icon: 'pi pi-box', needs: 'assets.setup', shown: uses('assets') },
+    { id: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', needs: 'supplies.setup', shown: uses('supplies') },
     // Its set-up is for the owner and admins. Its button is for everyone, once it is on.
     { id: 'assistant', label: ASSISTANT, icon: 'tock-icon', shown: () => office.manages || Boolean(office.workspace?.assistant?.enabled) },
     { id: 'storage', label: 'Storage', icon: 'pi pi-database', owner: true },
@@ -782,6 +789,10 @@ async function deleteAccount() {
 
                     <PayrollSettings v-else-if="current.id === 'payroll'" />
 
+                    <FeatureSettings v-else-if="current.id === 'features'" />
+
+                    <HrSettings v-else-if="current.id === 'hr'" />
+
                     <AssetSettings v-else-if="current.id === 'assets'" />
 
                     <SupplySettings v-else-if="current.id === 'supplies'" />
@@ -900,6 +911,8 @@ async function deleteAccount() {
                                 <Button v-if="office.manages" label="Plans" icon="pi pi-sparkles" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/billing`)" />
                             </footer>
                         </section>
+
+                        <PaperDetails v-if="office.can('workspace.manage')" />
 
                         <section class="panel settings-card">
                             <header class="settings-card-head">

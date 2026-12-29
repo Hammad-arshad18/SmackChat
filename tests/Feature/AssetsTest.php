@@ -377,7 +377,7 @@ class AssetsTest extends TestCase
         $pdf = $this->get($this->url("gate-passes/{$ref}/pdf"))->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent();
         $this->assertStringStartsWith('%PDF', $pdf);
 
-        $html = view('gate-pass', ['workspace' => $this->workspace, 'pass' => GatePass::query()->with('items.asset')->sole(), 'number' => 'GP-0001', 'reason' => 'Repair', 'logo' => null, 'wide' => fn () => false])->render();
+        $html = view('gate-pass', ['workspace' => $this->workspace, 'pass' => GatePass::query()->with('items.asset')->sole(), 'number' => 'GP-0001', 'reason' => 'Repair', 'accent' => '#0e7c66', 'logo' => null, 'wide' => fn () => false])->render();
         $this->assertStringContainsString('Dell laptop', $html);
         $this->assertStringContainsString('ABC Computers', $html);
         $this->assertStringNotContainsString('987', $html);

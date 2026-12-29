@@ -4,34 +4,13 @@
     <meta charset="utf-8">
     <title>Gate pass {{ $number }}</title>
     <style>
-        /* dompdf knows no flexbox or grid, so columns are tables. */
-        @page { margin: 14mm 14mm 16mm; }
-        body { font-family: Helvetica, "DejaVu Sans", sans-serif; font-size: 12px; line-height: 1.35; color: #1d2421; }
-        .wide { font-family: "DejaVu Sans"; font-size: 92%; }
-        table { width: 100%; border-collapse: collapse; }
-        td, th { padding: 0; text-align: left; vertical-align: top; font-weight: normal; }
-        .label { font-size: 9px; letter-spacing: 0.7px; text-transform: uppercase; color: #59625e; }
-        .head td { vertical-align: middle; padding-bottom: 14px; border-bottom: 2px solid #1d2421; }
-        .head img { max-height: 48px; max-width: 190px; }
-        .company { font-size: 17px; font-weight: bold; }
-        .right { text-align: right; }
-        .title { font-size: 13px; }
-        .number { font-size: 24px; font-weight: bold; line-height: 1.15; }
-        .void { margin-top: 14px; padding: 8px; border: 2px solid #b4541a; text-align: center; font-size: 15px; font-weight: bold; color: #b4541a; }
-        .facts { margin-top: 6px; }
-        .facts td { width: 33.3%; padding: 10px 12px 10px 0; border-bottom: 1px solid #dde2df; }
-        .facts strong { display: block; margin-top: 3px; font-size: 13px; }
-        .items { margin-top: 20px; }
-        .items th { padding: 0 8px 6px 0; border-bottom: 1.5px solid #1d2421; }
-        .items td { padding: 7px 8px 7px 0; border-bottom: 1px solid #dde2df; }
-        .items tr { page-break-inside: avoid; }
-        .note { margin-top: 16px; padding: 10px 12px; border: 1px solid #dde2df; white-space: pre-line; page-break-inside: avoid; }
-        .signs { margin-top: 26px; page-break-inside: avoid; }
-        .signs h2 { margin: 0 0 8px; font-size: 13px; }
-        .signs td { width: 33.3%; padding-right: 18px; }
-        .signs .line { height: 40px; border-bottom: 1px solid #1d2421; }
-        .signs .who { margin-top: 5px; font-weight: bold; min-height: 16px; }
-        .signs .when { margin-top: 12px; color: #59625e; font-size: 10px; }
+        @page { margin: 16mm 17mm 22mm; }
+        @include('paper.style')
+        .note { margin-top: 5mm; white-space: pre-line; }
+        .signs td { width: 33.3%; padding-right: 7mm; }
+        .signs .line { height: 14mm; border-bottom: 0.25mm solid #1c2321; }
+        .signs .who { margin-top: 1.4mm; min-height: 5mm; font-weight: bold; }
+        .signs .when { margin-top: 2.5mm; font-size: 8pt; color: #66716c; }
     </style>
 </head>
 <body>
@@ -46,28 +25,22 @@
             ['Carried by', $pass->carried_by],
         ];
     @endphp
-    <table class="head">
+    <div class="foot"><table><tr><td><span @class(['wide' => $wide($workspace->name)])>{{ $workspace->name }}, gate pass {{ $number }}</span></td></tr></table></div>
+    @include('paper.letterhead')
+    <table class="doc">
         <tr>
-            <td>
-                @if ($logo)
-                    <img src="{{ $logo }}" alt="">
-                @endif
-                <div class="company"><span @class(['wide' => $wide($workspace->name)])>{{ $workspace->name }}</span></div>
-            </td>
-            <td class="right">
-                <div class="title">Gate pass</div>
-                <div class="number">{{ $number }}</div>
-            </td>
+            <td><h1>Gate pass</h1></td>
+            <td class="right"><span class="label">Pass number</span><div class="no">{{ $number }}</div></td>
         </tr>
     </table>
     @if ($pass->cancelled_at)
-        <div class="void">Cancelled. Nothing may leave with this gate pass.</div>
+        <div class="state">Cancelled. Nothing may leave with this gate pass.</div>
     @endif
     <table class="facts">
         @foreach (array_chunk($facts, 3) as $row)
             <tr>
                 @foreach ($row as [$label, $value])
-                    <td><span class="label">{{ $label }}</span><strong><span @class(['wide' => $wide($value)])>{{ $value }}</span></strong></td>
+                    <td style="width: 33.3%"><span class="label">{{ $label }}</span><strong><span @class(['wide' => $wide($value)])>{{ $value }}</span></strong></td>
                 @endforeach
             </tr>
         @endforeach
@@ -75,10 +48,10 @@
     <table class="items">
         <thead>
             <tr>
-                <th class="label" style="width: 6%">No.</th>
-                <th class="label" style="width: 44%">Item</th>
-                <th class="label" style="width: 20%">Tag</th>
-                <th class="label" style="width: 30%">Serial number</th>
+                <th style="width: 6%">No.</th>
+                <th style="width: 44%">Item</th>
+                <th style="width: 20%">Tag</th>
+                <th style="width: 30%">Serial number</th>
             </tr>
         </thead>
         <tbody>
@@ -95,7 +68,7 @@
     @if ($pass->note)
         <div class="note"><span @class(['wide' => $wide($pass->note)])>{{ $pass->note }}</span></div>
     @endif
-    <div class="signs">
+    <div class="part signs">
         <h2>Going out</h2>
         <table>
             <tr>
@@ -111,7 +84,7 @@
         </table>
     </div>
     @if ($pass->comes_back)
-        <div class="signs">
+        <div class="part signs">
             <h2>{{ $pass->reason === 'transfer' ? 'Arrived' : 'Coming back in' }}</h2>
             <table>
                 <tr>

@@ -13,6 +13,7 @@ use App\Services\AuditLogger;
 use App\Services\CallIceServers;
 use App\Services\ChatFiles;
 use App\Services\FileStore;
+use App\Services\Hr\HrStatus;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollStatus;
 use App\Services\Supplies\SupplyRequests;
@@ -60,6 +61,7 @@ class WorkspaceController extends ApiController
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
                 'logo_url' => $workspace->logoUrl(),
+                'paper' => $workspace->paperDetails(),
                 'timezone' => $workspace->timezone,
                 'plan' => $workspace->plan,
                 'role' => $this->membership($request)->role,
@@ -89,6 +91,7 @@ class WorkspaceController extends ApiController
                 'payroll' => app(PayrollStatus::class)->status($workspace, $this->membership($request)),
                 'assets' => app(AssetService::class)->status($workspace, $this->membership($request)),
                 'supplies' => app(SupplyRequests::class)->status($workspace, $this->membership($request)),
+                'hr' => app(HrStatus::class)->status($workspace),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),
@@ -133,6 +136,24 @@ class WorkspaceController extends ApiController
             'before' => $before,
             'after' => $data,
         ], $workspace, $request);
+
+        return $this->show($request, app(AblyPublisher::class));
+    }
+
+    /** What stands at the head of the company's papers: letters, gate passes and supplies forms. */
+    public function updatePaper(Request $request, AuditLogger $audit)
+    {
+        $this->requirePermission($request, Permissions::WORKSPACE_MANAGE);
+        $data = $request->validate([
+            'address' => ['nullable', 'string', 'max:240'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:120'],
+            'website' => ['nullable', 'string', 'max:120'],
+            'registration' => ['nullable', 'string', 'max:80'],
+        ]);
+        $workspace = $this->workspace($request);
+        $workspace->forceFill(['paper_details' => array_filter($data, filled(...))])->save();
+        $audit->record('workspace.paper_changed', $workspace, $request->user(), ['fields' => array_keys($data)], $workspace, $request);
 
         return $this->show($request, app(AblyPublisher::class));
     }

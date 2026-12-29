@@ -222,6 +222,12 @@ const actionItems = computed(() => {
             keywords: ['gate pass', 'equipment', 'laptop', 'repair', 'inventory'],
             command: run(() => go(`/w/${office.slug}/assets`)),
         }] : []),
+        ...(office.hrTabs.length ? [{
+            label: 'HR',
+            icon: 'pi pi-briefcase',
+            keywords: ['letters', 'certificate', 'expiry', 'visa', 'gratuity', 'offboarding', 'resignation', 'headcount'],
+            command: run(() => go(`/w/${office.slug}/hr`)),
+        }] : []),
         ...(office.workspace?.supplies?.enabled ? [{
             label: 'Supplies',
             icon: 'pi pi-shopping-bag',

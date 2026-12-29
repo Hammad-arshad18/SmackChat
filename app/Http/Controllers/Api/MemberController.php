@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Mail\InvitationMail;
 use App\Models\Asset;
 use App\Models\AssistantSetting;
+use App\Models\EmployeeRecord;
 use App\Models\Invitation;
 use App\Models\PayAccount;
 use App\Models\User;
@@ -16,6 +17,8 @@ use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\FileMover;
+use App\Services\Hr\HrStatus;
+use App\Services\Hr\Letters;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
 use App\Services\Notices;
@@ -91,6 +94,7 @@ class MemberController extends ApiController
             'payroll' => $payrollStatus,
             'assets' => $assets->status($workspace, $viewer),
             'supplies' => $supplies->status($workspace, $viewer),
+            'hr' => app(HrStatus::class)->status($workspace),
             'leave_to_decide' => $leaveToDecide,
             'approvals' => $approvals->status($workspace, $viewer, $request->user(), $leaveToDecide, $payrollStatus),
             // The bell: a tab without live events finds out here.
@@ -372,7 +376,7 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies, Letters $letters)
     {
         $block = (bool) ($request->validate(['block_on_machine' => ['sometimes', 'boolean']])['block_on_machine'] ?? true);
         $workspaceModel = $this->workspace($request);
@@ -398,17 +402,20 @@ class MemberController extends ApiController
             );
         }
 
-        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies) {
+        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies, $letters) {
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
             $leave->removePerson($workspaceModel, $user, $request->user());
             $supplies->personLeft($workspaceModel, $user);
+            $letters->personLeft($workspaceModel, $user);
             // Their machine punches stay with the company, but no longer make days here.
             $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
             // What they earned stays with the company, and a final settlement can still be made.
             PayAccount::query()->where('workspace_id', $workspaceModel->id)->where('user_id', $user->id)->whereNull('left_on')
-                ->update(['left_on' => now()->timezone($workspaceModel->timezone)->toDateString()]);
+                ->update(['left_on' => $today = now()->timezone($workspaceModel->timezone)->toDateString()]);
+            // For the list of former employees. The rest of their record stays as it is.
+            EmployeeRecord::query()->updateOrCreate(['workspace_id' => $workspaceModel->id, 'user_id' => $user->id], ['left_on' => $today]);
 
             if ($user->current_workspace_id === $workspaceModel->id) {
                 $user->forceFill(['current_workspace_id' => null])->save();

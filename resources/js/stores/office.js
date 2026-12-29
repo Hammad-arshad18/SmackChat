@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { hrTabs } from '@/lib/hr';
 import api from '@/api';
 import { deliverMessage, deliverRead, forgetConversations, keepConversations } from '@/conversations';
 import { ensureDevice, retryMissingKeys, revealChannels, revealMessage, shareKnownChannelKeys, shareWithNewDevices, syncChannelKeys } from '@/e2e';
@@ -19,6 +20,7 @@ let leaveTimer = null;
 let payrollTimer = null;
 let assetTimer = null;
 let supplyTimer = null;
+let hrTimer = null;
 let polls = [];
 
 /** Many punches at nine o'clock become one reload, and not every manager's at the same moment. */
@@ -117,6 +119,13 @@ function queueSupplyRefresh(store) {
     supplyTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-supplies')), 300 + Math.random() * 1200);
 }
 
+/** The same for HR management. */
+function queueHrRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(hrTimer);
+    hrTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-hr')), 300 + Math.random() * 1200);
+}
+
 function queueKeyShare(store) {
     clearTimeout(keyShareTimer);
     keyShareTimer = setTimeout(() => shareWithNewDevices(store), 300 + Math.random() * 1500);
@@ -141,6 +150,12 @@ export const useOfficeStore = defineStore('office', {
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
         /** The owner can do all of lib/permissions.js, an admin all but payroll. Beyond that, what the owner gave them. */
         can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
+        /** Whether the company uses this part of HR management: a key of HR_FEATURES in lib/hr.js. */
+        hr: (state) => (feature) => Boolean(state.workspace?.hr?.features?.includes(feature)),
+        /** The tabs of the HR page this person has. None: the page is not there for them. */
+        hrTabs() {
+            return hrTabs(this.hr, this.can);
+        },
         /** False when this person's office uses only the attendance machine. */
         punchesHere: (state) => state.workspace?.attendance?.type !== 'machine',
         /** Whether this person's punches can need the position of their device. */
@@ -339,6 +354,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'supplies.changed') {
                 queueSupplyRefresh(this);
             }
+            if (event === 'hr.changed') {
+                queueHrRefresh(this);
+            }
             if (['member.joined', 'channel.created', 'channel.changed'].includes(event)) {
                 queueChannelRefresh(this);
             }
@@ -374,6 +392,9 @@ export const useOfficeStore = defineStore('office', {
             }
             if (this.workspace && JSON.stringify(this.workspace.supplies) !== JSON.stringify(data.supplies)) {
                 this.workspace = { ...this.workspace, supplies: data.supplies };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.hr) !== JSON.stringify(data.hr)) {
+                this.workspace = { ...this.workspace, hr: data.hr };
             }
             await this.applyAccess(data.viewer);
         },
