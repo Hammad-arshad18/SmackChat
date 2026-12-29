@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
@@ -59,17 +59,25 @@ async function create(key, body) {
 }
 
 const otherOpen = ref(false);
-const other = reactive({ kind: 'extra', name: '', pay_on: '', people: [], schedule_id: null, date: '' });
-const kinds = [{ value: 'extra', label: 'Extra payment' }, { value: 'regular', label: 'Another period' }];
+const other = reactive({ kind: 'extra', name: '', pay_on: '', people: [], schedule_id: null, date: '', past: null });
+const kinds = [{ value: 'past', label: 'Past period' }, { value: 'regular', label: 'By date' }, { value: 'extra', label: 'Extra payment' }];
 const people = computed(() => office.members.map((member) => ({ value: member.id, label: member.name })));
-function openOther() {
-    Object.assign(other, { kind: 'extra', name: '', pay_on: isoDateInZone(office.workspace.timezone), people: [], schedule_id: data.value.due[0]?.schedule_id ?? null, date: isoDateInZone(office.workspace.timezone) });
+/* What ended without a payroll. `people` is who had a salary by then. */
+const pastPeriods = computed(() => (data.value?.due.find((row) => row.schedule_id === other.schedule_id)?.past || []).map((row) => ({ ...row, label: dates(row) })));
+const pastPeriod = computed(() => pastPeriods.value.find((row) => row.period_from === other.past));
+watch(() => [other.schedule_id, otherOpen.value], () => (other.past = pastPeriods.value[0]?.period_from ?? null));
+function openOther(kind) {
+    Object.assign(other, { kind, name: '', pay_on: isoDateInZone(office.workspace.timezone), people: [], schedule_id: data.value.due[0]?.schedule_id ?? null, date: isoDateInZone(office.workspace.timezone) });
     otherOpen.value = true;
 }
-const otherReady = computed(() => (other.kind === 'extra' ? other.name.trim() && other.pay_on && other.people.length : other.schedule_id && other.date));
+const otherReady = computed(() => {
+    if (other.kind === 'extra') return other.name.trim() && other.pay_on && other.people.length;
+
+    return other.kind === 'past' ? pastPeriod.value : other.schedule_id && other.date;
+});
 const createOther = () => create('other', other.kind === 'extra'
     ? { kind: 'extra', name: other.name.trim(), pay_on: other.pay_on, people: other.people }
-    : { kind: 'regular', schedule_id: other.schedule_id, date: other.date });
+    : { kind: 'regular', schedule_id: other.schedule_id, date: other.kind === 'past' ? other.past : other.date });
 const dates = (row) => (row.period_from === row.period_to ? shortDay(row.period_from) : `${shortDay(row.period_from)} to ${shortDay(row.period_to)}`);
 </script>
 
@@ -80,7 +88,10 @@ const dates = (row) => (row.period_from === row.period_to ? shortDay(row.period_
         <section v-if="manages" class="panel pay-next">
             <header class="card-head">
                 <div><p class="card-kicker">Next</p><h2>Start a payroll</h2></div>
-                <Button label="Other" size="small" severity="secondary" outlined aria-label="Start another kind of payroll" @click="openOther" />
+                <div class="page-tools">
+                    <Button label="Past period" icon="pi pi-history" size="small" severity="secondary" outlined aria-label="Start the payroll of a past period" @click="openOther('past')" />
+                    <Button label="Other" size="small" severity="secondary" outlined aria-label="Start another kind of payroll" @click="openOther('extra')" />
+                </div>
             </header>
             <ul class="leave-list">
                 <li v-for="row in data.due" :key="row.schedule_id">
@@ -127,7 +138,13 @@ const dates = (row) => (row.period_from === row.period_to ? shortDay(row.period_
             </template>
             <template v-else>
                 <div class="field"><label for="period-schedule">Schedule</label><Select v-model="other.schedule_id" input-id="period-schedule" :options="data?.due" option-label="schedule" option-value="schedule_id" fluid /></div>
-                <div class="field"><label for="period-date">Any day of the period</label><DateField v-model="other.date" input-id="period-date" required /></div>
+                <template v-if="other.kind === 'past'">
+                    <div v-if="pastPeriods.length" class="field"><label for="period-past">Period</label><Select v-model="other.past" input-id="period-past" :options="pastPeriods" option-label="label" option-value="period_from" fluid /></div>
+                    <p v-else class="fine">Every period of the last year has a payroll.</p>
+                    <p v-if="pastPeriod && !pastPeriod.people" class="fine pay-warning">Nobody has a salary for this period. Under People, set one that starts on or before {{ shortDay(pastPeriod.period_from) }}.</p>
+                    <p v-else-if="pastPeriod" class="fine">{{ pastPeriod.people }} {{ pastPeriod.people === 1 ? 'person has' : 'people have' }} a salary for this period. To only compare it with your own figures, keep it a draft: nobody gets a payslip. Loan installments and expenses in it wait until you cancel it.</p>
+                </template>
+                <div v-else class="field"><label for="period-date">Any day of the period</label><DateField v-model="other.date" input-id="period-date" required /></div>
             </template>
             <div class="dialog-actions">
                 <Button label="Cancel" text severity="secondary" type="button" @click="otherOpen = false" />

@@ -100,6 +100,35 @@ class PayrollTest extends TestCase
         $this->as($this->owner, 'POST', 'runs', ['kind' => 'regular', 'schedule_id' => $weekly['id'], 'date' => '2026-11-15'])->assertUnprocessable();
     }
 
+    public function test_a_past_period_can_be_worked_out_later(): void
+    {
+        $this->salary($this->worker, 420_000);
+        $this->salary($this->accountant, 210_000, ['effective_from' => '2026-10-15']);
+        $due = fn () => $this->as($this->owner, 'GET', 'runs')->assertOk()->json('due.0');
+
+        // Without any payroll the month that just ended comes first, not the one that has only begun.
+        $this->assertSame(['2026-11-01', '2026-11-30'], [$due()['period_from'], $due()['period_to']]);
+        $this->assertCount(12, $due()['past']);
+        $this->assertSame([
+            ['period_from' => '2026-11-01', 'period_to' => '2026-11-30', 'people' => 2],
+            ['period_from' => '2026-10-01', 'period_to' => '2026-10-31', 'people' => 2],
+            ['period_from' => '2026-09-01', 'period_to' => '2026-09-30', 'people' => 1],
+        ], array_slice($due()['past'], 0, 3));
+        $this->assertSame(['period_from' => '2025-12-01', 'period_to' => '2025-12-31', 'people' => 0], $due()['past'][11]);
+
+        // A later payroll does not stand in the way of an older one.
+        $this->draft('2026-12-10');
+        $september = $this->draft('2026-09-01');
+        $this->assertSame(['September 2026', 1], [$september['name'], count($september['slips'])]);
+        $this->assertSame(420_000, $this->linesOf($september, $this->worker)['basic']);
+        $this->assertNotContains('2026-09-01', array_column($due()['past'], 'period_from'));
+        $this->assertSame('2027-01-01', $due()['period_from']);
+
+        // Cancelled, the period is free again.
+        $this->step('cancel', $september)->assertOk();
+        $this->assertContains('2026-09-01', array_column($due()['past'], 'period_from'));
+    }
+
     public function test_pay_items_apply_to_everyone_or_to_those_who_have_them(): void
     {
         $add = fn (array $item) => collect($this->as($this->owner, 'POST', 'items', $item)->assertOk()->json('items'))->last()['id'];
