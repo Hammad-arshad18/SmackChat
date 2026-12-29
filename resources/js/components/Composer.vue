@@ -755,6 +755,9 @@ function onFilesSelected(event) {
 
 function onDropZone(event) {
     dragOver.value = false;
+    // Dropped onto the text, the editor has taken the files already, and the same drop arrives here too.
+    if (event.defaultPrevented) return;
+    event.preventDefault();
     if (!canAttach.value) return;
     const files = [...(event.dataTransfer?.files || [])];
     queueFiles(files);
@@ -897,7 +900,7 @@ onBeforeUnmount(() => {
         @dragenter.prevent="canAttach && (dragOver = true)"
         @dragover.prevent="canAttach && (dragOver = true)"
         @dragleave.prevent="dragOver = false"
-        @drop.prevent="onDropZone"
+        @drop="onDropZone"
     >
         <input
             ref="fileInput"

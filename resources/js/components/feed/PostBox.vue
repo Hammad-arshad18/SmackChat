@@ -142,13 +142,19 @@ function chosen(event) {
     add([...event.target.files]);
     event.target.value = '';
 }
+/**
+ * Files that land in the text are taken by the editor, which hands them over with `files`. The
+ * same paste or drop then arrives here as well, on its way up the page: taken once is enough.
+ */
 function dropped(event) {
     dragging.value = false;
+    if (event.defaultPrevented) return;
+    event.preventDefault();
     add([...(event.dataTransfer?.files || [])]);
 }
 function pasted(event) {
     const list = [...(event.clipboardData?.files || [])];
-    if (!list.length) return;
+    if (!list.length || event.defaultPrevented) return;
     event.preventDefault();
     add(list);
 }
@@ -167,7 +173,7 @@ onBeforeUnmount(() => {
         aria-label="Make a post"
         @dragover.prevent="dragging = true"
         @dragleave.self="dragging = false"
-        @drop.prevent="dropped"
+        @drop="dropped"
         @paste="pasted"
     >
         <div class="feed-compose-top">
@@ -183,7 +189,7 @@ onBeforeUnmount(() => {
                     <strong>{{ item.name }}</strong>
                 </template>
                 <span v-if="item.status === 'failed'" class="feed-compose-state" role="alert">{{ item.error }}</span>
-                <span v-else-if="item.status !== 'done'" class="feed-compose-state">{{ item.status === 'uploading' ? `${item.progress}%` : 'Waiting' }}</span>
+                <span v-else-if="item.status !== 'done'" class="feed-compose-state">{{ item.status !== 'uploading' ? 'Waiting' : item.progress < 100 ? `${item.progress}%` : 'Checking' }}</span>
                 <span v-else-if="!item.preview" class="feed-compose-state quiet">{{ sizeLabel(item.size) }}</span>
                 <span v-if="item.status === 'uploading'" class="feed-compose-bar" :style="{ width: `${item.progress}%` }" aria-hidden="true" />
                 <button v-if="item.status === 'failed'" type="button" class="feed-compose-retry" :aria-label="`Try ${item.name} again`" @click="retry(item)"><i class="pi pi-refresh" aria-hidden="true" /></button>
