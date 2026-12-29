@@ -67,6 +67,22 @@ class Paper
         return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
     }
 
+    /** Whether the logo brings its own background, so that it can stand on a colour as it is. */
+    public function logoIsFramed(Workspace $workspace): bool
+    {
+        if (! $picture = $this->picture($workspace)) {
+            return false;
+        }
+        [$right, $bottom] = [imagesx($picture) - 1, imagesy($picture) - 1];
+        foreach ([[0, 0], [$right, 0], [0, $bottom], [$right, $bottom]] as [$x, $y]) {
+            if (imagecolorsforindex($picture, imagecolorat($picture, $x, $y))['alpha'] > 0) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** The company's own colour, dark enough to read white on: that of its letterhead, else of its logo, else ours. */
     public function accent(Workspace $workspace): string
     {

@@ -52,7 +52,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Payslips from attendance:** salaries by the month, day or hour, with overtime, unpaid leave, absence and lateness by the company's own rules.
 - **Pay items:** allowances, taxes in steps and contributions, set up by the company. No country's rules are built in.
-- **Deductions with a reason:** each one says which days it is for. A smaller one can be agreed on, and who changed it, when and why stays in the history.
+- **Deductions with a reason:** each one says which days it is for. Taking less or removing one needs a reason and someone else's approval, and who asked, who approved and why stays in the history.
 - **Past periods:** older months can be worked out too, for example to compare them with payrolls made by hand.
 - **Approval:** one person prepares, another approves, and the approver sees what changed since last time.
 - **Advances, loans and expenses:** asked for in the app, approved, and settled with the next payslip.

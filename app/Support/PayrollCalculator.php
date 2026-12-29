@@ -526,7 +526,8 @@ final class PayrollCalculator
     }
 
     /**
-     * With what was agreed on for it, if anything. Never more than the rules make.
+     * With what was agreed on for it, if anything. What was let go is a fixed amount, the one that was
+     * approved: when the deduction grew since, the rest of it is taken.
      *
      * @param  array<string, mixed>  $line
      * @return array<string, mixed>
@@ -538,7 +539,7 @@ final class PayrollCalculator
             return $line;
         }
 
-        return [...$line, 'amount' => min($line['amount'], $agreed['amount']), 'agreed' => ['was' => $line['amount'], ...array_diff_key($agreed, ['amount' => 1])]];
+        return [...$line, 'amount' => min($line['amount'], $agreed['amount'] + max(0, $line['amount'] - $agreed['of'])), 'agreed' => ['was' => $line['amount'], ...array_diff_key($agreed, ['amount' => 1, 'of' => 1])]];
     }
 
     /**

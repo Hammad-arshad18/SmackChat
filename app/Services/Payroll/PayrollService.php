@@ -14,7 +14,6 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
-use App\Support\PayrollCalculator;
 use App\Support\Permissions;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -235,42 +234,14 @@ class PayrollService
         return $this->edit($payroll, fn () => $slip->update(['status' => $status]));
     }
 
-    /**
-     * A smaller deduction than the rules make, because that is what was agreed on. Each one is a row of its
-     * own, so what it was before, why it changed and who changed it stay known.
-     *
-     * @param  int|null  $amount  what is taken instead; null for all of it again
-     * @param  int  $seen  the version whoever changes it had on the screen
-     */
-    public function agree(Payroll $payroll, Payslip $slip, string $key, ?int $amount, ?string $reason, User $by, int $seen): Payroll
-    {
-        $payroll = $this->edit($payroll, function (Payroll $payroll) use ($slip, $key, $amount, $reason, $by, $seen) {
-            abort_if($payroll->version !== $seen, 409, 'This payroll changed since you opened it. Look at it once more.');
-            $slip = $payroll->payslips()->findOrFail($slip->id);
-            $line = collect($slip->figures['lines'] ?? [])->firstWhere('key', $key);
-            abort_unless($line && $slip->user_id && PayrollCalculator::canAgree($line, $payroll->frozen['items'] ?? []), 422, 'That cannot be changed here.');
-            $was = $line['agreed']['was'] ?? $line['amount'];
-            abort_if($amount === null && ! isset($line['agreed']), 422, 'All of it is taken already.');
-            if ($amount !== null && $amount >= $was) {
-                throw ValidationException::withMessages(['amount' => 'Enter less than what was worked out.']);
-            }
-            PayrollAdjustment::query()->create([
-                'payroll_id' => $payroll->id, 'user_id' => $slip->user_id, 'line' => $key, 'label' => $line['label'], 'currency' => $slip->currency,
-                'was' => $was, 'amount' => $amount, 'reason' => $reason, 'created_by' => $by->id,
-            ]);
-        });
-        $this->audit->record('payroll.deduction_changed', $payroll->workspace, $by, ['payroll' => $payroll->name, 'member_id' => $slip->user_id], $payroll);
-
-        return $payroll;
-    }
-
     // ---- approval ----------------------------------------------------------------------------
 
     /** @param  int  $seen  the version whoever submits had on the screen */
     public function submit(Payroll $payroll, User $by, int $seen): Payroll
     {
         $workspace = $payroll->workspace;
-        $ready = $this->locked($workspace, function () use ($payroll, $by, $seen) {
+        $asked = collect();
+        $ready = $this->locked($workspace, function () use ($payroll, $by, $seen, &$asked) {
             $payroll = $this->in($payroll, Payroll::DRAFT, 'This payroll was already submitted.');
             // Attendance, a salary or a loan may have changed since. Kept either way, so they see the new figures.
             if ($this->builder->build($payroll)) {
@@ -286,6 +257,8 @@ class PayrollService
             abort_if($slips->isEmpty(), 422, 'There is nobody in this payroll.');
             abort_if($slips->contains(fn (Payslip $slip) => collect($slip->figures['problems'])->contains('blocks', true)), 422, 'Some payslips have a problem that has to be solved first.');
 
+            // What still waits is about people who are not in it. Nobody could decide on it from here on.
+            $asked = $this->dropAsked($payroll);
             $accounts = PayAccount::query()->where('workspace_id', $payroll->workspace_id)->whereIn('user_id', $slips->pluck('user_id'))->get()->keyBy('user_id');
             // What is approved is also where the money goes: an account changed later waits for the next payroll.
             $slips->each(fn (Payslip $slip) => $slip->update(['account' => $accounts->get($slip->user_id)?->snapshot()]));
@@ -296,6 +269,7 @@ class PayrollService
         $this->notices->changed($workspace);
         abort_unless($ready, 409, 'The figures changed since you opened this payroll. Look at it once more, then submit.');
 
+        $this->settleAsked($workspace, $asked);
         $this->audit->record('payroll.submitted', $workspace, $by, ['payroll' => $payroll->name], $payroll);
         $this->notices->tell($workspace, $this->notices->holders($workspace, Permissions::PAYROLL_APPROVE), 'submitted', $payroll->id.'-submitted', $by);
 
@@ -366,11 +340,13 @@ class PayrollService
     public function cancel(Payroll $payroll, User $by): Payroll
     {
         $workspace = $payroll->workspace;
-        $payroll = $this->locked($workspace, function () use ($payroll) {
+        $asked = collect();
+        $payroll = $this->locked($workspace, function () use ($payroll, &$asked) {
             $payroll = Payroll::query()->findOrFail($payroll->id);
             abort_if(in_array($payroll->status, [Payroll::PAID, Payroll::CANCELLED], true), 422, 'This payroll can no longer be cancelled.');
             $this->assertUnpaid($payroll);
             $payroll->payslips->each(fn (Payslip $slip) => $this->builder->release($slip));
+            $asked = $this->dropAsked($payroll);
             if ($payroll->kind === Payroll::SETTLEMENT) {
                 $members = WorkspaceMember::query()->where('workspace_id', $payroll->workspace_id)->select('user_id');
                 PayAccount::query()->where('workspace_id', $payroll->workspace_id)->whereIn('user_id', $payroll->payslips->pluck('user_id'))->whereIn('user_id', $members)->update(['left_on' => null]);
@@ -380,6 +356,7 @@ class PayrollService
             return $payroll;
         });
         $this->audit->record('payroll.cancelled', $workspace, $by, ['payroll' => $payroll->name], $payroll);
+        $this->settleAsked($workspace, $asked);
         $this->notices->settled($workspace, $payroll->id.'-submitted');
         $this->notices->changed($workspace);
 
@@ -477,6 +454,21 @@ class PayrollService
     }
 
     // ---- helpers -----------------------------------------------------------------------------
+
+    /** @return Collection<int, int> the requests for a smaller deduction that nobody can decide on any more, taken back */
+    private function dropAsked(Payroll $payroll): Collection
+    {
+        $asked = $payroll->adjustments()->where('status', PayrollAdjustment::WAITING)->pluck('id');
+        $payroll->adjustments()->whereKey($asked)->update(['status' => PayrollAdjustment::WITHDRAWN]);
+
+        return $asked;
+    }
+
+    /** @param  Collection<int, int>  $asked */
+    private function settleAsked(Workspace $workspace, Collection $asked): void
+    {
+        $asked->each(fn (int $id) => $this->notices->settled($workspace, Deductions::tagOf($id)));
+    }
 
     /** The payroll as it is now, inside the lock. */
     private function in(Payroll $payroll, string $status, string $otherwise): Payroll

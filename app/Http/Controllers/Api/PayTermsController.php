@@ -82,7 +82,7 @@ class PayTermsController extends ApiController
             'terms' => PayTerm::query()->with('creator')->where('workspace_id', $model->id)->where('user_id', $user->id)->orderByDesc('effective_from')->get()->map(fn (PayTerm $term) => $term->present()),
             'account' => $account ? [...$details, 'ready' => $account->ready(), 'changed_at' => $account->changed_at?->toIso8601String(), 'left_on' => $account->left_on?->toDateString()] : null,
             'loans' => PayLoan::query()->with(['payments', 'user', 'decider'])->where('workspace_id', $model->id)->where('user_id', $user->id)->latest('id')->get()->map(fn (PayLoan $loan) => $this->presenter->loan($loan)),
-            'deductions' => $this->presenter->deductions($slips),
+            'deductions' => $this->presenter->deductions($model, $slips),
             'payslips' => $slips->map(fn (Payslip $slip) => $this->presenter->slipRow($slip)),
             'hired_on' => EmployeeRecord::query()->where('workspace_id', $model->id)->where('user_id', $user->id)->first()?->hired_on?->toDateString(),
         ]);

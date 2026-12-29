@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
 import LetterWrite from '@/components/hr/LetterWrite.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
+import DeductionDialog from '@/components/payroll/DeductionDialog.vue';
 import PayRequestDialog from '@/components/payroll/PayRequestDialog.vue';
 import SupplyDecisionDialog from '@/components/supplies/SupplyDecisionDialog.vue';
 import SupplyMoneyDialog from '@/components/supplies/SupplyMoneyDialog.vue';
@@ -64,6 +65,7 @@ function again() {
 
 const leave = ref(null);
 const pay = ref(null);
+const deduction = ref(null);
 const supply = ref(null);
 const money = ref(null);
 const letter = ref(null);
@@ -71,6 +73,7 @@ const linkOf = ({ kind, data }) => ({ payroll: `/w/${office.slug}/payroll/${data
 function review(item) {
     if (item.kind === 'leave') leave.value = item.data;
     else if (item.kind === 'supplies') supply.value = item.data;
+    else if (item.kind === 'deduction') deduction.value = item.data;
     else if (item.kind === 'letter') letter.value = item.data;
     // The figures of everyone do not fit in a dialog.
     else if (item.kind === 'payroll') router.push(linkOf(item));
@@ -136,6 +139,7 @@ async function step(item, name, done) {
 
         <LeaveDecisionDialog v-model:request="leave" @decided="again" />
         <PayRequestDialog v-model:request="pay" @decided="again" />
+        <DeductionDialog v-model:request="deduction" @decided="again" />
         <SupplyDecisionDialog v-model:request="supply" @decided="again" />
         <LetterWrite v-model:request="letter" @done="again" />
         <SupplyMoneyDialog v-model:request="money" @saved="again" />

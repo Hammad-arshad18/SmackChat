@@ -13799,9 +13799,9 @@ body:has(.call-dock) .tock-button.right {
 }
 
 .slip-lines dl > div {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
     padding: 8px 0;
     border-top: 1px solid var(--line);
     font-size: 0.86rem;
@@ -13829,6 +13829,93 @@ body:has(.call-dock) .tock-button.right {
     margin: 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+.slip-lines h4 {
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.slip-lines .slip-days {
+    display: block;
+    grid-column: 1 / -1;
+    white-space: normal;
+}
+
+.day-few {
+    display: block;
+    margin-top: 1px;
+    color: var(--muted);
+}
+
+.day-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-strong);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.day-toggle:hover {
+    color: var(--primary);
+}
+
+.day-toggle .pi {
+    font-size: 0.6rem;
+    transition: transform 0.16s ease;
+}
+
+.day-toggle[aria-expanded='true'] .pi {
+    transform: rotate(180deg);
+}
+
+/* Down one column, then the next, as in a calendar list. */
+.day-grid {
+    columns: 7.3rem;
+    column-gap: 22px;
+    column-rule: 1px solid var(--line);
+    margin: 8px 0 4px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    list-style: none;
+}
+
+.day-grid li {
+    align-items: baseline;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    break-inside: avoid;
+    color: var(--muted-strong);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.day-grid li strong {
+    color: var(--ink);
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .day-toggle .pi {
+        transition: none;
+    }
 }
 
 /* Its words end where the amount does. */

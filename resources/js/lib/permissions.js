@@ -37,11 +37,18 @@ export const PERMISSION_GROUPS = [
         ownerGives: true,
         items: [
             { key: 'payroll.view', label: 'See payroll', help: 'What everyone earns, their payslips, and the payroll reports.' },
-            { key: 'payroll.manage', label: 'Prepare payroll', help: 'Set salaries and bank details, prepare and submit a payroll, and mark it paid.', needs: 'payroll.view' },
+            { key: 'payroll.manage', label: 'Prepare payroll', help: 'Set salaries and bank details, prepare and submit a payroll, and mark it paid. A smaller deduction needs someone else\'s approval.', needs: 'payroll.view' },
             { key: 'payroll.approve', label: 'Approve payroll', help: 'Approve what someone else submitted, or send it back.', needs: 'payroll.view' },
             { key: 'payroll.export', label: 'Export payroll', help: 'Download the Excel files and the payment list, with bank account numbers.', needs: 'payroll.view' },
             { key: 'payroll.setup', label: 'Set up payroll', help: 'Pay items, taxes, pay schedules, and the rules for overtime and deductions.', needs: 'payroll.view' },
             { key: 'payroll.requests', label: 'Decide on advances and expenses', help: 'Approve or decline loans, advances, and expenses. Does not show salaries.' },
+        ],
+    },
+    {
+        label: 'Pay deductions',
+        module: 'payroll',
+        items: [
+            { key: 'payroll.deductions', label: 'Approve smaller deductions', help: 'Decide when someone who prepares payroll wants to take less off a person\'s pay, or remove a deduction. Not their own request, and not their own pay. Does not show salaries.' },
         ],
     },
     {

@@ -3,6 +3,7 @@
 namespace App\Services\Payroll;
 
 use App\Models\ExpenseClaim;
+use App\Models\PayItem;
 use App\Models\PayLoan;
 use App\Models\Payroll;
 use App\Models\PayrollAdjustment;
@@ -10,6 +11,7 @@ use App\Models\PayrollEntry;
 use App\Models\PayrollSetting;
 use App\Models\Payslip;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Support\Money;
 use App\Support\OpaqueId;
 use App\Support\PayrollCalculator;
@@ -116,7 +118,7 @@ class PayrollPresenter
      */
     private function withoutWho(array $line): array
     {
-        return isset($line['agreed']) ? [...$line, 'agreed' => array_diff_key($line['agreed'], ['by' => 1])] : $line;
+        return isset($line['agreed']) ? [...$line, 'agreed' => array_diff_key($line['agreed'], ['by' => 1, 'approved_by' => 1])] : $line;
     }
 
     /**
@@ -126,11 +128,11 @@ class PayrollPresenter
      */
     public function detail(Payroll $payroll, PayrollBuilder $builder): array
     {
-        $payroll->load(['payslips.user', 'schedule', 'submitter', 'approver', 'creator', 'entries.creator', 'adjustments.creator']);
+        $payroll->load(['payslips.user', 'schedule', 'submitter', 'approver', 'creator', 'entries.creator', 'adjustments.creator', 'adjustments.decider']);
         $entries = $payroll->entries->groupBy('user_id');
         $history = $payroll->adjustments->sortByDesc('id')->groupBy('user_id');
         $items = $payroll->frozen['items'] ?? [];
-        $changes = $this->changes($payroll, $entries);
+        $changes = $this->changes($payroll, $entries, $payroll->adjustments->where('removes', true)->where('status', PayrollAdjustment::APPROVED)->groupBy('user_id'));
 
         return [
             ...$this->row($payroll),
@@ -168,6 +170,8 @@ class PayrollPresenter
                     'happened_on' => $entry->happened_on?->toDateString(),
                     'at' => $entry->created_at->toIso8601String(),
                     'by' => $entry->creator?->name,
+                    // What removing it would let go. By the unit it is a part of a line.
+                    'taken' => $entry->kind === PayItem::DEDUCTION ? Deductions::lineOf($slip, 'entry-'.$entry->id)['amount'] ?? 0 : null,
                 ])->values(),
                 // Every smaller deduction that was agreed on, newest first, also the ones that no longer count.
                 'agreed' => $history->get($slip->user_id, collect())->map(fn (PayrollAdjustment $row) => [
@@ -176,9 +180,15 @@ class PayrollPresenter
                     'currency' => $row->currency,
                     'was' => $row->was,
                     'amount' => $row->amount,
+                    'removes' => $row->removes,
+                    'line' => $row->line,
+                    'status' => $row->status,
                     'reason' => $row->reason,
                     'at' => $row->created_at->toIso8601String(),
                     'by' => $row->creator?->name,
+                    'decided_at' => $row->decided_at?->toIso8601String(),
+                    'decided_by' => $row->decider?->name,
+                    'note' => $row->note,
                 ])->values(),
             ])->values(),
         ];
@@ -188,9 +198,10 @@ class PayrollPresenter
      * What an approver should look at: everything about a payslip that is not like the one before.
      *
      * @param  Collection<int, Collection<int, PayrollEntry>>  $entries  by user id
+     * @param  Collection<int, Collection<int, PayrollAdjustment>>  $removed  deductions that were taken out, by user id
      * @return array<int, list<array<string, mixed>>> by payslip id
      */
-    private function changes(Payroll $payroll, Collection $entries): array
+    private function changes(Payroll $payroll, Collection $entries, Collection $removed): array
     {
         $ids = $payroll->payslips->pluck('user_id')->filter();
         $before = Payslip::query()->with('payroll')->where('workspace_id', $payroll->workspace_id)->whereIn('user_id', $ids)->where('status', '!=', Payslip::LEFT_OUT)
@@ -211,10 +222,15 @@ class PayrollPresenter
                 $list[] = ['code' => 'new'];
             }
             // The salary they set themself is worth a look, also the first time.
-            $changed = $old && $terms && $terms['id'] !== ($old->figures['terms']['id'] ?? null);
+            $last = $old->figures['terms'] ?? null;
+            // Saving the same date again changes the row it was in, so the number of the row says too little.
+            $changed = $old && $terms && array_intersect_key($terms, ['id' => 1, 'basis' => 1, 'amount' => 1]) != array_intersect_key($last ?? [], ['id' => 1, 'basis' => 1, 'amount' => 1]);
             $own = $terms && $terms['by'] === $id;
             if ($changed || ($own && ! $old)) {
                 $list[] = ['code' => 'salary', 'own' => $own, 'before' => $changed ? ($old->figures['terms']['amount'] ?? null) : null, 'by' => $terms['by']];
+            }
+            if (isset($terms['items'], $last['items']) && $terms['items'] != $last['items']) {
+                $list[] = ['code' => 'items', 'own' => $own, 'by' => $terms['by']];
             }
             if ($old && ($account['changed_at'] ?? null) !== ($old->figures['account']['changed_at'] ?? null)) {
                 $list[] = ['code' => 'account', 'own' => ($account['by'] ?? null) === $id, 'by' => $account['by'] ?? null];
@@ -222,8 +238,11 @@ class PayrollPresenter
             foreach ($entries->get($id, []) as $entry) {
                 $list[] = ['code' => 'entry', 'label' => $entry->label, 'own' => (int) $entry->created_by === $id, 'by' => $entry->created_by];
             }
+            foreach ($removed->get($id, []) as $row) {
+                $list[] = ['code' => 'removed', 'label' => $row->label, 'own' => $row->created_by === $id, 'before' => $row->was, 'reason' => $row->reason, 'by' => $row->created_by, 'approved_by' => $row->decided_by];
+            }
             foreach (array_filter($slip->figures['lines'] ?? [], fn (array $line) => isset($line['agreed'])) as $line) {
-                $list[] = ['code' => 'agreed', 'label' => $line['label'], 'own' => $line['agreed']['by'] === $id, 'before' => $line['agreed']['was'], 'now' => $line['amount'], 'reason' => $line['agreed']['reason'], 'by' => $line['agreed']['by']];
+                $list[] = ['code' => 'agreed', 'label' => $line['label'], 'own' => $line['agreed']['by'] === $id, 'before' => $line['agreed']['was'], 'now' => $line['amount'], 'reason' => $line['agreed']['reason'], 'by' => $line['agreed']['by'], 'approved_by' => $line['agreed']['approved_by'] ?? null];
             }
             if ($old && $payroll->kind === Payroll::REGULAR && $old->currency === $slip->currency && $old->total('net') > 0) {
                 $moved = ($slip->total('net') - $old->total('net')) / $old->total('net') * 100;
@@ -234,9 +253,14 @@ class PayrollPresenter
             $all[$slip->id] = $list;
         }
 
-        $names = User::query()->whereKey(collect($all)->flatten(1)->pluck('by')->filter()->unique())->pluck('name', 'id');
+        $people = collect($all)->flatten(1);
+        $names = User::query()->whereKey($people->pluck('by')->concat($people->pluck('approved_by'))->filter()->unique())->pluck('name', 'id');
 
-        return array_map(fn (array $list) => array_map(fn (array $change) => isset($change['by']) ? [...$change, 'by' => $names[$change['by']] ?? null] : $change, $list), $all);
+        return array_map(fn (array $list) => array_map(fn (array $change) => [
+            ...$change,
+            ...(isset($change['by']) ? ['by' => $names[$change['by']] ?? null] : []),
+            ...(isset($change['approved_by']) ? ['approved_by' => $names[$change['approved_by']] ?? null] : []),
+        ], $list), $all);
     }
 
     /**
@@ -245,20 +269,63 @@ class PayrollPresenter
      * @param  Collection<int, Payslip>  $slips  finished ones, newest first
      * @return list<array<string, mixed>>
      */
-    public function deductions(Collection $slips): array
+    public function deductions(Workspace $workspace, Collection $slips): array
     {
+        $removed = PayrollAdjustment::query()->whereIn('payroll_id', $slips->pluck('payroll_id'))->whereIn('user_id', $slips->pluck('user_id'))
+            ->where('removes', true)->where('status', PayrollAdjustment::APPROVED)->orderBy('id')->get()
+            ->map(fn (PayrollAdjustment $row) => ['payroll_id' => $row->payroll_id, 'kind' => 'deduction', 'key' => 'removed-'.$row->id, 'label' => $row->label, 'amount' => 0, 'how' => 'Removed', 'agreed' => [
+                'was' => $row->was, 'reason' => $row->reason, 'by' => $row->created_by, 'approved_by' => $row->decided_by, 'on' => $row->decided_at->copy()->timezone($workspace->timezone)->toDateString(),
+            ]])->groupBy('payroll_id');
         $taken = $slips->map(fn (Payslip $slip) => [
             'ref' => OpaqueId::encode($slip->id),
             'name' => $slip->payroll->name,
             'pay_on' => $slip->payroll->pay_on->toDateString(),
             'currency' => $slip->currency,
-            'lines' => array_values(array_filter($slip->figures['lines'] ?? [], fn (array $line) => in_array($line['kind'], ['reduction', 'deduction', 'repayment'], true))),
+            'lines' => [
+                ...array_values(array_filter($slip->figures['lines'] ?? [], fn (array $line) => in_array($line['kind'], ['reduction', 'deduction', 'repayment'], true))),
+                ...$removed->get($slip->payroll_id, collect())->map(fn (array $line) => array_diff_key($line, ['payroll_id' => 1])),
+            ],
         ])->filter(fn (array $slip) => $slip['lines'] !== [])->values();
-        $names = User::query()->whereKey($taken->pluck('lines')->flatten(1)->pluck('agreed.by')->filter()->unique())->pluck('name', 'id');
+        $agreed = $taken->pluck('lines')->flatten(1)->pluck('agreed')->filter();
+        $names = User::query()->whereKey($agreed->pluck('by')->concat($agreed->pluck('approved_by'))->filter()->unique())->pluck('name', 'id');
 
         return $taken->map(fn (array $slip) => [...$slip, 'lines' => array_map(
-            fn (array $line) => isset($line['agreed']) ? [...$line, 'agreed' => [...$line['agreed'], 'by' => $names[$line['agreed']['by']] ?? null]] : $line, $slip['lines'],
+            fn (array $line) => isset($line['agreed']) ? [...$line, 'agreed' => [...$line['agreed'], 'by' => $names[$line['agreed']['by']] ?? null, 'approved_by' => $names[$line['agreed']['approved_by'] ?? null] ?? null]] : $line, $slip['lines'],
         )])->all();
+    }
+
+    /**
+     * One change that was asked for, for whoever decides on it. They may not be allowed to see payroll, so
+     * there is nothing else of the payslip in it.
+     *
+     * @return array<string, mixed>
+     */
+    public function deduction(PayrollAdjustment $row): array
+    {
+        $slip = Payslip::query()->where('payroll_id', $row->payroll_id)->where('user_id', $row->user_id)->first();
+        $line = $slip ? Deductions::lineOf($slip, $row->line) : null;
+        $waiting = $row->status === PayrollAdjustment::WAITING;
+
+        return [
+            'id' => $row->id,
+            'user' => $this->person($row->user),
+            'payroll' => $row->payroll->name,
+            'label' => $row->label,
+            'currency' => $row->currency,
+            // As it is now while it waits, and as it was once somebody decided. Null: it is gone.
+            'was' => $waiting ? ($line ? $line['agreed']['was'] ?? $line['amount'] : null) : $row->was,
+            'taken' => $waiting ? $line['amount'] ?? null : null,
+            'amount' => $row->amount,
+            'removes' => $row->removes,
+            'loan' => str_starts_with($row->line, 'loan-'),
+            'how' => ($line['kind'] ?? null) === 'repayment' ? null : $line['how'] ?? null,
+            'days' => $line['days'] ?? [],
+            'reason' => $row->reason,
+            'status' => $row->status,
+            'asked_by' => $row->creator?->name,
+            'decided_by' => $row->decider?->name,
+            'note' => $row->note,
+        ];
     }
 
     // ---- requests ----------------------------------------------------------------------------

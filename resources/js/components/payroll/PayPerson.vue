@@ -5,7 +5,8 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MoneyField from '@/components/MoneyField.vue';
-import { agreedText, BASES, currencies, dayList, itemSummary, labelOf, LOAN_KINDS, PAY_METHODS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
+import SlipRow from '@/components/payroll/SlipRow.vue';
+import { BASES, currencies, itemSummary, labelOf, LOAN_KINDS, PAY_METHODS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import { isoDateInZone } from '@/time';
@@ -247,19 +248,12 @@ function openPdf(slip) {
 
         <section>
             <header><h3>Deductions</h3><Button v-if="data.deductions.length > 3" :label="allDeductions ? 'Show fewer' : 'Show all'" size="small" text severity="secondary" @click="allDeductions = !allDeductions" /></header>
-            <ul v-if="data.deductions.length" class="leave-list">
-                <template v-for="slip in allDeductions ? data.deductions : data.deductions.slice(0, 3)" :key="slip.ref">
-                    <li v-for="line in slip.lines" :key="line.key">
-                        <div class="setting-copy">
-                            <strong>{{ line.label }}</strong>
-                            <small>{{ [slip.name, line.how].filter(Boolean).join(' · ') }}</small>
-                            <small v-if="line.days?.length">{{ dayList(line) }}</small>
-                            <small v-if="line.agreed">{{ agreedText(line, slip.currency) }}</small>
-                        </div>
-                        <strong class="pay-amount">{{ payMoney(-line.amount, slip.currency) }}</strong>
-                    </li>
-                </template>
-            </ul>
+            <div v-if="data.deductions.length" class="slip-lines">
+                <section v-for="slip in allDeductions ? data.deductions : data.deductions.slice(0, 3)" :key="slip.ref">
+                    <h4>{{ slip.name }}</h4>
+                    <dl><SlipRow v-for="line in slip.lines" :key="line.key" :line="line" :currency="slip.currency" /></dl>
+                </section>
+            </div>
             <p v-else class="fine">None in a finished payroll.</p>
         </section>
 

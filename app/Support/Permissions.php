@@ -48,6 +48,9 @@ final class Permissions
 
     public const PAYROLL_REQUESTS = 'payroll.requests';
 
+    /** Not in OWNER_GIVES: admins have it. It shows one deduction at a time, and no salary. */
+    public const PAYROLL_DEDUCTIONS = 'payroll.deductions';
+
     public const ASSETS_VIEW = 'assets.view';
 
     public const ASSETS_MANAGE = 'assets.manage';
@@ -107,6 +110,7 @@ final class Permissions
         self::EMPLOYEES_EDIT,
         self::EMPLOYEES_DOCUMENTS,
         ...self::OWNER_GIVES,
+        self::PAYROLL_DEDUCTIONS,
         self::ASSETS_VIEW,
         self::ASSETS_MANAGE,
         self::ASSETS_ASSIGN,

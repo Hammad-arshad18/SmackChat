@@ -6,9 +6,11 @@ use App\Models\EmployeeRecord;
 use App\Models\ExpenseClaim;
 use App\Models\LeaveQuota;
 use App\Models\LeaveType;
+use App\Models\Notice;
 use App\Models\PayLoan;
 use App\Models\Payroll;
 use App\Models\Payslip;
+use App\Models\User;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -205,6 +207,189 @@ class PayrollTest extends TestCase
 
         // The next payroll does not take back what was let go.
         $this->as($this->owner, 'GET', "runs/{$this->draft('2026-12-10')['ref']}/corrections")->assertOk()->assertJsonPath('corrections', []);
+    }
+
+    public function test_a_smaller_deduction_waits_for_someone_else(): void
+    {
+        $this->rules(['deduct_late' => true, 'one_person' => true]);
+        $this->give([Permissions::PAYROLL_MANAGE, Permissions::PAYROLL_APPROVE, Permissions::PAYROLL_DEDUCTIONS], $this->accountant);
+        $this->salary($this->worker, 420_000);
+        $this->salary($this->admin, 420_000);
+        foreach ([$this->worker, $this->admin] as $person) {
+            $this->attended($person, '2026-11-03', 420, ['check_in_at' => '2026-11-03 06:00:00']);
+        }
+        $payroll = $this->draft(by: $this->accountant);
+        $ask = function (User $for, ?int $amount) use (&$payroll): TestResponse {
+            return $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/slips/{$this->slipOf($payroll, $for)['id']}/agree", ['version' => $payroll['version'], 'line' => 'late', 'amount' => $amount, 'reason' => 'Traffic']);
+        };
+        $decide = fn (User $by, int $id, array $data) => $this->as($by, 'POST', "deductions/{$id}/decide", $data);
+        $waiting = fn (User $person) => collect($this->actingAs($person)->getJson("/api/workspaces/{$this->workspace->slug}/approvals")->assertOk()->json('items'))->where('kind', 'deduction')->pluck('data.user.name')->all();
+
+        $payroll = $ask($this->worker, 0)->assertOk()->json('payroll');
+        $first = $this->slipOf($payroll, $this->worker)['agreed'][0];
+        // Nothing is less yet, and the payroll cannot go on as if it were.
+        $this->assertSame(['waiting', 2_500], [$first['status'], $this->linesOf($payroll, $this->worker)['late']]);
+        $this->step('submit', $payroll, $this->accountant)->assertUnprocessable();
+        $ask($this->worker, 500)->assertUnprocessable();
+        $payroll = $ask($this->admin, 0)->assertOk()->json('payroll');
+        $second = $this->slipOf($payroll, $this->admin)['agreed'][0];
+
+        // Not whoever asked, although they have the permission and may approve payrolls alone; not on one's own pay.
+        $this->assertSame([], $waiting($this->accountant));
+        $this->assertSame(['Wade Watts'], $waiting($this->admin), 'An admin decides without seeing payroll.');
+        $this->assertSame(['Wade Watts', 'Lin Zhao'], $waiting($this->owner));
+        $yes = ['approve' => true, 'was' => 2_500];
+        $decide($this->accountant, $first['id'], $yes)->assertForbidden();
+        $decide($this->admin, $second['id'], $yes)->assertForbidden();
+        $decide($this->worker, $first['id'], $yes)->assertForbidden();
+        $this->as($this->admin, 'GET', 'runs/'.$payroll['ref'])->assertForbidden();
+
+        $decide($this->admin, $first['id'], ['approve' => true])->assertJsonValidationErrors('was');
+        $decide($this->admin, $first['id'], ['approve' => true, 'was' => 2_400])->assertConflict();
+        $answer = $decide($this->admin, $first['id'], $yes)->assertOk()->json('deduction');
+        $this->assertSame(['approved', 'Late arrival', 'Lin Zhao'], [$answer['status'], $answer['label'], $answer['decided_by']]);
+        $this->assertStringNotContainsString('420000', json_encode($answer));
+        $decide($this->owner, $first['id'], $yes)->assertConflict();
+        $decide($this->owner, $second['id'], ['approve' => false, 'note' => 'Third time'])->assertOk();
+
+        $payroll = $this->as($this->accountant, 'GET', 'runs/'.$payroll['ref'])->json('payroll');
+        $this->assertSame([0, 2_500], [$this->linesOf($payroll, $this->worker)['late'], $this->linesOf($payroll, $this->admin)['late']]);
+        $row = $this->slipOf($payroll, $this->admin)['agreed'][0];
+        $this->assertSame(['declined', 'Third time', 'Grace Hopper', 'Ada Lovelace'], [$row['status'], $row['note'], $row['by'], $row['decided_by']]);
+        $this->assertSame(['deduction'], array_column($this->actingAs($this->admin)->getJson("/api/workspaces/{$this->workspace->slug}/approvals?show=decided")->json('items'), 'kind'));
+        // Taking all of it again helps nobody, so it needs nobody.
+        $payroll = $ask($this->worker, null)->assertOk()->json('payroll');
+        $this->assertSame(2_500, $this->linesOf($payroll, $this->worker)['late']);
+
+        // Taken back, or gone with its payroll.
+        $payroll = $ask($this->worker, 100)->assertOk()->json('payroll');
+        $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/deductions/{$this->slipOf($payroll, $this->worker)['agreed'][0]['id']}/withdraw")->assertOk()->json('payroll');
+        $this->assertSame([], $waiting($this->owner));
+        $payroll = $ask($this->worker, 200)->assertOk()->json('payroll');
+        $last = $this->slipOf($payroll, $this->worker)['agreed'][0]['id'];
+        $this->step('cancel', $payroll, $this->accountant)->assertOk();
+        $this->assertSame([], $waiting($this->owner));
+        $decide($this->owner, $last, $yes)->assertConflict();
+    }
+
+    public function test_an_approval_lets_go_of_what_was_approved_and_no_more(): void
+    {
+        $this->rules(['deduct_late' => true]);
+        $this->give([Permissions::PAYROLL_MANAGE], $this->accountant);
+        $this->salary($this->worker, 420_000);
+        $day = $this->attended($this->worker, '2026-11-03', 420, ['check_in_at' => '2026-11-03 06:00:00']); // 25.00
+        $payroll = $this->draft(by: $this->accountant);
+        $ask = function (?int $amount, string $why) use (&$payroll): array {
+            $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/slips/{$this->slipOf($payroll, $this->worker)['id']}/agree", ['version' => $payroll['version'], 'line' => 'late', 'amount' => $amount, 'reason' => $why])->assertOk()->json('payroll');
+
+            return $this->slipOf($payroll, $this->worker)['agreed'][0];
+        };
+        $late = function () use (&$payroll): int {
+            $payroll = $this->as($this->accountant, 'PUT', 'runs/'.$payroll['ref'])->assertOk()->json('payroll');
+
+            return $this->linesOf($payroll, $this->worker)['late'];
+        };
+        $this->as($this->admin, 'POST', "deductions/{$ask(1_000, 'Traffic')['id']}/decide", ['approve' => true, 'was' => 2_500])->assertOk();
+        $this->assertSame(1_000, $late());
+
+        // Two hours more: 15.00 were let go, and still are.
+        $day->update(['check_in_at' => '2026-11-03 08:00:00']);
+        $this->assertSame(7_500 - 1_500, $late());
+        $this->assertContains('agreed_changed', array_column($this->slipOf($payroll, $this->worker)['problems'], 'code'));
+        // The figure of now, or the old one, sent again by whoever prepares it is a request like any other.
+        $this->assertSame('waiting', $ask(6_000, 'Same as before')['status']);
+        $this->assertSame(6_000, $late());
+        $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/deductions/{$this->slipOf($payroll, $this->worker)['agreed'][0]['id']}/withdraw")->assertOk();
+        $late();
+        $this->assertSame('waiting', $ask(1_000, 'As agreed')['status']);
+        $this->as($this->owner, 'POST', "deductions/{$this->slipOf($payroll, $this->worker)['agreed'][0]['id']}/decide", ['approve' => false])->assertOk();
+        $late();
+        // More than is taken now needs nobody.
+        $this->assertSame('approved', $ask(7_000, 'Half an hour only')['status']);
+        $this->assertSame(7_000, $late());
+
+        // Less than was let go: nothing is taken twice, and nobody gets money for it.
+        $day->update(['check_in_at' => '2026-11-03 05:12:00']); // 5.00
+        $this->assertSame(500, $late());
+    }
+
+    public function test_one_entry_of_an_item_by_the_unit_can_be_removed(): void
+    {
+        $this->give([Permissions::PAYROLL_MANAGE], $this->accountant);
+        $item = collect($this->as($this->owner, 'POST', 'items', ['name' => 'Uniform', 'kind' => 'deduction', 'method' => 'rate', 'everyone' => true, 'config' => ['per' => 'unit', 'amount' => 1_000]])->assertOk()->json('items'))->last()['id'];
+        $this->salary($this->worker, 420_000);
+        $payroll = $this->entry($this->entry($this->draft(), ['item_id' => $item, 'quantity' => 10]), ['item_id' => $item, 'quantity' => 1]);
+        $slip = $this->slipOf($payroll, $this->worker);
+        $this->assertSame([11_000, [10_000, 1_000]], [$this->linesOf($payroll, $this->worker)["item-{$item}"], array_column($slip['entries'], 'taken')]);
+
+        // Ten were a mistake for one.
+        $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/slips/{$slip['id']}/agree", ['version' => $payroll['version'], 'line' => 'entry-'.$slip['entries'][0]['id'], 'remove' => true, 'reason' => 'Typed ten'])->assertOk()->json('payroll');
+        $id = $this->slipOf($payroll, $this->worker)['agreed'][0]['id'];
+        $waiting = $this->actingAs($this->admin)->getJson("/api/workspaces/{$this->workspace->slug}/approvals")->json('items.0.data');
+        $this->assertSame([10_000, '10 units'], [$waiting['was'], $waiting['how']]);
+        $this->as($this->admin, 'POST', "deductions/{$id}/decide", ['approve' => true, 'was' => 10_000])->assertOk();
+        $payroll = $this->as($this->owner, 'GET', 'runs/'.$payroll['ref'])->json('payroll');
+        $this->assertSame(1_000, $this->linesOf($payroll, $this->worker)["item-{$item}"]);
+    }
+
+    public function test_a_request_about_someone_who_was_left_out_does_not_wait_forever(): void
+    {
+        $this->give([Permissions::PAYROLL_MANAGE], $this->accountant);
+        $this->salary($this->worker, 420_000);
+        $this->salary($this->admin, 420_000);
+        $payroll = $this->entry($this->draft(), ['kind' => 'deduction', 'label' => 'Lost key', 'amount' => 5_000]);
+        $slip = $this->slipOf($payroll, $this->worker);
+        $payroll = $this->as($this->accountant, 'POST', "runs/{$payroll['ref']}/slips/{$slip['id']}/agree", ['version' => $payroll['version'], 'line' => 'entry-'.$slip['entries'][0]['id'], 'amount' => 0, 'reason' => 'Found'])->assertOk()->json('payroll');
+        $payroll = $this->as($this->accountant, 'PUT', "runs/{$payroll['ref']}/slips/{$slip['id']}", ['status' => 'left_out'])->assertOk()->json('payroll');
+        $payroll = $this->step('submit', $payroll, $this->accountant)->assertOk()->json('payroll');
+        $this->assertSame('withdrawn', $this->slipOf($payroll, $this->worker)['agreed'][0]['status']);
+        $this->assertSame(0, Notice::query()->where('tag', 'like', '%deduction%')->whereNull('read_at')->count());
+    }
+
+    public function test_the_approver_sees_a_salary_that_was_changed_in_place(): void
+    {
+        $item = collect($this->as($this->owner, 'POST', 'items', ['name' => 'Rent', 'kind' => 'deduction', 'method' => 'fixed', 'everyone' => true, 'config' => ['amount' => 1_000]])->assertOk()->json('items'))->last()['id'];
+        $this->salary($this->worker, 420_000);
+        $this->approved($this->draft());
+        $codes = fn (array $payroll) => array_column($this->slipOf($payroll, $this->worker)['changes'], 'code');
+        $december = $this->draft('2026-12-10');
+        $this->assertSame([], $codes($december));
+
+        // The same date again, now without the deduction, and then with other pay.
+        $this->salary($this->worker, 420_000, ['items' => [$item => ['off' => true]]]);
+        $this->assertSame(['items'], $codes($this->as($this->owner, 'PUT', 'runs/'.$december['ref'])->json('payroll')));
+        $this->salary($this->worker, 421_000);
+        $this->assertSame(['salary'], $codes($this->as($this->owner, 'PUT', 'runs/'.$december['ref'])->json('payroll')));
+    }
+
+    public function test_a_deduction_added_by_hand_is_removed_only_with_an_approval(): void
+    {
+        $this->give([Permissions::PAYROLL_MANAGE], $this->accountant);
+        $this->salary($this->worker, 420_000);
+        $payroll = $this->entry($this->draft(), ['kind' => 'deduction', 'label' => 'Lost key', 'amount' => 5_000]);
+        $payroll = $this->entry($payroll, ['kind' => 'earning', 'label' => 'Bonus', 'amount' => 1_000]);
+        [$key, $bonus] = array_column($this->slipOf($payroll, $this->worker)['entries'], 'id');
+        $this->as($this->accountant, 'DELETE', "runs/{$payroll['ref']}/entries/{$key}")->assertUnprocessable();
+        $this->as($this->owner, 'DELETE', "runs/{$payroll['ref']}/entries/{$key}")->assertUnprocessable();
+        $payroll = $this->as($this->accountant, 'DELETE', "runs/{$payroll['ref']}/entries/{$bonus}")->assertOk()->json('payroll');
+
+        $remove = fn (User $by, array $more) => $this->as($by, 'POST', "runs/{$payroll['ref']}/slips/{$this->slipOf($payroll, $this->worker)['id']}/agree", ['version' => $payroll['version'], 'remove' => true, ...$more]);
+        $remove($this->accountant, ['line' => "entry-{$key}"])->assertJsonValidationErrors('reason');
+        $remove($this->accountant, ['line' => 'basic', 'reason' => 'x'])->assertUnprocessable();
+        $payroll = $remove($this->accountant, ['line' => "entry-{$key}", 'reason' => 'They found it'])->assertOk()->json('payroll');
+        $this->assertSame(5_000, $this->linesOf($payroll, $this->worker)["entry-{$key}"]);
+        $this->as($this->admin, 'POST', 'deductions/'.$this->slipOf($payroll, $this->worker)['agreed'][0]['id'].'/decide', ['approve' => true, 'was' => 5_000])->assertOk();
+
+        $payroll = $this->as($this->owner, 'GET', 'runs/'.$payroll['ref'])->json('payroll');
+        $slip = $this->slipOf($payroll, $this->worker);
+        $this->assertSame(['basic' => 420_000], $this->linesOf($payroll, $this->worker));
+        $this->assertSame([], $slip['entries']);
+        $this->assertSame(['Lost key', true, 5_000, 'They found it', 'Grace Hopper', 'Lin Zhao'], array_map(fn (string $field) => $slip['agreed'][0][$field], ['label', 'removes', 'was', 'reason', 'by', 'decided_by']));
+        // Whoever approves the payroll sees what is not in it any more, and so does the page of the person.
+        $this->assertSame(['removed', 'Grace Hopper', 'Lin Zhao'], array_map(fn (string $field) => $slip['changes'][0][$field], ['code', 'by', 'approved_by']));
+        $this->approved($payroll);
+        $line = $this->as($this->owner, 'GET', "people/{$this->worker->id}")->json('deductions.0.lines.0');
+        $this->assertSame(['Lost key', 0, 5_000, 'Lin Zhao'], [$line['label'], $line['amount'], $line['agreed']['was'], $line['agreed']['approved_by']]);
     }
 
     public function test_a_loan_installment_that_was_let_go_stays_on_the_loan(): void
@@ -567,6 +752,43 @@ class PayrollTest extends TestCase
         $this->assertStringNotContainsString('AE11', $this->actingAs($this->owner)->get($this->path("runs/{$payroll['ref']}/payments?format=csv"))->streamedContent());
     }
 
+    public function test_a_payslip_of_any_size_can_be_drawn(): void
+    {
+        $this->salary($this->worker, 420_000);
+        $seen = [];
+        View::composer('payslip', function ($view) use (&$seen) {
+            $seen = $view->getData();
+        });
+        $open = function (array $payroll) use (&$seen): array {
+            $pdf = $this->actingAs($this->owner)->get($this->path("payslips/{$this->slipOf($payroll, $this->worker)['ref']}/pdf"))->assertOk()->getContent();
+            $this->assertStringStartsWith('%PDF', $pdf);
+
+            return $seen;
+        };
+
+        // More lines than fit side by side go on on the next page.
+        $payroll = $this->draft();
+        $this->assertFalse($open($payroll)['stacked']);
+        $this->assertNull($seen['calendar']);
+        foreach (range(1, 13) as $number) {
+            $payroll = $this->entry($payroll, ['kind' => 'deduction', 'label' => 'Item '.$number, 'amount' => 100]);
+        }
+        $this->assertTrue($open($payroll)['stacked']);
+        // A few with long reasons are as high as many.
+        $long = $this->draft('2026-10-10');
+        foreach (range(1, 6) as $number) {
+            $long = $this->entry($long, ['kind' => 'deduction', 'label' => 'Item '.$number, 'amount' => 100, 'note' => str_repeat('Because of this. ', 17)]);
+        }
+        $this->assertTrue($open($long)['stacked']);
+
+        // Nothing is left to show a share of.
+        $payroll = $this->entry($payroll, ['kind' => 'deduction', 'label' => 'All of it', 'amount' => 500_000]);
+        $this->assertNull($open($payroll)['bar']);
+
+        $extra = $this->as($this->owner, 'POST', 'runs', ['kind' => 'extra', 'name' => 'Bonus', 'pay_on' => '2026-12-01', 'people' => [$this->worker->id]])->assertCreated()->json('payroll');
+        $this->assertArrayNotHasKey('Pay period', $open($extra)['facts']);
+    }
+
     public function test_a_payslip_is_a_pdf(): void
     {
         $this->rules(['show_payslips' => 'approved']);
@@ -606,11 +828,12 @@ class PayrollTest extends TestCase
         $this->assertStringContainsString('First Bank ••••3456', $html);
         $this->assertStringNotContainsString('0331234', $html);
         $this->assertStringContainsString('Łódź &lt;b&gt;trip&lt;/b&gt;', $html);
-        $this->assertSame(['Earnings', 'Time not worked', 'Deductions'], $seen['parts']->pluck('title')->all());
-        $this->assertSame([null, ['Gross pay', 417_500], ['Total deductions', 10_000]], $seen['parts']->pluck('sum')->all());
-        // The summary adds up to what is paid.
-        $this->assertSame(['Earnings' => 420_000, 'Time not worked' => -2_500, 'Deductions' => -10_000], $seen['summary']);
-        $this->assertSame($seen['totals']['net'], array_sum($seen['summary']));
+        $this->assertSame([['What you earned', 420_000], ['What came off', 12_500]], array_map(fn (array $side) => [$side['title'], $side['total']], $seen['sides']));
+        $this->assertSame('USD 4,175.00', $seen['facts']['Gross pay']);
+        // What was added, less what was taken, is what is paid, and the bar is the same money.
+        $this->assertSame($seen['net'], $seen['sides'][0]['total'] - $seen['sides'][1]['total']);
+        $this->assertSame([['To you', 407_500, '97%'], ['Time not worked', 2_500, '0.6%'], ['Deductions', 10_000, '2.4%']], array_map(fn (array $part) => [$part['label'], $part['amount'], $part['share']], $seen['bar']['parts']));
+        $this->assertSame(['Your November', ['1h']], [$seen['calendar']['title'], $seen['calendar']['weeks'][1][1]['words']]);
         $this->assertSame(['Days worked' => '1 day', 'Hours worked' => '7h', 'Absent' => '20 days', 'Late' => '1h'], $seen['time']);
     }
 
