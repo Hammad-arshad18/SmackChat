@@ -1,5 +1,8 @@
 # CI on every PR / push. SSH deploy to Hostinger on push/merge to main
-# (and manual workflow_dispatch).
+# (and manual workflow_dispatch), and to the staging site on push/merge to staging.
+#
+# Staging is on the same hosting account, so it uses the same secrets. Only the folder
+# differs: DEPLOY_PATH in the deploy job.
 #
 # Uses the GitHub Environment named "production" (Settings → Environments).
 # Required Environment secrets (no hardcoded defaults):
@@ -22,7 +25,7 @@ name: CI/CD
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
   workflow_dispatch:
 
 concurrency:
@@ -152,7 +155,7 @@ jobs:
   deploy:
     name: Deploy to Hostinger (SSH)
     needs: [test, frontend, migrate-mysql]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging'))
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
@@ -160,7 +163,8 @@ jobs:
     env:
       DEPLOY_USER: ${{ secrets.SSH_USER }}
       DEPLOY_PORT: ${{ secrets.SSH_PORT }}
-      DEPLOY_PATH: ${{ secrets.SSH_DEPLOY_PATH }}
+      # From the home folder of the account. See "Staging" in PRODUCTION.md.
+      DEPLOY_PATH: ${{ github.ref == 'refs/heads/staging' && 'domains/staging.wssmanagement.com/smackchat' || secrets.SSH_DEPLOY_PATH }}
       SSH_OPTS: -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=30
       # Same as frontend job — deploy also runs npm ci before the Vite build.
       ONNXRUNTIME_NODE_INSTALL: skip

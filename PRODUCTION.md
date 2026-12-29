@@ -55,6 +55,24 @@ business decisions that cannot live in the repository. Work top to bottom.
   CORS policy of every R2 bucket, then open **Settings → Storage** there and check the
   browser again.
 
+## Staging
+
+- `https://staging.wssmanagement.com` is a site of its own on the same hosting account:
+  `~/domains/staging.wssmanagement.com/smackchat`, with its own database and `.env`. A push or
+  merge to the `staging` branch deploys it once CI is green. `main` still deploys production.
+- To try a change: merge its branch into `staging`, test there, then merge the same branch into
+  `main`. Do not merge `staging` into `main`: it may hold changes that are not ready.
+- Its `.env` has no R2, FCM, APNs, TURN or Ably keys, and `MAIL_MAILER=log`: email is written to
+  `storage/logs`, not sent. Never put any of those production keys there. Its `APP_KEY` is its own.
+- To copy production's data again, on the server:
+  `cd ~/domains/staging.wssmanagement.com/smackchat && bash scripts/refresh-staging.sh`.
+  It replaces everything in the staging database. Sign-ins, push tokens, bucket keys, Ably and AI
+  keys and invites are left out, and files are not copied. The rest is real personal data:
+  protect staging like production.
+- Copied salaries, ID numbers and other encrypted fields open there only when production's `APP_KEY`
+  is in `APP_PREVIOUS_KEYS` in staging's `.env` (then `php artisan config:cache`). Without it,
+  pages that show them fail. Whether staging may read them is the owner's decision.
+
 ## Accounts and services to connect
 
 - **Error tracking** — add Sentry, Flare, or Bugsnag. Nothing reports to a
