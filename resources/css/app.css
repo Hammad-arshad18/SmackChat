@@ -127,6 +127,23 @@ h3 {
     color: #17181c;
 }
 
+/* Only while APP_ENV is staging (app.blade.php). It is above everything and never in the way of a click. */
+.sandbox-label {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    z-index: 2147483647;
+    transform: translateX(-50%);
+    padding: env(safe-area-inset-top) 10px 0;
+    border-radius: 0 0 7px 7px;
+    background: #f2b84b;
+    color: #17181c;
+    font: 700 9px/13px var(--font-body);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    pointer-events: none;
+}
+
 .p-component {
     font-family: var(--font-body);
 }

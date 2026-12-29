@@ -62,6 +62,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   merge to the `staging` branch deploys it once CI is green. `main` still deploys production.
 - To try a change: merge its branch into `staging`, test there, then merge the same branch into
   `main`. Do not merge `staging` into `main`: it may hold changes that are not ready.
+- Its `.env` says `APP_ENV=staging`. That puts the SANDBOX label at the top of every page, so nobody takes
+  it for production. Never set that on production.
 - Its `.env` has no R2, FCM, APNs, TURN or Ably keys, and `MAIL_MAILER=log`: email is written to
   `storage/logs`, not sent. Never put any of those production keys there. Its `APP_KEY` is its own.
 - To copy production's data again, on the server:
