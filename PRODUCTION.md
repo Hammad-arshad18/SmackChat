@@ -69,9 +69,10 @@ business decisions that cannot live in the repository. Work top to bottom.
   It replaces everything in the staging database. Sign-ins, push tokens, bucket keys, Ably and AI
   keys and invites are left out, and files are not copied. The rest is real personal data:
   protect staging like production.
-- Copied salaries, ID numbers and other encrypted fields open there only when production's `APP_KEY`
-  is in `APP_PREVIOUS_KEYS` in staging's `.env` (then `php artisan config:cache`). Without it,
-  pages that show them fail. Whether staging may read them is the owner's decision.
+- Copied data opens there only because production's `APP_KEY` is in `APP_PREVIOUS_KEYS` in staging's
+  `.env`. Without it a copied workspace does not open at all ("SmackChat is not answering"): automatic
+  posts are encrypted with that key, and so are salaries and ID numbers. If production's key ever
+  changes, add the new one there too, then run `php artisan config:cache`.
 
 ## Accounts and services to connect
 
