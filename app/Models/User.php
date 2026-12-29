@@ -52,10 +52,17 @@ class User extends Authenticatable
         ];
     }
 
+    /** The ones that open for this person. */
     public function workspaces(): BelongsToMany
     {
+        return $this->allWorkspaces()->wherePivotNull('access_revoked_at');
+    }
+
+    /** Also those where their access was revoked: they are still a member there. */
+    public function allWorkspaces(): BelongsToMany
+    {
         return $this->belongsToMany(Workspace::class, 'workspace_members')
-            ->withPivot('role')
+            ->withPivot('role', 'access_revoked_at')
             ->withTimestamps();
     }
 

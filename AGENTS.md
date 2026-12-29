@@ -175,6 +175,15 @@ The React Native (Expo) app has no cookies. It signs in for a Sanctum bearer tok
 - Someone who owns two workspaces can add a person from one to the other without an invite (People → Add from another workspace): `GET /members/elsewhere` lists the people of the owner's other workspaces who are not here, with their role and extra access there, and `POST /members` (`user_id`, `role` admin|member, `permissions`) adds one at once. Owner of both only; anyone else needs an invite. The role and access are copied once and then separate. It closes a pending invite for that email, is in the audit log as `member.added`, and announces `keys.needed` so the people already there hand over the channel keys. The person keeps their account and finds the workspace in their switcher, which asks `GET /workspaces` each time it opens.
 - `GET /workspaces/{slug}` returns the viewer's own `permissions`; `GET /members` returns them as `viewer`, which the client polls so a change reaches an open tab. Other people's `permissions` are sent to owners and admins only.
 
+### Without access, but still a member
+
+- `DELETE|PUT /members/{user}/access` closes the workspace for someone and opens it again (`workspace_members.access_revoked_at`), and `POST /members/{user}/password-reset` resets their password. All three are for whoever could remove that person (`MemberController::managed`), never for oneself or the owner. They are in the person's details on People, and in the audit log.
+- Nothing is deleted: channels, history, attendance, leave, pay, assets and the attendance machine stay as they are, and they are still counted and paid. Removing them is still possible.
+- `EnsureWorkspaceMember` refuses them with a 403. `User::workspaces()` is only what opens for the person; `allWorkspaces()` has the closed ones too. `Workspace::members()` has everyone. A new check of who may read or be told something adds `WorkspaceMember::withAccess()`.
+- They get no push, no live pass and no new channel keys, cannot be called, and nothing waits for them to approve. As after a removal, an Ably pass that is already open lasts until it runs out.
+- `/me` has `revoked_workspaces` (names), which `RedirectHome.vue` shows. An open tab finds out from `GET /members` (`smack-shut-out` in `Shell.vue`). `access_revoked` in the member list is only for people with `people.remove`.
+- A reset emails the link to the person and never shows it to whoever asked: with it they could sign in as that person. An account that is only in this workspace is signed out everywhere and its old password stops working, after the email went out. One that is also in another workspace only gets the link.
+
 ## Employee records
 
 `EmployeeController` keeps what a workspace knows about each person: `employee_records` (one per workspace and person; the fields are in `EmployeeRecord::FIELDS` and, with their labels, in `resources/js/lib/employees.js`) and `employee_documents`.
@@ -408,7 +417,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*`, `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
 | Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
-| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `SuppliesTest`, `HrTest`, `ApprovalsTest`, `PermissionsTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
+| Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `SuppliesTest`, `HrTest`, `ApprovalsTest`, `PermissionsTest`, `MemberAccessTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `AssistantTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run
 

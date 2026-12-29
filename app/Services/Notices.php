@@ -41,6 +41,10 @@ class Notices
             'workspace_id' => $workspace->id, 'user_id' => $id, 'type' => $payload['type'], 'body' => mb_substr($payload['body'], 0, 255), 'url' => $url, 'tag' => $payload['tag'],
         ]));
 
+        // Someone whose access was revoked finds it in the bell if they are let in again, and hears nothing until then.
+        $reachable = WorkspaceMember::query()->where('workspace_id', $workspace->id)->withAccess()->pluck('user_id');
+        $notices = $notices->whereIn('user_id', $reachable)->values();
+
         defer(function () use ($workspace, $notices, $payload, $url) {
             $this->live($workspace, $notices);
             foreach ($notices as $notice) {
@@ -67,7 +71,7 @@ class Notices
     /** @return list<int> everyone in the workspace who may do one of these */
     public function holders(Workspace $workspace, string ...$permissions): array
     {
-        return WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()
+        return WorkspaceMember::query()->where('workspace_id', $workspace->id)->withAccess()->get()
             ->filter(fn (WorkspaceMember $member) => collect($permissions)->contains(fn (string $permission) => $member->allows($permission)))
             ->pluck('user_id')->map(fn ($id) => (int) $id)->values()->all();
     }

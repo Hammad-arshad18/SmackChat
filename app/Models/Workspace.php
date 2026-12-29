@@ -68,7 +68,7 @@ class Workspace extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'workspace_members')
-            ->withPivot('role', 'office_id')
+            ->withPivot('role', 'office_id', 'access_revoked_at')
             ->withTimestamps();
     }
 

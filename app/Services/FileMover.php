@@ -111,7 +111,7 @@ class FileMover
         $user = $user->fresh();
         $bucket = $user?->avatar_path ? $this->store->bucket($user->avatar_disk) : null;
 
-        if ($bucket?->workspace_id !== $leftWorkspaceId || $user->workspaces()->whereKey($leftWorkspaceId)->exists()) {
+        if ($bucket?->workspace_id !== $leftWorkspaceId || $user->allWorkspaces()->whereKey($leftWorkspaceId)->exists()) {
             return;
         }
 
@@ -136,7 +136,7 @@ class FileMover
             User::query()
                 ->where('avatar_disk', $bucket->disk())
                 ->whereNotNull('avatar_path')
-                ->whereDoesntHave('workspaces', fn ($workspaces) => $workspaces->whereKey($bucket->workspace_id))
+                ->whereDoesntHave('allWorkspaces', fn ($workspaces) => $workspaces->whereKey($bucket->workspace_id))
                 ->eachById(fn (User $user) => $this->takeOutPhoto($user, $bucket->workspace_id));
         });
     }

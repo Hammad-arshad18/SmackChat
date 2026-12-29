@@ -27,6 +27,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - A new action that owners and admins can do goes through `requirePermission()` on the server and `office.can()` in the client, not a role check. Never let a permission give out a role or another permission.
 - Give access on the Access page only. A new permission goes in `Permissions` and `lib/permissions.js`, in the group it belongs to, and in a preset where that job needs it.
 - `Permissions::OWNER_GIVES` is what an admin does not have by being one. Do not check a role to open anything of payroll.
+- Someone whose access was revoked is still a member. Who may read, hear, be called or decide asks `withAccess()`; who is employed, counted or paid does not.
+- Never show a password reset link to anyone but its person, and never let one workspace lock an account that is also in another.
 - Invites are single-use tokens. Do not put the token in a log.
 - New members join public channels only. Private, DM, and Timesheets membership is explicit.
 

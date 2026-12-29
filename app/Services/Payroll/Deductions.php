@@ -64,7 +64,7 @@ class Deductions
         $waits = $made->status === PayrollAdjustment::WAITING;
         $this->audit->record($waits ? 'payroll.deduction_asked' : 'payroll.deduction_changed', $workspace, $by, ['payroll' => $payroll->name, 'member_id' => $slip->user_id], $payroll);
         if ($waits) {
-            $deciders = WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()->filter(fn (WorkspaceMember $other) => $this->mayDecide($other, $made))->pluck('user_id');
+            $deciders = WorkspaceMember::query()->where('workspace_id', $workspace->id)->withAccess()->get()->filter(fn (WorkspaceMember $other) => $this->mayDecide($other, $made))->pluck('user_id');
             $this->notices->tell($workspace, $deciders, 'deduction-asked', $this->tag($made), $by);
         }
 

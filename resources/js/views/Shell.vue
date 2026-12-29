@@ -123,6 +123,12 @@ async function load(slug) {
         if (left || slug !== route.params.slug) return;
         const status = answeredBySmackChat(error) ? error.response.status : 0;
 
+        if (status === 403 && await leaveFor(slug)) {
+            toast.add({ severity: 'warn', summary: 'Workspace', detail: errorText(error), life: 6000 });
+
+            return;
+        }
+
         if ([401, 403, 404].includes(status)) {
             if (status !== 404) auth.user = null;
             toast.add({ severity: 'error', summary: 'Workspace', detail: errorText(error), life: 4000 });
@@ -157,6 +163,22 @@ async function load(slug) {
     await maybeAskPermissions();
 }
 
+/** Goes to a workspace that still opens for them, or to the page that says there is none. False when this one is still in their list. */
+async function leaveFor(slug) {
+    await auth.fetchMe();
+    if (left || !auth.user || auth.user.workspaces.some((item) => item.slug === slug)) return false;
+    await router.replace('/app');
+
+    return true;
+}
+
+/** Their access ended while this page was open. */
+async function onShutOut(event) {
+    if (await leaveFor(route.params.slug)) {
+        toast.add({ severity: 'warn', summary: 'Workspace', detail: event.detail, life: 6000 });
+    }
+}
+
 /** The person may be in another conversation by now. */
 function tellNotSent(item) {
     const channel = office.channels.find((entry) => entry.id === item.channelId);
@@ -179,6 +201,7 @@ onMounted(() => {
     window.addEventListener('keydown', onGlobalKey);
     window.addEventListener('smack-message', onOfficeMessage);
     window.addEventListener('smack-notice', onNotice);
+    window.addEventListener('smack-shut-out', onShutOut);
     window.addEventListener('focus', readOpenPage);
     heartbeat.start();
     ensurePush().then((ok) => {
@@ -230,6 +253,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('keydown', onGlobalKey);
     window.removeEventListener('smack-message', onOfficeMessage);
     window.removeEventListener('smack-notice', onNotice);
+    window.removeEventListener('smack-shut-out', onShutOut);
     window.removeEventListener('focus', readOpenPage);
     document.title = 'SmackChat — your team\'s day, in one place';
     office.reset();

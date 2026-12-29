@@ -151,6 +151,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/members/{user}', [MemberController::class, 'updateRole']);
         Route::put('/members/{user}/permissions', [MemberController::class, 'updatePermissions'])->middleware('throttle:presence');
         Route::delete('/members/{user}', [MemberController::class, 'destroy']);
+        Route::post('/members/{user}/password-reset', [MemberController::class, 'resetPassword'])->middleware('throttle:presence');
+        Route::delete('/members/{user}/access', [MemberController::class, 'revokeAccess'])->middleware('throttle:presence');
+        Route::put('/members/{user}/access', [MemberController::class, 'restoreAccess'])->middleware('throttle:presence');
 
         Route::get('/employees', [EmployeeController::class, 'index']);
         Route::get('/employees/{user}', [EmployeeController::class, 'show'])->whereNumber('user');

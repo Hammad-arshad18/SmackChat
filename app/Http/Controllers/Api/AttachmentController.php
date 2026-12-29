@@ -156,6 +156,7 @@ class AttachmentController extends ApiController
         $member = WorkspaceMember::query()
             ->where('workspace_id', $model->channel->workspace_id)
             ->where('user_id', $request->user()->id)
+            ->withAccess()
             ->first();
         abort_unless($member, 404);
 

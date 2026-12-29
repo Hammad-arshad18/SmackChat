@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
 import BrandMark from '@/components/BrandMark.vue';
@@ -9,6 +9,7 @@ const auth = useAuthStore();
 const router = useRouter();
 // Signed in, but in no workspace. /login would send them straight back here, so say so instead.
 const stranded = ref(false);
+const closed = computed(() => auth.user?.revoked_workspaces || []);
 const creating = ref(false);
 const busy = ref('');
 const error = ref('');
@@ -42,7 +43,7 @@ async function checkAgain() {
         auth.user = data.user;
         await open();
         if (stranded.value && !auth.user.workspaces.length) {
-            error.value = 'Still no workspace on this account.';
+            error.value = closed.value.length ? 'Your access is still turned off.' : 'Still no workspace on this account.';
         }
     } catch (caught) {
         error.value = errorText(caught);
@@ -87,8 +88,12 @@ async function signOut() {
         <div class="invite-card">
             <BrandMark size="lg" />
             <div class="auth-card-head">
-                <h2>You are not in a workspace</h2>
-                <p>
+                <h2>{{ closed.length ? 'Your access was turned off' : 'You are not in a workspace' }}</h2>
+                <p v-if="closed.length">
+                    You are signed in as <strong>{{ auth.user?.email }}</strong>, but {{ closed.join(' and ') }} is closed to
+                    this account for now. Ask the owner or an admin to turn your access on again.
+                </p>
+                <p v-else>
                     You are signed in as <strong>{{ auth.user?.email }}</strong>, but this account does not belong to a
                     workspace. Ask the owner or an admin to invite this email, or sign in with another account.
                 </p>
