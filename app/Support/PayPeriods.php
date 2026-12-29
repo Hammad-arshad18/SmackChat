@@ -68,6 +68,12 @@ final readonly class PayPeriods
         return $this->around(Carbon::parse($to)->addDay()->toDateString());
     }
 
+    /** @return array{string, string} the last period that ended before this date */
+    public function before(string $date): array
+    {
+        return $this->around(Carbon::parse($this->around($date)[0])->subDay()->toDateString());
+    }
+
     /** @return list<array{string, string}> the periods that touch these dates */
     public function between(string $from, string $to): array
     {

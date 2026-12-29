@@ -43,19 +43,21 @@ class PayrollController extends ApiController
             ->orderByDesc('pay_on')->orderByDesc('id')->get();
         $schedules = PaySchedule::query()->where('workspace_id', $workspace->id)->where('active', true)->orderBy('id')->get();
         $today = now()->timezone($workspace->timezone)->toDateString();
-        $paid = PayTerm::query()->where('workspace_id', $workspace->id)->distinct()->pluck('user_id');
+        $terms = $this->service->termsOfMembers($workspace);
 
         return response()->json([
             'year' => $year,
             'payrolls' => $payrolls->map(fn (Payroll $payroll) => $this->presenter->row($payroll)),
             // The period each schedule is due for, to start from.
-            'due' => $schedules->map(function (PaySchedule $schedule) use ($today) {
-                $last = $schedule->payrolls()->where('kind', Payroll::REGULAR)->where('status', '!=', Payroll::CANCELLED)->max('period_to');
-                [$from, $to] = $last ? $schedule->periods()->after(substr($last, 0, 10)) : $schedule->periods()->around($today);
+            'due' => $schedules->map(function (PaySchedule $schedule) use ($today, $terms) {
+                [$from, $to] = $this->service->duePeriod($schedule, $today);
 
-                return ['schedule_id' => $schedule->id, 'schedule' => $schedule->name, 'period_from' => $from, 'period_to' => $to];
+                return [
+                    'schedule_id' => $schedule->id, 'schedule' => $schedule->name, 'period_from' => $from, 'period_to' => $to,
+                    'past' => $this->service->pastPeriods($schedule, $today, $terms),
+                ];
             }),
-            'without_salary' => $workspace->members()->whereNotIn('users.id', $paid)->orderBy('name')->pluck('name'),
+            'without_salary' => $workspace->members()->whereNotIn('users.id', $terms->pluck('user_id')->unique())->orderBy('name')->pluck('name'),
         ]);
     }
 

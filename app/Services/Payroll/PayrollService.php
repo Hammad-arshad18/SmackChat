@@ -15,7 +15,9 @@ use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
 use App\Support\Permissions;
 use Closure;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -44,6 +46,54 @@ class PayrollService
     }
 
     // ---- making one --------------------------------------------------------------------------
+
+    /**
+     * The period to start next: after the last payroll, or the one that ended last when there is none.
+     *
+     * @return array{string, string}
+     */
+    public function duePeriod(PaySchedule $schedule, string $today): array
+    {
+        $last = $this->regular($schedule)->max('period_to');
+
+        return $last ? $schedule->periods()->after(substr($last, 0, 10)) : $schedule->periods()->before($today);
+    }
+
+    /**
+     * Periods of the last year that ended and have no payroll, newest first, with how many people had a salary then.
+     *
+     * @param  Collection<int, PayTerm>  $terms  from termsOfMembers()
+     * @return list<array{period_from: string, period_to: string, people: int}>
+     */
+    public function pastPeriods(PaySchedule $schedule, string $today, Collection $terms): array
+    {
+        $taken = $this->regular($schedule)->get(['id', 'period_from', 'period_to'])
+            ->map(fn (Payroll $payroll) => [$payroll->period_from->toDateString(), $payroll->period_to->toDateString()]);
+
+        return collect($schedule->periods()->between(Carbon::parse($today)->subYearNoOverflow()->toDateString(), $today))
+            ->filter(fn (array $period) => $period[1] < $today && ! $taken->contains(fn (array $other) => $other[0] <= $period[1] && $other[1] >= $period[0]))
+            ->reverse()
+            ->map(fn (array $period) => [
+                'period_from' => $period[0],
+                'period_to' => $period[1],
+                'people' => $terms->filter(fn (PayTerm $term) => $term->effective_from->toDateString() <= $period[1])
+                    ->unique('user_id')->where('pay_schedule_id', $schedule->id)->count(),
+            ])->values()->all();
+    }
+
+    /** @return Collection<int, PayTerm> what everyone who works here earns and earned, newest first, without the amounts */
+    public function termsOfMembers(Workspace $workspace): Collection
+    {
+        return PayTerm::query()->where('workspace_id', $workspace->id)
+            ->whereIn('user_id', WorkspaceMember::query()->where('workspace_id', $workspace->id)->select('user_id'))
+            ->orderByDesc('effective_from')->get(['id', 'user_id', 'pay_schedule_id', 'effective_from']);
+    }
+
+    /** The regular payrolls of a schedule that count. */
+    private function regular(PaySchedule $schedule): HasMany
+    {
+        return $schedule->payrolls()->where('kind', Payroll::REGULAR)->where('status', '!=', Payroll::CANCELLED);
+    }
 
     public function createRegular(Workspace $workspace, PaySchedule $schedule, string $date, ?string $payOn, User $by): Payroll
     {
