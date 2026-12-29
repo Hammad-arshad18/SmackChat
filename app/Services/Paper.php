@@ -2,14 +2,22 @@
 
 namespace App\Services;
 
+use App\Models\PayslipDesign;
 use App\Models\Workspace;
+use App\Support\Colour;
 use Dompdf\Dompdf;
 use Dompdf\Options;
+use GdImage;
 use Throwable;
 
 /** What the company's PDFs have in common. */
 class Paper
 {
+    private const ACCENT = '#0e7c66';
+
+    /** @var array<string, GdImage|null> */
+    private array $pictures = [];
+
     public function __construct(private FileStore $files) {}
 
     /** The page is ours, but names and notes in it are not: nothing is fetched and nothing runs. */
@@ -50,25 +58,42 @@ class Paper
     /** As part of the page, or none: a paper without a logo is better than no paper. */
     public function logo(Workspace $workspace): ?string
     {
+        if (! $picture = $this->picture($workspace)) {
+            return null;
+        }
+        ob_start();
+        imagepng($picture);
+
+        return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
+    }
+
+    /** The company's own colour, dark enough to read white on: that of its letterhead, else of its logo, else ours. */
+    public function accent(Workspace $workspace): string
+    {
+        $picture = PayslipDesign::inUse($workspace->id) ? null : $this->picture($workspace);
+
+        return Colour::readable(PayslipDesign::inUse($workspace->id)?->design['accent'] ?? ($picture ? Colour::main($picture) : null) ?? self::ACCENT);
+    }
+
+    /** Always the same format and a small one, whatever was uploaded. Read once for one paper. */
+    private function picture(Workspace $workspace): ?GdImage
+    {
         if (! $workspace->logo_path) {
             return null;
+        }
+        if (array_key_exists($workspace->logo_path, $this->pictures)) {
+            return $this->pictures[$workspace->logo_path];
         }
 
         try {
             $bytes = $this->files->contents($workspace->logo_disk, $workspace->logo_path);
             $picture = $bytes ? imagecreatefromstring($bytes) : false;
-            if (! $picture) {
-                return null;
-            }
-            // Always the same format and a small one, whatever was uploaded.
-            $small = imagescale($picture, min(320, imagesx($picture)));
-            imagesavealpha($small, true);
-            ob_start();
-            imagepng($small);
-
-            return 'data:image/png;base64,'.base64_encode((string) ob_get_clean());
+            $small = $picture ? imagescale($picture, min(320, imagesx($picture))) : null;
+            $small && imagesavealpha($small, true);
         } catch (Throwable) {
-            return null;
+            $small = null;
         }
+
+        return $this->pictures[$workspace->logo_path] = $small ?: null;
     }
 }

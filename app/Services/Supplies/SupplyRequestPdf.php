@@ -21,6 +21,7 @@ class SupplyRequestPdf
         return $this->paper->a4(view('supply-request', [
             'workspace' => $workspace,
             'request' => $request,
+            'accent' => $this->paper->accent($workspace),
             'logo' => $this->paper->logo($workspace),
             'wide' => Paper::wide(...),
             'cashier' => SupplySetting::for($workspace)->cashier || $request->amount !== null,

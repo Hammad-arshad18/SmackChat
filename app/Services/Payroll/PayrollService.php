@@ -2,7 +2,6 @@
 
 namespace App\Services\Payroll;
 
-use App\Models\EmployeeRecord;
 use App\Models\PayAccount;
 use App\Models\Payroll;
 use App\Models\PayrollEntry;
@@ -85,9 +84,7 @@ class PayrollService
             ->whereHas('payroll', fn ($query) => $query->whereIn('kind', [Payroll::REGULAR, Payroll::SETTLEMENT])->where('status', '!=', Payroll::CANCELLED))
             ->with('payroll')->get()->max(fn (Payslip $slip) => $slip->payroll->period_to->toDateString());
         $from = $paid ? Carbon::parse($paid)->addDay()->toDateString() : $current->schedule->periods()->around($lastDay)[0];
-        $since = EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $person->id)->first()?->hired_on?->toDateString()
-            ?? WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $person->id)->first()?->created_at?->toDateString()
-            ?? $terms->first()->effective_from->toDateString();
+        $since = $this->builder->serviceSince($workspace, $person->id);
 
         return $this->create($workspace, $by, [
             'pay_schedule_id' => $current->pay_schedule_id,

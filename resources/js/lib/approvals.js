@@ -9,6 +9,7 @@ export const KINDS = [
     { value: 'expense', label: 'Expenses', icon: 'pi pi-receipt' },
     { value: 'payroll', label: 'Payroll', icon: 'pi pi-wallet' },
     { value: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag' },
+    { value: 'letter', label: 'HR letters', icon: 'pi pi-file-edit' },
 ];
 export const kindOf = (value) => KINDS.find((kind) => kind.value === value);
 
@@ -22,13 +23,14 @@ export function approvalLine({ kind, data }) {
         case 'loan': return { who: data.user.name, person: data.user, what: [labelOf(LOAN_KINDS, data.kind), data.installments > 1 ? `${data.installments} installments` : 'back in one go'].join(' · '), figure: payMoney(data.amount, data.currency) };
         case 'expense': return { who: data.user.name, person: data.user, what: [data.category, data.description].filter(Boolean).join(' · '), figure: payMoney(data.amount, data.currency) };
         case 'payroll': return { who: data.name, person: null, what: [`${data.people} ${data.people === 1 ? 'person' : 'people'}`, data.submitted_by ? `submitted by ${data.submitted_by}` : ''].filter(Boolean).join(' · '), figure: data.totals ? payMoney(data.totals.net, data.currency) : '' };
+        case 'letter': return { who: data.user.name, person: data.user, what: [data.name, data.addressed_to ? `for ${data.addressed_to}` : '', data.purpose].filter(Boolean).join(' · '), figure: '' };
         default: return { who: data.requested_by, person: null, what: `${itemsLine(data.items)} · ${data.number}`, figure: '' };
     }
 }
 
 /** How a decided one ended. */
 export function outcomeOf({ kind, data }) {
-    const approved = kind === 'supplies' ? data.decision?.approved : kind === 'payroll' || !['rejected', 'cancelled'].includes(data.status);
+    const approved = kind === 'supplies' ? data.decision?.approved : kind === 'payroll' || !['rejected', 'declined', 'cancelled'].includes(data.status);
     if (data.status === 'cancelled') return { label: 'Cancelled since', severity: 'secondary' };
 
     return approved ? { label: 'Approved', severity: 'success' } : { label: 'Declined', severity: 'danger' };

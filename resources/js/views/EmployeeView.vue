@@ -5,6 +5,8 @@ import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import DocumentScan from '@/components/DocumentScan.vue';
+import DepartureForm from '@/components/hr/DepartureForm.vue';
+import LetterWrite from '@/components/hr/LetterWrite.vue';
 import PayPerson from '@/components/payroll/PayPerson.vue';
 import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay, shownValue } from '@/lib/employees';
 import { NUMBER_FIELD } from '@/lib/identity';
@@ -38,7 +40,15 @@ const filled = ref(new Set());
 const upload = reactive({ file: null, name: '', category: 'other', expires_on: '', busy: false });
 
 /* The address holds a token, never the person's number. */
-const person = computed(() => office.members.find((member) => member.ref === route.params.person) || null);
+const member = computed(() => office.members.find((row) => row.ref === route.params.person) || null);
+/** Someone who left is not in the list of people. Their file still opens for HR while offboarding is on. */
+const gone = ref(null);
+const person = computed(() => member.value || (gone.value?.ref === route.params.person ? gone.value : null));
+const former = ref(null);
+const writing = ref(false);
+const leaving = ref(false);
+const writesLetters = computed(() => office.hr('letters') && office.can('hr.letters') && (!isMe.value || office.isOwner));
+const managesLeavers = computed(() => office.hr('offboarding') && office.can('hr.offboarding') && !isMe.value && person.value?.role !== 'owner');
 const base = computed(() => `/workspaces/${office.slug}/employees/${person.value?.id}`);
 const paySection = ref(null);
 /** What they have from the company: for themself and for people who see assets. */
@@ -90,6 +100,11 @@ onBeforeUnmount(() => sideSize.disconnect());
 
 let shownFor = null;
 watch(() => person.value?.id, load, { immediate: true });
+watch([() => route.params.person, member], async ([ref, here]) => {
+    if (here || !ref || gone.value?.ref === ref || !office.hr('offboarding') || !office.can('employees.view')) return;
+    const answer = await api.get(`/workspaces/${office.slug}/hr/former/${ref}`).catch(() => null);
+    if (answer && ref === route.params.person) gone.value = answer.data.user;
+}, { immediate: true });
 // Access can change while this page is open.
 watch(() => String(office.workspace?.permissions), () => load());
 
@@ -136,6 +151,8 @@ function apply(data) {
     employee.value = data.employee;
     documents.value = data.documents;
     can.value = data.can;
+    // Saving answers with the whole file; Discard puts back what is on the page.
+    if ('former' in data) former.value = data.former;
     filled.value = new Set();
     EMPLOYEE_FIELDS.forEach((field) => { form[field.key] = data.employee[field.key] ?? (field.options || field.type === 'person' ? null : ''); });
 }
@@ -286,7 +303,8 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
 
 <template>
     <div ref="page" class="page employee-page">
-        <Button label="People" icon="pi pi-arrow-left" text size="small" severity="secondary" class="employee-back" @click="router.push({ path: `/w/${office.slug}/members`, query: office.can('employees.view') ? { view: 'table' } : {} })" />
+        <Button v-if="former" label="Leaving" icon="pi pi-arrow-left" text size="small" severity="secondary" class="employee-back" @click="router.push(`/w/${office.slug}/hr?tab=leaving`)" />
+        <Button v-else label="People" icon="pi pi-arrow-left" text size="small" severity="secondary" class="employee-back" @click="router.push({ path: `/w/${office.slug}/members`, query: office.can('employees.view') ? { view: 'table' } : {} })" />
 
         <section v-if="failed" class="panel settings-card"><p>{{ failed }}</p></section>
         <section v-else-if="!employee" class="panel settings-card" aria-busy="true"><Skeleton height="12rem" /></section>
@@ -299,6 +317,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                         <h1>{{ employee.name }}</h1>
                         <p>{{ [employee.title, employee.department].filter(Boolean).join(' · ') || 'No job title yet' }}</p>
                         <p>{{ employee.email }}</p>
+                        <p v-if="former" class="employee-left"><Tag :value="former.left_on ? `Left ${shortDay(former.left_on)}` : 'Former employee'" severity="secondary" /></p>
                     </div>
                     <Button v-if="seesPay" label="Pay" icon="pi pi-wallet" size="small" severity="secondary" outlined class="employee-pay" @click="showPay" />
                     <div v-if="can.edit_account" class="settings-actions">
@@ -307,7 +326,8 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                         <Button v-if="employee.avatar_url" label="Remove" aria-label="Remove photo" size="small" severity="secondary" text :disabled="photoBusy" @click="changePhoto(() => api.delete(`${base}/photo`))" />
                     </div>
                 </header>
-                <p v-if="can.edit && !can.edit_account" class="fine">{{ employee.name }} is also in another workspace, so only they can change their name, title, and photo.</p>
+                <p v-if="can.edit && former" class="fine">They no longer work here. Their file is kept, and you can still add documents and change the details.</p>
+                <p v-else-if="can.edit && !can.edit_account" class="fine">{{ employee.name }} is also in another workspace, so only they can change their name, title, and photo.</p>
                 <p v-else-if="!can.edit && isMe" class="fine">Keep your own details up to date here. The ones with a lock are changed by the people who look after employee details, so ask them if one is wrong.</p>
 
                 <section v-if="canScan" class="panel scan-start">
@@ -365,11 +385,21 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                             <p>The same as in Payroll, where the rules for everyone are. Only people with payroll access see this.</p>
                         </div>
                     </header>
-                    <PayPerson :key="person.id" :row="{ user: person, member: true }" />
+                    <PayPerson :key="person.id" :row="{ user: person, member: !former }" />
                 </section>
             </div>
 
             <aside ref="side" class="employee-side" aria-label="Dates, documents and assets" :style="{ top: `${sideTop}px` }">
+                <section v-if="writesLetters || managesLeavers" class="panel settings-card">
+                    <h2>HR</h2>
+                    <div class="settings-actions">
+                        <Button v-if="writesLetters" label="Write a letter" icon="pi pi-file-edit" size="small" severity="secondary" outlined @click="writing = true" />
+                        <Button v-if="managesLeavers" :label="former ? 'Add leaving details' : 'They are leaving'" icon="pi pi-sign-out" size="small" severity="secondary" outlined @click="leaving = true" />
+                    </div>
+                    <LetterWrite v-if="writesLetters" v-model:visible="writing" :person="person" />
+                    <DepartureForm v-if="managesLeavers" v-model:visible="leaving" :person="person" @saved="(row) => router.push(`/w/${office.slug}/hr/leaving/${row.ref}`)" />
+                </section>
+
                 <section class="panel settings-card">
                     <h2>Dates to watch</h2>
                     <ul v-if="dates.length" class="leave-list">

@@ -24,6 +24,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/AssetsTest.php`: handovers, gate passes from going out to coming back, what each of the asset permissions opens, prices, turning it off, and late reminders.
 - `Feature/ApprovalsTest.php`: every kind of request in one list, who sees which, and what people are told live and in the bell.
 - `Feature/SuppliesTest.php`: supplies requests from asking to receiving, who approves, numbering, the signature, and what each permission opens.
+- `Feature/HrTest.php`: the switches of HR management, what each permission opens, the gratuity estimate against a real settlement, reminders, letters, and leaving.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
 - `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.

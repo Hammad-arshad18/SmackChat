@@ -201,6 +201,39 @@ class PushPayloads
         ];
     }
 
+    /**
+     * Never which document or date it is, whose it is, or which letter. `$person` is the token of whoever's own page it opens.
+     *
+     * @return array<string, mixed>
+     */
+    public static function hr(Workspace $workspace, string $what, string $tag, ?string $name = null, ?string $person = null): array
+    {
+        return [
+            'type' => 'hr',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'expiring' => 'Some employee documents or contracts expire soon or have expired',
+                'yours-expires' => 'One of your documents expires soon or has expired. Check the dates in your details.',
+                'letter-asked' => ($name ?? 'Someone').' asked for a letter',
+                'letter-declined' => 'Your letter request was declined',
+                default => 'A letter from HR is ready for you',
+            },
+            'url' => '/w/'.$workspace->slug.match ($what) {
+                'expiring' => '/hr?tab=expiries',
+                'yours-expires' => '/members/'.$person,
+                default => '/hr?tab=letters',
+            },
+            ...($what === 'letter-asked' ? self::approvals($workspace) : []),
+            'tag' => self::hrTag($tag),
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function hrTag(string $tag): string
+    {
+        return 'smack-hr-'.$tag;
+    }
+
     public static function leaveTag(int $id): string
     {
         return 'smack-leave-'.$id;

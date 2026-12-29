@@ -20,6 +20,13 @@ test('approved supplies are a step to do and not a decision', () => {
     assert.equal(isStep({ kind: 'leave', data: {} }), false);
 });
 
+test('a letter says which one and for whom, and can be declined', () => {
+    const letter = { user: { name: 'Wade' }, name: 'Salary certificate', addressed_to: 'City Bank', purpose: null };
+    assert.equal(approvalLine({ kind: 'letter', data: letter }).what, 'Salary certificate · for City Bank');
+    assert.equal(outcomeOf({ kind: 'letter', data: { status: 'issued' } }).label, 'Approved');
+    assert.equal(outcomeOf({ kind: 'letter', data: { status: 'declined' } }).label, 'Declined');
+});
+
 test('the filter offers only what is in the list', () => {
     assert.deepEqual(kindsIn([supplies({}), supplies({})]).map((kind) => [kind.value, kind.count]), [['supplies', 2]]);
 });
