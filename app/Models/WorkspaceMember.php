@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Permissions;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -21,12 +22,14 @@ class WorkspaceMember extends Model
         'office_id',
         'permissions',
         'leave_approver_id',
+        'access_revoked_at',
     ];
 
     protected function casts(): array
     {
         return [
             'permissions' => 'array',
+            'access_revoked_at' => 'datetime',
         ];
     }
 
@@ -43,6 +46,12 @@ class WorkspaceMember extends Model
     public function office(): BelongsTo
     {
         return $this->belongsTo(Office::class);
+    }
+
+    /** Members the workspace opens for. The others are still members, with their access revoked. */
+    public function scopeWithAccess(Builder $query): void
+    {
+        $query->whereNull('access_revoked_at');
     }
 
     public function managesOffice(): bool

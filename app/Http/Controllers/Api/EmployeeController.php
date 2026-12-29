@@ -326,7 +326,7 @@ class EmployeeController extends ApiController
     private function accountIsOurs(Request $request, User $user): bool
     {
         return $user->id === $request->user()->id
-            || ($user->workspaces()->count() === 1 && app(People::class)->isMember($this->workspace($request), $user->id));
+            || ($user->allWorkspaces()->count() === 1 && app(People::class)->isMember($this->workspace($request), $user->id));
     }
 
     private function requireOwnAccount(Request $request, User $user): void

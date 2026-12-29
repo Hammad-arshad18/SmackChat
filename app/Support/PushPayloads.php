@@ -9,8 +9,8 @@ use App\Models\Message;
 use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMember;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * What a push says, shared by Web Push and the native app so the two never
@@ -264,15 +264,15 @@ class PushPayloads
     }
 
     /**
-     * Everyone who reads the channel.
+     * Everyone who reads the channel. Not someone whose access was revoked.
      *
      * @return Collection<int, int>
      */
     public static function channelAudience(Channel $channel): Collection
     {
-        return $channel->isOpen()
-            ? DB::table('workspace_members')->where('workspace_id', $channel->workspace_id)->pluck('user_id')
-            : $channel->members()->pluck('users.id');
+        $members = WorkspaceMember::query()->where('workspace_id', $channel->workspace_id)->withAccess()->pluck('user_id');
+
+        return $channel->isOpen() ? $members : $channel->members()->pluck('users.id')->intersect($members)->values();
     }
 
     /**

@@ -73,7 +73,7 @@ class Letters
                 'shared' => true, 'requested_by' => $person->id,
             ]);
         });
-        $deciders = WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()->filter(fn (WorkspaceMember $member) => $this->mayDecide($member, $letter))->pluck('user_id');
+        $deciders = WorkspaceMember::query()->where('workspace_id', $workspace->id)->withAccess()->get()->filter(fn (WorkspaceMember $member) => $this->mayDecide($member, $letter))->pluck('user_id');
         $this->audit->record('hr.letter_asked', $workspace, $person, ['member_id' => $person->id, 'letter' => $letter->name], $letter);
         $this->notices->tell($workspace, 'letter-asked', $deciders, 'letter-'.$letter->id, $person->name, $person->id);
         $this->notices->changed($workspace);

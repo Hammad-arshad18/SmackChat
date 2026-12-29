@@ -375,7 +375,17 @@ export const useOfficeStore = defineStore('office', {
                 return;
             }
 
-            const { data } = await api.get(`/workspaces/${this.slug}/members`);
+            let answer;
+            try {
+                answer = await api.get(`/workspaces/${this.slug}/members`);
+            } catch (error) {
+                // Removed, or their access was revoked, while this tab was open. Shell.vue takes them out.
+                if (error?.response?.status === 403 && error.response.data?.message) {
+                    window.dispatchEvent(new CustomEvent('smack-shut-out', { detail: error.response.data.message }));
+                }
+                throw error;
+            }
+            const { data } = answer;
             this.members = data.members;
             this.invitations = data.invitations;
             this.approvals = data.approvals;

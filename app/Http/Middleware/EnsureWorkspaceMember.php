@@ -24,6 +24,7 @@ class EnsureWorkspaceMember
             ->first();
 
         abort_unless($membership, 403, 'You are not a member of this workspace.');
+        abort_if($membership->access_revoked_at !== null, 403, 'Your access to '.$workspace->name.' was turned off. Ask the owner or an admin.');
 
         $request->attributes->set('workspace', $workspace);
         $request->attributes->set('membership', $membership);

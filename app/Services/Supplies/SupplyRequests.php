@@ -319,8 +319,9 @@ class SupplyRequests
             ->implode('-');
     }
 
+    /** In the workspace, and able to open it: nothing waits on someone whose access was revoked. */
     private function isMember(Workspace $workspace, int $userId): bool
     {
-        return $this->members[$workspace->id.':'.$userId] ??= WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $userId)->exists();
+        return $this->members[$workspace->id.':'.$userId] ??= WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $userId)->withAccess()->exists();
     }
 }

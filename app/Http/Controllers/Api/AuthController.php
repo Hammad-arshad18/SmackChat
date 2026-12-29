@@ -269,7 +269,7 @@ class AuthController extends ApiController
         $payload = [
             'exported_at' => now()->toIso8601String(),
             'profile' => $this->userPayload($user->fresh()),
-            'workspaces' => $user->workspaces()->orderBy('name')->get()->map(fn (Workspace $workspace) => [
+            'workspaces' => $user->allWorkspaces()->orderBy('name')->get()->map(fn (Workspace $workspace) => [
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
                 'role' => $workspace->pivot->role,
@@ -309,7 +309,7 @@ class AuthController extends ApiController
                 ->get()
                 ->map(fn (AttendancePunch $punch) => ['punched_at' => $punch->punched_at->toIso8601String()]),
             'employee_details' => EmployeeRecord::query()
-                ->whereIn('workspace_id', $user->workspaces()->select('workspaces.id'))
+                ->whereIn('workspace_id', $user->allWorkspaces()->select('workspaces.id'))
                 ->where('user_id', $user->id)
                 ->get()
                 ->map(fn (EmployeeRecord $record) => ['workspace_id' => $record->workspace_id, ...$record->details()]),
@@ -457,7 +457,7 @@ class AuthController extends ApiController
             }
 
             // The companies they were in: the attendance machine has to forget them too.
-            foreach ($user->workspaces()->get() as $workspace) {
+            foreach ($user->allWorkspaces()->get() as $workspace) {
                 $machine->personLeft($workspace, $user, $user);
                 $supplies->personLeft($workspace, $user);
             }
@@ -579,7 +579,7 @@ class AuthController extends ApiController
 
         $workspaceIds = $viewer->workspaces()->pluck('workspaces.id');
 
-        return $subject->workspaces()->whereIn('workspaces.id', $workspaceIds)->exists();
+        return $subject->allWorkspaces()->whereIn('workspaces.id', $workspaceIds)->exists();
     }
 
     protected function establishSession(Request $request, User $user): void

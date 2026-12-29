@@ -19,7 +19,7 @@ export const PERMISSION_GROUPS = [
         label: 'People',
         items: [
             { key: 'people.invite', label: 'Invite people', help: 'Invite new members and cancel those invites. Not admins.' },
-            { key: 'people.remove', label: 'Remove people', help: 'Remove members who have no extra access.' },
+            { key: 'people.remove', label: 'Remove people and reset access', help: 'Remove members, turn their access off and on, and send them a link for a new password. Not people with extra access.' },
         ],
     },
     {

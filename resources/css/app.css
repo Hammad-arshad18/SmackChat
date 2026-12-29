@@ -9136,6 +9136,11 @@ html:not(.app-dark) .p-iftalabel label {
 
 html:not(.app-dark) .p-dialog-title,
 html:not(.app-dark) .p-drawer-title,
+/* A longer question wraps instead of filling the window. */
+.p-confirmdialog {
+    max-width: min(30rem, calc(100vw - 2rem));
+}
+
 html:not(.app-dark) .p-confirmdialog-message {
     color: var(--ink);
 }

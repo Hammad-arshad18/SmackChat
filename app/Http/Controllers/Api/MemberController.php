@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Mail\InvitationMail;
+use App\Mail\PasswordResetByWorkspaceMail;
 use App\Models\Asset;
 use App\Models\AssistantSetting;
+use App\Models\DevicePushToken;
 use App\Models\EmployeeRecord;
 use App\Models\Invitation;
 use App\Models\PayAccount;
+use App\Models\PushSubscription;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -16,6 +19,7 @@ use App\Services\Approvals;
 use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
+use App\Services\CallService;
 use App\Services\FileMover;
 use App\Services\Hr\HrStatus;
 use App\Services\Hr\Letters;
@@ -31,6 +35,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password as PasswordBroker;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -44,6 +49,7 @@ class MemberController extends ApiController
             ? WorkspaceMember::query()->where('workspace_id', $workspace->id)->get()->keyBy('user_id')
             : collect();
         $onLeave = $calendar->awayToday($workspace);
+        $seesRevoked = $viewer->allows(Permissions::PEOPLE_REMOVE);
         $members = $workspace->members()->orderBy('name')->get()->map(fn (User $user) => [
             'id' => $user->id,
             // For the address bar.
@@ -62,7 +68,9 @@ class MemberController extends ApiController
             'last_seen_at' => optional($user->last_seen_at)?->toIso8601String(),
             'on_leave' => $onLeave->get($user->id),
             'joined_at' => optional($user->pivot->created_at)?->toIso8601String(),
-            'online' => $user->id === $request->user()?->id ? true : $user->isOnline(),
+            'online' => $user->id === $request->user()?->id || ($user->pivot->access_revoked_at === null && $user->isOnline()),
+            // For the people who can change it. To the others this person is away.
+            ...($seesRevoked ? ['access_revoked' => $user->pivot->access_revoked_at !== null] : []),
         ]);
 
         $invitations = ! $viewer->allows(Permissions::PEOPLE_INVITE) ? [] : $workspace->invitations()
@@ -376,6 +384,109 @@ class MemberController extends ApiController
         return response()->json(['ok' => true]);
     }
 
+    /**
+     * Emails the person a link to choose a new password. Whoever asks never sees it: with it they
+     * could sign in as this person. An account that is only here is signed out as well, and its old
+     * password stops working. One that is also in another workspace is not this one's to lock.
+     */
+    public function resetPassword(Request $request, string $workspace, User $user, AuditLogger $audit)
+    {
+        $workspaceModel = $this->workspace($request);
+        $this->managed($request, $user);
+        $signOut = $user->allWorkspaces()->count() === 1;
+
+        try {
+            // Sent before anything changes: without the email they would be locked out for nothing.
+            $status = PasswordBroker::sendResetLink(['email' => $user->email], function (User $user, string $token) use ($workspaceModel, $signOut) {
+                $url = rtrim((string) config('app.url'), '/').'/login?mode=reset&token='.urlencode($token).'&email='.urlencode($user->email);
+                Mail::to($user->email)->send(new PasswordResetByWorkspaceMail($workspaceModel->name, $url, $signOut));
+            });
+        } catch (\Throwable $exception) {
+            report($exception);
+            // Or trying again would be refused as too soon.
+            PasswordBroker::deleteToken($user);
+
+            return response()->json(['message' => 'The email could not be sent, so nothing was changed. Try again in a moment.'], 503);
+        }
+
+        if ($status === PasswordBroker::RESET_THROTTLED) {
+            return response()->json(['message' => 'A link was sent to '.$user->email.' less than a minute ago. Wait a moment before sending another.'], 429);
+        }
+        abort_unless($status === PasswordBroker::RESET_LINK_SENT, 422, 'The link could not be sent.');
+
+        if ($signOut) {
+            DB::transaction(function () use ($user) {
+                // Browser sessions end by themselves: each one is tied to the password it began with.
+                $user->forceFill(['password' => Str::random(64), 'remember_token' => Str::random(60)])->save();
+                $user->tokens()->delete();
+                DevicePushToken::query()->where('user_id', $user->id)->delete();
+                PushSubscription::query()->where('user_id', $user->id)->delete();
+            });
+        }
+
+        $audit->record('member.password_reset', $workspaceModel, $request->user(), ['member_id' => $user->id, 'signed_out' => $signOut], $user, $request);
+
+        return response()->json(['ok' => true, 'email' => $user->email, 'signed_out' => $signOut]);
+    }
+
+    /** The workspace closes for them at once. They stay a member, and everything of theirs stays as it is. */
+    public function revokeAccess(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, CallService $calls)
+    {
+        $workspaceModel = $this->workspace($request);
+        $target = $this->managed($request, $user);
+
+        if ($target->access_revoked_at === null) {
+            $target->update(['access_revoked_at' => now()]);
+            if ($user->current_workspace_id === $workspaceModel->id) {
+                $user->forceFill(['current_workspace_id' => null])->saveQuietly();
+            }
+            $calls->leaveAll($workspaceModel, $user);
+            $audit->record('member.access_revoked', $workspaceModel, $request->user(), ['member_id' => $user->id], $user, $request);
+            $ably->announce($workspaceModel->id, 'member.changed');
+        }
+
+        return response()->json(['ok' => true, 'access_revoked' => true]);
+    }
+
+    public function restoreAccess(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably)
+    {
+        $workspaceModel = $this->workspace($request);
+        $target = $this->managed($request, $user);
+
+        if ($target->access_revoked_at !== null) {
+            $target->update(['access_revoked_at' => null]);
+            $audit->record('member.access_restored', $workspaceModel, $request->user(), ['member_id' => $user->id], $user, $request);
+            // Keys of conversations that began while they were out.
+            $ably->announce($workspaceModel->id, 'keys.needed');
+            $ably->announce($workspaceModel->id, 'member.changed');
+        }
+
+        return response()->json(['ok' => true, 'access_revoked' => false]);
+    }
+
+    /** Someone else's membership that the person asking may close, reopen or reset. */
+    private function managed(Request $request, User $user): WorkspaceMember
+    {
+        $target = WorkspaceMember::query()
+            ->where('workspace_id', $this->workspace($request)->id)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        abort_if($target->user_id === $request->user()->id, 422, 'You cannot do this to yourself.');
+        abort_if($target->role === WorkspaceMember::OWNER, 422, 'This cannot be done to the owner.');
+        $this->assertStandsAbove($this->membership($request), $target);
+
+        return $target;
+    }
+
+    /** The same people who may remove someone: the owner, admins for members, and `people.remove` for members without extra access. */
+    private function assertStandsAbove(WorkspaceMember $actor, WorkspaceMember $target): void
+    {
+        abort_unless($actor->allows(Permissions::PEOPLE_REMOVE), 403, 'You do not have permission to do that.');
+        abort_if($actor->role !== WorkspaceMember::OWNER && $target->role !== WorkspaceMember::MEMBER, 403, 'Only the owner can do that to an admin.');
+        abort_if(! $actor->managesOffice() && $target->grantedPermissions() !== [], 403, 'Only the owner or an admin can do that to someone with extra access.');
+    }
+
     public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies, Letters $letters)
     {
         $block = (bool) ($request->validate(['block_on_machine' => ['sometimes', 'boolean']])['block_on_machine'] ?? true);
@@ -391,15 +502,7 @@ class MemberController extends ApiController
         $self = $actor->user_id === $user->id;
 
         if (! $self) {
-            if ($actor->role === WorkspaceMember::ADMIN && $target->role !== WorkspaceMember::MEMBER) {
-                abort(403, 'Admins can remove members.');
-            }
-            abort_unless($actor->allows(Permissions::PEOPLE_REMOVE), 403, 'You cannot remove that person.');
-            abort_if(
-                ! $actor->managesOffice() && ($target->role !== WorkspaceMember::MEMBER || $target->grantedPermissions() !== []),
-                403,
-                'Only the owner or an admin can remove someone with extra access.'
-            );
+            $this->assertStandsAbove($actor, $target);
         }
 
         $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies, $letters) {
