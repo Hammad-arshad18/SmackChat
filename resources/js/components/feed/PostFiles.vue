@@ -18,12 +18,19 @@ const shown = computed(() => pictures.value.slice(0, layout.value.shown));
 /** A picture that stands alone keeps its own shape; several share a frame. */
 const shape = computed(() => (layout.value.kind === 'one' ? { aspectRatio: String(frameRatio(shown.value[0].width, shown.value[0].height)) } : undefined));
 
+/** A picture that is taller or wider than its frame may be is shown whole in it. Cut to fit, a poster would lose its words. */
+const whole = computed(() => {
+    const [picture] = shown.value;
+    if (layout.value.kind !== 'one' || !picture.width || !picture.height) return false;
+
+    return Math.abs(picture.width / picture.height - frameRatio(picture.width, picture.height)) > 0.01;
+});
 const open = (file) => openFiles(props.slug, props.files, props.files.indexOf(file));
 </script>
 
 <template>
     <div class="feed-files">
-        <div v-if="shown.length" class="feed-grid" :class="layout.kind" :style="shape">
+        <div v-if="shown.length" class="feed-grid" :class="[layout.kind, { whole }]" :style="shape">
             <button
                 v-for="(file, index) in shown"
                 :key="file.ref"

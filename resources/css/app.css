@@ -16104,6 +16104,8 @@ body:has(.call-dock) .tock-button.right {
 }
 
 .feed-rail-pictures button {
+    position: relative;
+    overflow: hidden;
     aspect-ratio: 1;
     min-width: 0;
     border: 0;
@@ -16999,9 +17001,23 @@ body:has(.call-dock) .tock-button.right {
     background: var(--surface);
 }
 
+/*
+ * One picture fills the card from edge to edge, in its own shape. No largest height: with a shape
+ * and a height limit together, a browser makes the picture narrower to keep the shape, and a tall
+ * picture stood beside an empty strip. `frameRatio` already keeps it from being a tower.
+ */
 .feed-grid.one {
     grid-template-columns: minmax(0, 1fr);
-    max-height: 76vh;
+    width: 100%;
+}
+
+/* Taller or wider than a frame may be: shown whole on a dark ground, never with its edges cut off. */
+.feed-grid.one.whole .feed-picture {
+    background: #101318;
+}
+
+.feed-grid.one.whole .feed-picture img {
+    object-fit: contain;
 }
 
 .feed-grid.two {
@@ -17042,6 +17058,8 @@ body:has(.call-dock) .tock-button.right {
 
 .feed-picture {
     display: grid;
+    /* One cell as large as the frame: a picture that is "100% high" is then as high as the frame, not as the file. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;
@@ -17054,6 +17072,18 @@ body:has(.call-dock) .tock-button.right {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+/*
+ * The picture is laid over its frame, so that its height is the frame's. Left to itself it takes
+ * the height of the file, and a tall one showed only its top.
+ */
+.feed-grid-item .feed-picture,
+.feed-rail-pictures .feed-picture {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
 }
 
 .feed-grid-item .feed-picture img {
@@ -17518,10 +17548,6 @@ body:has(.call-dock) .tock-button.right {
 
     .feed-comments {
         padding: 12px 14px 14px;
-    }
-
-    .feed-grid.one {
-        max-height: 64vh;
     }
 }
 
