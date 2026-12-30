@@ -12,6 +12,7 @@ import {
     removeDownloadedLocalModel,
 } from '@/ai';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { ASSISTANT } from '@/lib/assistant';
 import AssetSettings from '@/components/AssetSettings.vue';
 import RecruitmentSettings from '@/components/RecruitmentSettings.vue';
@@ -366,7 +367,7 @@ async function saveProfile() {
 }
 
 async function uploadAvatar(event) {
-    const file = event.target.files?.[0];
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) {
         return;
@@ -404,7 +405,7 @@ async function removeAvatar() {
 }
 
 async function uploadLogo(event) {
-    const file = event.target.files?.[0];
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) {
         return;
@@ -599,7 +600,7 @@ async function deleteAccount() {
                                 <small>{{ auth.user.email }}</small>
                             </div>
                             <div class="settings-actions">
-                                <input ref="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Profile photo" hidden @change="uploadAvatar">
+                                <input ref="avatarInput" type="file" :accept="`image/jpeg,image/png,image/webp,image/gif,${HEIC_ACCEPT}`" aria-label="Profile photo" hidden @change="uploadAvatar">
                                 <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="avatarBusy" @click="avatarInput?.click()" />
                                 <Button v-if="auth.user.avatar_url" label="Remove" aria-label="Remove photo" size="small" severity="secondary" text :disabled="avatarBusy" @click="removeAvatar" />
                             </div>
@@ -896,7 +897,7 @@ async function deleteAccount() {
                                     <small>You are {{ roleWithArticle }} · {{ office.workspace.seats }} seats · {{ office.workspace.timezone }}</small>
                                 </div>
                                 <div v-if="office.can('workspace.manage')" class="settings-actions">
-                                    <input ref="logoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Company logo" hidden @change="uploadLogo">
+                                    <input ref="logoInput" type="file" :accept="`image/jpeg,image/png,image/webp,image/gif,${HEIC_ACCEPT}`" aria-label="Company logo" hidden @change="uploadLogo">
                                     <Button label="Upload company logo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="logoBusy" @click="logoInput?.click()" />
                                     <Button v-if="office.workspace.logo_url" label="Remove" aria-label="Remove company logo" size="small" severity="secondary" text :disabled="logoBusy" @click="removeLogo" />
                                 </div>

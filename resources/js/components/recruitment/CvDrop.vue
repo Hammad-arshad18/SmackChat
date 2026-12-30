@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { readCv } from '@/lib/cv';
 import { guessCandidate, SOURCES } from '@/lib/recruitment';
 import { CV_ACCEPT, uploadCandidateFile, useRecruitmentOptions } from '@/recruitment';
@@ -40,7 +41,7 @@ watch(visible, (on) => {
     chosen.value = props.opening?.ref ?? null;
 });
 async function take(list) {
-    const files = [...list];
+    const files = await withoutHeicToast(list, toast);
     const fits = files.filter((file) => TYPES.test(file.name) && file.size <= MAX_BYTES).slice(0, MOST - rows.value.length);
     if (fits.length < files.length) toast.add({ severity: 'warn', summary: 'Some files were left out', detail: `Use PDF, Word or picture files up to 10 MB, ${MOST} at a time.`, life: 5000 });
     reading.value = true;
@@ -52,10 +53,10 @@ async function take(list) {
 }
 function dropped(event) {
     over.value = false;
-    take(event.dataTransfer.files);
+    take([...event.dataTransfer.files]);
 }
 function picked(event) {
-    take(event.target.files);
+    take([...event.target.files]);
     event.target.value = '';
 }
 const remove = (row) => { rows.value = rows.value.filter((item) => item.id !== row.id); };
@@ -92,7 +93,7 @@ async function save() {
         <template #header><div class="dialog-title"><div><strong>Add CVs</strong><small>{{ opening ? `Each file becomes a candidate for ${opening.title}.` : 'Each file becomes a candidate.' }}</small></div></div></template>
         <div class="form-stack">
             <div :class="['recruit-drop', { over }]" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="dropped">
-                <input ref="picker" type="file" multiple class="sr-only" :accept="CV_ACCEPT" aria-label="Choose CVs" @change="picked">
+                <input ref="picker" type="file" multiple class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose CVs" @change="picked">
                 <i class="pi pi-upload" aria-hidden="true" />
                 <p>Drop CVs here, or <button type="button" class="text-link" @click="picker.click()">choose files</button></p>
                 <small>PDF, Word or pictures, up to 10 MB each. A PDF is read on this device to find the name, email and phone.</small>

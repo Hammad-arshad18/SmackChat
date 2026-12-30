@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import ApplicationCard from '@/components/recruitment/ApplicationCard.vue';
 import CandidateForm from '@/components/recruitment/CandidateForm.vue';
 import { readCv } from '@/lib/cv';
@@ -90,7 +91,7 @@ async function work(key, send, done) {
     }
 }
 async function upload(event) {
-    const [file] = event.target.files;
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     busy.value = 'file';
@@ -157,7 +158,7 @@ function remove() {
                     <section class="panel">
                         <header class="card-head"><h2>CV and files</h2>
                             <template v-if="candidate.can.edit">
-                                <input ref="picker" type="file" class="sr-only" :accept="CV_ACCEPT" aria-label="Choose a file" @change="upload">
+                                <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose a file" @change="upload">
                                 <span class="asset-actions">
                                     <Button label="Add CV" icon="pi pi-upload" size="small" severity="secondary" outlined :loading="busy === 'file'" @click="pick('cv')" />
                                     <Button label="Other file" size="small" severity="secondary" text :disabled="busy === 'file'" @click="pick('other')" />

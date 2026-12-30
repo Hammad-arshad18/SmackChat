@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import api, { errorText } from '@/api';
+import { acceptWithHeic, withoutHeicToast } from '@/lib/heic';
 import FeedEditor from '@/components/feed/FeedEditor.vue';
 import ScheduleTime from '@/components/feed/ScheduleTime.vue';
 import { documentKind, documentText, postBlock, scheduleLabel } from '@/lib/feed';
@@ -42,7 +43,11 @@ const most = computed(() => office.workspace.feed.max_files);
 const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 /** The chooser offers pictures or documents, by the button that opened it. Dropping and pasting take both. */
 const wantsPictures = ref(true);
-const accept = computed(() => Object.keys(feed.uploads.types).filter((extension) => PICTURES.includes(extension) === wantsPictures.value).map((extension) => `.${extension}`).join(','));
+const accept = computed(() => {
+    const list = Object.keys(feed.uploads.types).filter((extension) => PICTURES.includes(extension) === wantsPictures.value).map((extension) => `.${extension}`).join(',');
+
+    return wantsPictures.value ? acceptWithHeic(list) : list;
+});
 const firstName = computed(() => (auth.user?.name || '').split(' ')[0] || 'you');
 async function choose(pictures) {
     wantsPictures.value = pictures;
@@ -52,7 +57,9 @@ async function choose(pictures) {
 const block = computed(() => postBlock(files.value, most.value, Boolean(words.value)));
 const path = () => feed.path('/files');
 
-function add(list) {
+/** An iPhone's HEIC photo becomes a JPEG first: the feed, and its preview here, can show that. */
+async function add(chosen) {
+    const list = await withoutHeicToast(chosen, toast);
     for (const file of list) {
         const why = files.value.length >= most.value ? `A post takes ${most.value} files at most.` : refusal(file, feed.uploads.types, SUPPORTED);
         if (why) {

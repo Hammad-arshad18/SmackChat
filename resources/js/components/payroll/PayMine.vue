@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import MoneyField from '@/components/MoneyField.vue';
 import SlipLines from '@/components/payroll/SlipLines.vue';
 import { currencies, labelOf, LOAN_KINDS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
@@ -15,6 +16,12 @@ import { shortDay } from '@/lib/employees';
 const office = useOfficeStore();
 const ui = useUiStore();
 const toast = useToast();
+/** An iPhone's HEIC photo of a receipt is kept as a JPEG. */
+async function pickReceipt(event) {
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
+    event.target.value = '';
+    claim.receipt = file || null;
+}
 const confirm = useConfirm();
 const data = ref(null);
 const failed = ref('');
@@ -220,7 +227,7 @@ function openReceipt(row) {
                 <div class="field"><label for="claim-description">What for (optional)</label><InputText id="claim-description" v-model="claim.description" maxlength="500" placeholder="Taxi to the client" fluid /></div>
                 <div class="field">
                     <span class="form-label">Receipt{{ data.receipt_required ? '' : ' (optional)' }}</span>
-                    <input ref="receiptInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" aria-label="Receipt" hidden @change="claim.receipt = $event.target.files[0] || null; $event.target.value = ''">
+                    <input ref="receiptInput" type="file" :accept="`.pdf,.jpg,.jpeg,.png,.webp,${HEIC_ACCEPT}`" aria-label="Receipt" hidden @change="pickReceipt">
                     <div class="receipt-pick">
                         <Button :label="claim.receipt ? 'Choose another' : 'Add photo or PDF'" icon="pi pi-camera" size="small" severity="secondary" outlined type="button" @click="receiptInput?.click()" />
                         <span v-if="claim.receipt" class="fine">{{ claim.receipt.name }}</span>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { readCv } from '@/lib/cv';
 import { guessCandidate, SOURCES } from '@/lib/recruitment';
 import { CV_ACCEPT, uploadCandidateFile, useRecruitmentOptions } from '@/recruitment';
@@ -35,7 +36,7 @@ watch(visible, (on) => {
 });
 /** Only what is still empty is filled in: what someone typed stays. */
 async function chose(event) {
-    const [file] = event.target.files;
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     reading.value = true;
@@ -74,7 +75,7 @@ async function save() {
         <template #header><div class="dialog-title"><div><strong>{{ candidate ? candidate.name : 'Add a candidate' }}</strong><small>{{ candidate ? 'Their details' : opening ? `For ${opening.title}` : 'One profile for each person, whatever they apply for.' }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
             <div v-if="!candidate" class="recruit-cv-pick">
-                <input ref="picker" type="file" class="sr-only" :accept="CV_ACCEPT" aria-label="Choose a CV" @change="chose">
+                <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose a CV" @change="chose">
                 <Button :label="cv ? 'Choose another CV' : 'Choose their CV'" icon="pi pi-file" type="button" size="small" severity="secondary" outlined :loading="reading" @click="picker.click()" />
                 <span class="fine">{{ cv ? cv.file.name : 'A PDF is read here to fill in the name and contacts. Check them.' }}</span>
             </div>

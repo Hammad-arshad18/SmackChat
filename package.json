@@ -29,6 +29,7 @@
         "@tiptap/vue-3": "^3.34.0",
         "ably": "^2.30.0",
         "dynaura": "^0.2.2",
+        "heic-to": "^1.6.7",
         "pdfjs-dist": "^6.5.438",
         "pinia": "^4.1.0",
         "primeicons": "^8.0.2",

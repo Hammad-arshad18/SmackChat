@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import MoneyField from '@/components/MoneyField.vue';
 import { EMPLOYMENT_TYPES, labelOf } from '@/lib/employees';
 import { currencies, payMoney } from '@/lib/payroll';
@@ -75,8 +76,8 @@ watch(visible, async (on) => {
     await loadOptions();
     if (!offer?.currency && options.value?.currency) form.currency = options.value.currency;
 });
-function chose(event) {
-    const [file] = event.target.files;
+async function chose(event) {
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
@@ -166,7 +167,7 @@ async function save() {
 
                     <div v-if="amounts" class="recruit-mail-part">
                         <strong>Offer letter (optional)</strong>
-                        <input ref="picker" type="file" class="sr-only" :accept="CV_ACCEPT" aria-label="Choose the offer letter" @change="chose">
+                        <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose the offer letter" @change="chose">
                         <div class="recruit-cv-pick">
                             <Button :label="form.letter || kept ? 'Choose another file' : 'Attach the offer letter'" icon="pi pi-paperclip" type="button" size="small" severity="secondary" outlined @click="picker.click()" />
                             <span v-if="form.letter" class="fine">{{ form.letter.name }} <button type="button" class="text-link" @click="form.letter = null">Remove</button></span>

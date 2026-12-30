@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import api, { errorText } from '@/api';
+import { withoutHeic } from '@/lib/heic';
 import { DOCUMENT_ACCEPT, DOCUMENT_CATEGORIES, DOCUMENT_SUPPORTED, DOCUMENT_TYPES, isPicture, MOST_AT_ONCE, nameOf } from '@/lib/documents';
 import { sizeLabel } from '@/lib/files';
 import { refusal } from '@/lib/uploads';
@@ -55,8 +56,10 @@ function stay() {
 onBeforeRouteLeave(stay);
 onBeforeRouteUpdate(stay);
 
-function add(files) {
+/** An iPhone's HEIC photo is added as a JPEG. */
+async function add(chosen) {
     problem.value = '';
+    const files = await withoutHeic(chosen, { onProblem: (file, why) => { problem.value = `${file.name}: ${why}`; } });
     for (const file of files) {
         const why = rows.value.length >= MOST_AT_ONCE ? `Up to ${MOST_AT_ONCE} documents at a time. Add the rest after these.` : refusal(file, DOCUMENT_TYPES, DOCUMENT_SUPPORTED);
         if (why) {

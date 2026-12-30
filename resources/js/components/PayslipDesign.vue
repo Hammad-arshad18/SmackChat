@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } f
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { ASSISTANT } from '@/lib/assistant';
 import { firstPage, isPdf, PdfError } from '@/lib/pdf';
 import { useOfficeStore } from '@/stores/office';
@@ -70,7 +71,7 @@ async function run(key, action) {
 /* ---- the letterhead ---- */
 
 async function pick(event) {
-    const file = event.target.files?.[0];
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     if (/\.(docx?|odt|pages)$/i.test(file.name)) {
@@ -165,7 +166,7 @@ function remove(row) {
                 <h2>Payslip design</h2>
                 <p>Put payslips on your own letterhead. Colours, margins and style are fitted to it{{ ai?.enabled ? `, by ${ai.provider} if you like` : '' }}, and you see it before it is used.</p>
             </div>
-            <input ref="picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" aria-label="Letterhead" hidden @change="pick">
+            <input ref="picker" type="file" :accept="`.pdf,.jpg,.jpeg,.png,.doc,.docx,${HEIC_ACCEPT}`" aria-label="Letterhead" hidden @change="pick">
             <Button v-if="data" :label="used ? 'New letterhead' : 'Upload letterhead'" icon="pi pi-upload" size="small" :severity="used ? 'secondary' : undefined" :outlined="!!used" :loading="busy === 'upload'" @click="picker.click()" />
         </header>
         <p v-if="failed">{{ failed }} <Button label="Try again" size="small" text @click="load" /></p>

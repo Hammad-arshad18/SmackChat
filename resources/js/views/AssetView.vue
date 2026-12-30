@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { useAssetRefresh } from '@/assets';
 import AssetForm from '@/components/assets/AssetForm.vue';
 import GatePassForm from '@/components/assets/GatePassForm.vue';
@@ -130,11 +131,11 @@ function remove() {
 const photoUrl = (file) => `/api${base.value}/files/${file.ref}`;
 function choose(kind) {
     pickKind.value = kind;
-    picker.value.accept = kind === 'photo' ? 'image/jpeg,image/png,image/webp' : '.pdf,.jpg,.jpeg,.png,.webp';
+    picker.value.accept = `${kind === 'photo' ? 'image/jpeg,image/png,image/webp' : '.pdf,.jpg,.jpeg,.png,.webp'},${HEIC_ACCEPT}`;
     picker.value.click();
 }
 async function upload(event) {
-    const file = event.target.files?.[0];
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     uploading.value = pickKind.value;
