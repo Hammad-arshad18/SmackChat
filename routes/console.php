@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('smackchat:prune-history')->daily();
+Schedule::command('smackchat:prune-candidates')->dailyAt('03:30');
 Schedule::command('smackchat:backup')->dailyAt('02:15');
 Schedule::command('smackchat:sweep-calls')->everyMinute();
 Schedule::command('smackchat:close-polls')->everyMinute();

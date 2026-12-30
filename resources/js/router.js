@@ -132,6 +132,21 @@ const router = createRouter({
                     meta: { title: 'Supplies request — SmackChat', supplies: true },
                 },
                 {
+                    path: 'recruitment',
+                    component: () => import('@/views/RecruitmentView.vue'),
+                    meta: { title: 'Recruitment — SmackChat', recruitment: true },
+                },
+                {
+                    path: 'recruitment/openings/:opening',
+                    component: () => import('@/views/JobOpeningView.vue'),
+                    meta: { title: 'Job opening — SmackChat', recruitment: true, needs: 'recruitment.view' },
+                },
+                {
+                    path: 'recruitment/candidates/:candidate',
+                    component: () => import('@/views/CandidateView.vue'),
+                    meta: { title: 'Candidate — SmackChat', recruitment: true, needs: 'recruitment.view' },
+                },
+                {
                     path: 'hr',
                     component: () => import('@/views/HrView.vue'),
                     meta: { title: 'HR — SmackChat', hr: true },

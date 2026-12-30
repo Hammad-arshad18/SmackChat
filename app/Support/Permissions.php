@@ -82,6 +82,15 @@ final class Permissions
 
     public const HR_SETUP = 'hr.setup';
 
+    public const RECRUITMENT_VIEW = 'recruitment.view';
+
+    public const RECRUITMENT_MANAGE = 'recruitment.manage';
+
+    /** In OWNER_GIVES: what the company offers someone is what they will earn. */
+    public const RECRUITMENT_OFFERS = 'recruitment.offers';
+
+    public const RECRUITMENT_SETUP = 'recruitment.setup';
+
     /** Only asked for when the company lets chosen people post. */
     public const FEED_POST = 'feed.post';
 
@@ -106,6 +115,7 @@ final class Permissions
         self::PAYROLL_EXPORT,
         self::PAYROLL_SETUP,
         self::PAYROLL_REQUESTS,
+        self::RECRUITMENT_OFFERS,
     ];
 
     public const ALL = [
@@ -137,6 +147,9 @@ final class Permissions
         self::HR_LETTERS,
         self::HR_OFFBOARDING,
         self::HR_SETUP,
+        self::RECRUITMENT_VIEW,
+        self::RECRUITMENT_MANAGE,
+        self::RECRUITMENT_SETUP,
         self::FEED_POST,
         self::FEED_MODERATE,
         self::FEED_SETUP,
@@ -163,6 +176,8 @@ final class Permissions
         // Both are made from what the employee record says.
         self::HR_LETTERS => self::EMPLOYEES_VIEW,
         self::HR_OFFBOARDING => self::EMPLOYEES_VIEW,
+        self::RECRUITMENT_MANAGE => self::RECRUITMENT_VIEW,
+        self::RECRUITMENT_OFFERS => self::RECRUITMENT_VIEW,
     ];
 
     /**

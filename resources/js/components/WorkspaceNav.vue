@@ -43,6 +43,8 @@ const links = computed(() => [
     // Someone who has nothing of the company's and does not manage it has nothing to see there.
     ...(office.workspace.assets?.enabled && (office.can('assets.view') || office.workspace.assets.mine) ? [{ key: 'assets', label: 'Assets', icon: 'pi pi-box', to: `/w/${office.slug}/assets`, count: office.workspace.assets.waiting, countLabel: 'to look at' }] : []),
     ...(office.workspace.supplies?.enabled ? [{ key: 'supplies', label: 'Supplies', icon: 'pi pi-shopping-bag', to: `/w/${office.slug}/supplies`, count: office.workspace.supplies.waiting, countLabel: 'to confirm as received' }] : []),
+    // For recruiters, and for a colleague while they have someone to interview.
+    ...(office.workspace.recruitment?.enabled && (office.workspace.recruitment.sees || office.workspace.recruitment.mine) ? [{ key: 'recruitment', label: 'Recruitment', icon: 'pi pi-user-plus', to: `/w/${office.slug}/recruitment`, count: office.workspace.recruitment.waiting, countLabel: 'interviews waiting for your feedback' }] : []),
     { key: 'schedule', label: 'Schedule', icon: 'pi pi-calendar', to: `/w/${office.slug}/hours` },
     { key: 'people', label: 'People', icon: 'pi pi-users', to: `/w/${office.slug}/members` },
     ...(office.workspace.assistant?.enabled ? [{ key: 'assistant', label: ASSISTANT, icon: 'tock-icon', to: `/w/${office.slug}/assistant` }] : []),

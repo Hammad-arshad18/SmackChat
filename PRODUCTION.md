@@ -143,6 +143,11 @@ business decisions that cannot live in the repository. Work top to bottom.
   before using them, and have the steps for end-of-service pay in Payroll checked against your law.
 - **Supplies** — off until the owner or an admin turns it on in **Settings → Supplies**. Nothing is
   needed in `.env`. The owner chooses who approves; set the prefix and next number before the first request.
+- **Recruitment** — off until the owner or an admin turns it on in **Settings → Features**. Nothing is
+  needed in `.env`. CVs go to the company's bucket. Candidates are emailed through this server's
+  mailer with the recruiter as `Reply-To`, so check that mail is delivered before relying on it.
+  The scheduler deletes people who were not hired after the time set in **Settings → Recruitment**
+  (`php artisan smackchat:prune-candidates`, each night; a year at first).
 - **Feed** — off until the owner or an admin turns it on in **Settings → Features**. Nothing is
   needed in `.env`. Its pictures and documents go to the company's bucket like chat files; without
   one that browsers can reach, each picture is a request to this server, so connect a bucket and let
@@ -220,6 +225,12 @@ business decisions that cannot live in the repository. Work top to bottom.
   deletes their account. Say so in your DPA.
 - Supplies requests keep the names of who asked, approved, paid, issued and received, also after one of
   them deletes their account. Say so in your DPA.
+- Recruitment keeps data about people who are not users: candidates' names, contacts, CVs, what
+  interviewers thought of them and what was offered. They are told of none of it by SmackChat, so
+  your own privacy notice for applicants has to say so, with how long you keep it. When the assistant
+  is on and a recruiter asks it to read a CV, the text of that CV goes to the company's AI provider
+  without the name, emails, phone numbers, links and location; a street address inside the text can
+  remain. Say so in your DPA and in the notice for applicants.
 - Posts and comments on the feed are encrypted at rest and readable by the server, unlike chat
   messages. Posts stay until someone deletes them. When the
   assistant is on, a post that someone asks it to help write goes to the company's AI provider, without
