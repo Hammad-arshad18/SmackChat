@@ -210,10 +210,13 @@ class PayrollAccessTest extends TestCase
         $this->assertSame(0, Notice::query()->where('user_id', $this->owner->id)->whereNull('read_at')->count());
     }
 
-    public function test_the_assistant_has_no_tool_for_payroll(): void
+    /** What it has of pay is in AssistantModulesTest: one's own payslips and requests. Nothing here reads anyone else's. */
+    public function test_the_assistant_has_no_tool_for_payroll_itself(): void
     {
         $source = file_get_contents((new \ReflectionClass(Toolbox::class))->getFileName());
-        $this->assertDoesNotMatchRegularExpression('/pay(roll|slip)|salary|_loan|expense/i', $source);
+        $this->assertDoesNotMatchRegularExpression('/payroll\.|bank (detail|account)|pay_terms|deduction|settlement|_runs?\b/i', $source);
+        preg_match_all("/'((?:get|find|list|suggest)_[a-z_]+)' => \\[/", $source, $tools);
+        $this->assertSame(['get_my_pay', 'get_my_payslip', 'suggest_loan_request'], array_values(array_filter($tools[1], fn (string $tool) => preg_match('/pay|loan/', $tool) === 1)));
     }
 
     public function test_deleting_an_account_leaves_the_payslips_and_takes_the_rest(): void

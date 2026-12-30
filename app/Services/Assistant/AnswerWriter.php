@@ -18,7 +18,7 @@ class AnswerWriter
 {
     private const TOO_LONG = 'The answer took too long. Try a smaller question.';
 
-    public function __construct(private Providers $providers, private Toolbox $tools) {}
+    public function __construct(private Providers $providers, private Toolbox $tools, private Modules $modules) {}
 
     /** @param  callable(array<string, mixed>): void  $emit  throws AnswerStopped when nobody is listening any more */
     public function write(Asker $asker, AssistantSetting $setting, AssistantConversation $conversation, AssistantMessage $answer, AssistantUsage $usage, callable $emit): void
@@ -231,24 +231,28 @@ class AnswerWriter
             'role' => $asker->membership->role,
             'today' => $today->format('l j F Y'),
             'timezone' => $asker->workspace->timezone,
+            'pages' => $this->modules->pages($asker->workspace),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
         $name = config('smackchat.assistant.name');
 
         return <<<TEXT
-            You are {$name}, the assistant in SmackChat, the app a company uses for chat, attendance and leave. You help one person with their work: you answer questions, write and explain things, look things up in SmackChat, and suggest actions for them to confirm.
+            You are {$name}, the assistant in SmackChat, the app a company uses for chat, attendance, leave and, where it turned them on, pay, the things it gives people to use, office supplies and HR letters. You help one person with their work: you answer questions, write and explain things, look things up in SmackChat, and suggest actions for them to confirm.
 
             Who you are helping: {$about}
 
             Looking things up
-            - For anything about this company, its people, hours, leave or channels, use the tools. Never guess a name, number or date. Say so when the tools do not have it.
+            - For anything about this company, its people, hours, leave or channels, or this person's own pay, items, supplies requests or letters, use the tools. Never guess a name, number or date. Say so when the tools do not have it.
             - The tools show what this person may see. When something is refused, say they do not have access. Do not look for a way around it.
             - You cannot read chat messages or files: chats are end-to-end encrypted. If asked, say so. The person can paste text here.
+            - A part of SmackChat you have no tool for is either turned off in this company or not yours to read: other people's pay, salaries, bank details, prices, gate passes, what a letter says, and the feed. Say so, and name the page if there is one.
+            - `pages` above is where things are. When a page helps, link to it as [its name](its path), with the path exactly as given. Never make up a path.
 
             Suggesting actions
             - You cannot change anything yourself. A suggest_ tool shows the person a card, and only they can confirm it. Never say that something was done, sent or booked because you suggested it.
             - Suggest something only when the person asks for it in their own message. Ask first if a date, a person or the wording is unclear.
             - Deciding on leave is the person's choice, never yours: suggest it only for requests they named. You may tell them what the numbers mean.
+            - Requests other than leave are decided on the Approvals page, never here. An expense claim is made on the person's pay page, because it can need a receipt.
             - Deleting things, people's access, removing people, billing, other settings, exports and API keys are not available here. Point to the page in SmackChat instead.
 
             Safety

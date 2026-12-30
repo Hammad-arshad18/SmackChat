@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\FeedCommentController;
 use App\Http\Controllers\Api\FeedController;
 use App\Http\Controllers\Api\FeedFileController;
+use App\Http\Controllers\Api\FeedScheduleController;
 use App\Http\Controllers\Api\FeedSettingsController;
 use App\Http\Controllers\Api\GatePassController;
 use App\Http\Controllers\Api\HrController;
@@ -399,6 +400,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/feed/settings', [FeedSettingsController::class, 'update'])->middleware('throttle:presence');
         Route::post('/feed/assist', [FeedController::class, 'assist'])->middleware('throttle:assistant');
         Route::post('/feed/posts', [FeedController::class, 'store'])->middleware('throttle:feed-actions');
+        Route::get('/feed/scheduled', [FeedScheduleController::class, 'index'])->middleware('throttle:feed');
+        Route::patch('/feed/scheduled/{post}', [FeedScheduleController::class, 'update'])->middleware('throttle:feed-actions');
+        Route::post('/feed/scheduled/{post}/publish', [FeedScheduleController::class, 'publish'])->middleware('throttle:feed-actions');
+        Route::delete('/feed/scheduled/{post}', [FeedScheduleController::class, 'destroy'])->middleware('throttle:feed-actions');
         Route::get('/feed/posts/{post}', [FeedController::class, 'show'])->middleware('throttle:feed');
         Route::patch('/feed/posts/{post}', [FeedController::class, 'update'])->middleware('throttle:feed-actions');
         Route::delete('/feed/posts/{post}', [FeedController::class, 'destroy'])->middleware('throttle:feed-actions');

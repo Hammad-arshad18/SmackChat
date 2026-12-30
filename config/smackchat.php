@@ -102,6 +102,12 @@ return [
         'mentions' => 20,
         // A deleted post stays this long as a mark, so a tab that was closed meanwhile drops it too.
         'tombstone_days' => 30,
+        // Posts one person can have waiting for their time, and how far ahead that time can be.
+        'scheduled_most' => 20,
+        'schedule_days' => 365,
+        // A post whose time went by this long ago (the feed was off, the server was away) is not
+        // posted by itself any more: old news would arrive as new. Its author decides.
+        'schedule_grace_minutes' => 60,
     ],
 
     // Huddles. The free (standard) plan is one-to-one; the archive plan adds

@@ -333,7 +333,7 @@ class AuthController extends ApiController
             'feed_posts' => FeedPost::query()
                 ->with('files:id,feed_post_id,original_name')
                 ->where('user_id', $user->id)
-                ->shown()
+                ->whereNull('deleted_at')
                 ->orderBy('id')
                 ->get()
                 ->map(fn (FeedPost $post) => [
@@ -341,6 +341,8 @@ class AuthController extends ApiController
                     'text' => $post->text(),
                     'files' => $post->files->pluck('original_name'),
                     'created_at' => $post->created_at?->toIso8601String(),
+                    // Written and not posted yet.
+                    'scheduled_for' => $post->publish_at?->toIso8601String(),
                 ]),
             'feed_comments' => FeedComment::query()
                 ->where('user_id', $user->id)

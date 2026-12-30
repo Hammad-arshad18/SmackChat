@@ -6,6 +6,7 @@ use App\Models\FeedComment;
 use App\Models\FeedFile;
 use App\Models\FeedPost;
 use App\Models\FeedReaction;
+use App\Models\FeedSetting;
 use App\Models\FeedUpload;
 use App\Models\User;
 use App\Models\Workspace;
@@ -14,6 +15,7 @@ use App\Services\AuditLogger;
 use App\Services\FileStore;
 use App\Support\FeedDocument;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,12 +33,22 @@ class FeedPosts
      *
      * @param  array<string, mixed>|null  $document  as the editor made it
      * @param  list<int>  $fileIds  in the order they are shown
+     * @param  Carbon|null  $publishAt  not now but then: until that time only its author sees it, and nobody is told
      * @return array{FeedPost, bool} the post, and whether it was there already
      */
-    public function create(Workspace $workspace, User $by, ?array $document, array $fileIds, ?string $clientId): array
+    public function create(Workspace $workspace, User $by, ?array $document, array $fileIds, ?string $clientId, ?Carbon $publishAt = null): array
     {
         if ($clientId && $known = $this->sentBefore($workspace, $by, $clientId)) {
             return [$known, true];
+        }
+
+        if ($publishAt) {
+            $this->assertTime($publishAt);
+            $most = (int) config('smackchat.feed.scheduled_most');
+
+            if ($this->waitingOf($workspace, $by)->count() >= $most) {
+                throw ValidationException::withMessages(['publish_at' => 'You have '.$most.' posts scheduled. Post or delete one first.']);
+            }
         }
 
         ['document' => $document, 'mentions' => $mentions] = $this->said($workspace, $document);
@@ -46,7 +58,7 @@ class FeedPosts
         }
 
         try {
-            $post = DB::transaction(function () use ($workspace, $by, $document, $fileIds, $mentions, $clientId) {
+            $post = DB::transaction(function () use ($workspace, $by, $document, $fileIds, $mentions, $clientId, $publishAt) {
                 $post = FeedPost::query()->create([
                     'workspace_id' => $workspace->id,
                     'user_id' => $by->id,
@@ -54,6 +66,7 @@ class FeedPosts
                     'body' => $document ? json_encode($document) : null,
                     'mentions' => $mentions ?: null,
                     'client_id' => $clientId,
+                    'publish_at' => $publishAt,
                 ]);
 
                 foreach ($fileIds as $position => $id) {
@@ -81,10 +94,140 @@ class FeedPosts
             throw $exception;
         }
 
+        // One that waits is told of when it is posted.
+        if (! $publishAt) {
+            $this->notices->mentionedInPost($workspace, $post, array_column($mentions, 'id'), $by);
+            $this->notices->posted($workspace);
+        }
+
+        return [$post, false];
+    }
+
+    /**
+     * A person's own posts that wait for their time, the next one first.
+     *
+     * @return Collection<int, FeedPost>
+     */
+    public function waitingOf(Workspace $workspace, User $by): Collection
+    {
+        return FeedPost::query()->where('workspace_id', $workspace->id)->where('user_id', $by->id)->waiting()->orderBy('publish_at')->orderBy('id')->get();
+    }
+
+    /**
+     * Other words, another time, or both, for a post that still waits. Its files stay as they are.
+     *
+     * @param  array{document?: array<string, mixed>|null, publish_at?: Carbon}  $changes
+     */
+    public function reschedule(Workspace $workspace, FeedPost $post, array $changes): FeedPost
+    {
+        if (isset($changes['publish_at'])) {
+            $this->assertTime($changes['publish_at']);
+        }
+
+        $said = array_key_exists('document', $changes) ? $this->said($workspace, $changes['document']) : null;
+
+        if ($said && $said['document'] === null && ! FeedFile::query()->where('feed_post_id', $post->id)->exists()) {
+            throw ValidationException::withMessages(['document' => 'A post without pictures or documents needs words.']);
+        }
+
+        return DB::transaction(function () use ($post, $changes, $said) {
+            $post = $this->lockedWaiting($post->id);
+            $post->update([
+                ...($said ? ['body' => $said['document'] ? json_encode($said['document']) : null, 'mentions' => $said['mentions'] ?: null] : []),
+                ...(isset($changes['publish_at']) ? ['publish_at' => $changes['publish_at']] : []),
+            ]);
+
+            return $post;
+        });
+    }
+
+    /**
+     * Its time has come, or its author did not want to wait. It becomes a new post, made now: the
+     * feed is in the order of its ids, and an old one would appear below what people have read
+     * and never be counted as new. The people it names are looked up again: some may have left.
+     */
+    public function publish(Workspace $workspace, FeedPost $waiting, User $by): FeedPost
+    {
+        [$post, $mentions] = DB::transaction(function () use ($workspace, $waiting, $by) {
+            $waiting = $this->lockedWaiting($waiting->id);
+            ['document' => $document, 'mentions' => $mentions] = $this->said($workspace, $waiting->document());
+
+            $post = FeedPost::query()->create([
+                'workspace_id' => $workspace->id,
+                'user_id' => $by->id,
+                'author_name' => $by->name,
+                'body' => $document ? json_encode($document) : null,
+                'mentions' => $mentions ?: null,
+            ]);
+            FeedFile::query()->where('feed_post_id', $waiting->id)->update(['feed_post_id' => $post->id]);
+            $waiting->delete();
+
+            // Only now: two posts of one person cannot have the same one.
+            if ($waiting->client_id) {
+                $post->update(['client_id' => $waiting->client_id]);
+            }
+
+            return [$post, $mentions];
+        });
+
         $this->notices->mentionedInPost($workspace, $post, array_column($mentions, 'id'), $by);
         $this->notices->posted($workspace);
 
-        return [$post, false];
+        return $post;
+    }
+
+    /** A post that waits is taken back. Nobody saw it, so nobody has to hear of it. Its files go after the response. */
+    public function unschedule(FeedPost $post): void
+    {
+        DB::transaction(fn () => $this->lockedWaiting($post->id)->update(FeedPost::goneValues()));
+
+        defer(fn () => $this->files->discardOf($post));
+    }
+
+    /**
+     * Posts whose time has come, each by its author if they may still post. One whose time went by
+     * too long ago stays where it is: its author decides. One of someone who left the company goes.
+     *
+     * @return int how many were posted
+     */
+    public function publishDue(): int
+    {
+        FeedPost::query()
+            ->waiting()
+            ->where('publish_at', '<=', now())
+            ->whereNotExists(fn ($member) => $member->from('workspace_members')->whereColumn('workspace_members.workspace_id', 'feed_posts.workspace_id')->whereColumn('workspace_members.user_id', 'feed_posts.user_id'))
+            ->limit(200)
+            ->get()
+            ->each(fn (FeedPost $post) => rescue(fn () => $this->unschedule($post)));
+
+        $due = FeedPost::query()
+            ->waiting()
+            ->whereBetween('publish_at', [now()->subMinutes((int) config('smackchat.feed.schedule_grace_minutes')), now()])
+            ->orderBy('publish_at')
+            ->orderBy('id')
+            ->limit(200)
+            ->get();
+        $workspaces = Workspace::query()->findMany($due->pluck('workspace_id')->unique())->keyBy('id');
+        $authors = User::query()->findMany($due->pluck('user_id')->unique())->keyBy('id');
+        $feed = app(Feed::class);
+        $posted = 0;
+
+        foreach ($due as $post) {
+            $workspace = $workspaces->get($post->workspace_id);
+            $by = $authors->get($post->user_id);
+            $settings = $workspace ? FeedSetting::for($workspace) : null;
+            $member = $workspace && $by ? WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $by->id)->withAccess()->first() : null;
+
+            // The feed is off, or they may not post any more: it waits, and after a while it is theirs to decide.
+            if (! $settings?->enabled || ! $member || ! $feed->canPost($settings, $member)) {
+                continue;
+            }
+
+            // One that fails must not hold back the others.
+            $posted += (int) (rescue(fn () => $this->publish($workspace, $post, $by)) !== null);
+        }
+
+        return $posted;
     }
 
     /**
@@ -386,9 +529,30 @@ class FeedPosts
         return FeedDocument::clean($document, $people, (int) config('smackchat.feed.caption'));
     }
 
+    /** Posted or still waiting: either way it was made. */
     private function sentBefore(Workspace $workspace, User $by, string $clientId): ?FeedPost
     {
-        return FeedPost::query()->where('workspace_id', $workspace->id)->where('user_id', $by->id)->where('client_id', $clientId)->shown()->first();
+        return FeedPost::query()->where('workspace_id', $workspace->id)->where('user_id', $by->id)->where('client_id', $clientId)->whereNull('deleted_at')->first();
+    }
+
+    /** Still to come, and not further away than a company plans. */
+    private function assertTime(Carbon $at): void
+    {
+        $days = (int) config('smackchat.feed.schedule_days');
+
+        if ($at->lte(now())) {
+            throw ValidationException::withMessages(['publish_at' => 'Choose a time that is still to come.']);
+        }
+
+        if ($at->gt(now()->addDays($days))) {
+            throw ValidationException::withMessages(['publish_at' => 'A post can be scheduled up to '.$days.' days ahead.']);
+        }
+    }
+
+    /** A post that waits, held until the change around it is done. Posted meanwhile, it is not there any more. */
+    private function lockedWaiting(int $postId): FeedPost
+    {
+        return FeedPost::query()->whereKey($postId)->waiting()->lockForUpdate()->first() ?? abort(404, 'That post is not waiting any more.');
     }
 
     /** @return Collection<int, FeedPost> */

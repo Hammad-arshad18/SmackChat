@@ -205,10 +205,10 @@ function removeKey(item) {
                 </div>
             </header>
             <ul class="assistant-rules">
-                <li><i class="pi pi-eye" aria-hidden="true" /><span><strong>It sees what the person asking may see.</strong> A member cannot get a coworker's attendance through it.</span></li>
-                <li><i class="pi pi-check-square" aria-hidden="true" /><span><strong>It changes nothing by itself.</strong> Clocking in, leave, messages, channels and a status wait for the person's click.</span></li>
-                <li><i class="pi pi-ban" aria-hidden="true" /><span><strong>It cannot delete, remove people, or touch access, billing, storage or keys.</strong> It has no way into the database or the server.</span></li>
-                <li><i class="pi pi-send" aria-hidden="true" /><span><strong>Questions and what is looked up for them go to {{ provider.company }}.</strong> That can include names, hours and leave. Never chat messages, ID numbers, addresses or leave reasons, unless someone types them in.</span></li>
+                <li><i class="pi pi-eye" aria-hidden="true" /><span><strong>It sees what the person asking may see.</strong> A member cannot get a coworker's attendance through it. Of pay, assets, supplies and HR letters it only ever reads the person's own, whoever asks.</span></li>
+                <li><i class="pi pi-check-square" aria-hidden="true" /><span><strong>It changes nothing by itself.</strong> Clocking in, leave, messages, channels, a status, a request for a loan, supplies or a letter, and a problem with an item wait for the person's click.</span></li>
+                <li><i class="pi pi-ban" aria-hidden="true" /><span><strong>It cannot delete, remove people, or touch access, billing, storage or keys.</strong> It decides on nothing but leave, and has no way into anyone else's pay, the database or the server.</span></li>
+                <li><i class="pi pi-send" aria-hidden="true" /><span><strong>Questions and what is looked up for them go to {{ provider.company }}.</strong> That can include names, hours and leave, and a person's own payslip amounts, items, requests and unread notifications when they ask about them. Never chat messages, ID numbers, addresses, bank details or leave reasons, unless someone types them in.</span></li>
             </ul>
         </section>
     </template>
