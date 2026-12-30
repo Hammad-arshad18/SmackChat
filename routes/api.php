@@ -40,6 +40,7 @@ use App\Http\Controllers\Api\MobileServerController;
 use App\Http\Controllers\Api\MyPayController;
 use App\Http\Controllers\Api\NativePushController;
 use App\Http\Controllers\Api\NoticeController;
+use App\Http\Controllers\Api\OfferAnswerController;
 use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\PayRequestsController;
 use App\Http\Controllers\Api\PayrollController;
@@ -50,6 +51,7 @@ use App\Http\Controllers\Api\PollController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
+use App\Http\Controllers\Api\RecruitmentAssistController;
 use App\Http\Controllers\Api\RecruitmentSettingsController;
 use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\StorageSettingsController;
@@ -66,6 +68,9 @@ Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->midd
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 Route::get('/invitations/{token}', [InvitationController::class, 'show']);
 Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept']);
+// A candidate answers an offer with the link from the email. They have no account, so the link is all there is.
+Route::get('/offers/{token}', [OfferAnswerController::class, 'show'])->middleware('throttle:login');
+Route::post('/offers/{token}', [OfferAnswerController::class, 'store'])->middleware('throttle:login');
 
 // Native app: same checks as the routes above, but a bearer token instead of
 // a cookie session. Registration starts at /register like the browser.
@@ -403,6 +408,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/settings', [RecruitmentSettingsController::class, 'show']);
             Route::put('/settings', [RecruitmentSettingsController::class, 'update'])->middleware('throttle:presence');
             Route::get('/options', [JobOpeningController::class, 'options']);
+            Route::post('/assist', [RecruitmentAssistController::class, 'store'])->middleware('throttle:assistant');
             Route::get('/openings', [JobOpeningController::class, 'index']);
             Route::post('/openings', [JobOpeningController::class, 'store'])->middleware('throttle:presence');
             Route::get('/openings/{opening}', [JobOpeningController::class, 'show']);
@@ -427,6 +433,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('/applications/{application}/note', [JobApplicationController::class, 'note'])->middleware('throttle:messages');
             Route::post('/applications/{application}/offer', [JobApplicationController::class, 'offer'])->middleware('throttle:presence');
             Route::post('/applications/{application}/offer/answer', [JobApplicationController::class, 'answer'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/offer/send', [JobApplicationController::class, 'sendOffer'])->middleware('throttle:presence');
             Route::post('/applications/{application}/hire', [JobApplicationController::class, 'hire'])->middleware('throttle:presence');
             Route::post('/applications/{application}/screen', [JobApplicationController::class, 'screen'])->middleware('throttle:assistant');
             Route::post('/applications/{application}/interviews', [InterviewController::class, 'store'])->middleware('throttle:presence');

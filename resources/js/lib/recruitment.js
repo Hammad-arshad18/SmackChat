@@ -66,6 +66,7 @@ const EVENTS = {
     interview_off: 'Interview cancelled',
     feedback: 'Gave interview feedback',
     offer: 'Offer changed',
+    offer_sent: 'Offer emailed to the candidate',
     offer_accepted: 'The candidate accepted the offer',
     offer_declined: 'The candidate declined the offer',
     offer_made: 'Offer is open again',
@@ -147,6 +148,50 @@ export function interviewMail({ candidate, opening, company, when, kind, place, 
     };
 }
 
+/** "1 February 2027", from a day as the API speaks it. */
+export const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+
+/**
+ * The terms of an offer as the table in its email, in the order someone reads them. `salary` is the amount
+ * in words, and is only given by someone who sees amounts and chose to put it in.
+ */
+export function offerDetails({ title, department, type, office, startOn, salary, answerBy }) {
+    return [
+        ['Position', title],
+        ['Department', department],
+        ['Employment', type],
+        ['Office', office],
+        ['First day', startOn ? longDay(startOn) : ''],
+        ['Salary', salary],
+        ['Please answer by', answerBy ? longDay(answerBy) : ''],
+    ].filter(([, value]) => value && String(value).trim()).map(([label, value]) => ({ label, value: String(value).trim() }));
+}
+
+/** The offer itself. The terms are in the table under it, so the text does not repeat them. */
+export function offerMail({ candidate, title, company, letter, answers, answerBy, sender, senderTitle }) {
+    const by = answerBy ? ` by ${longDay(answerBy)}` : '';
+
+    return {
+        subject: `Job offer: ${title} at ${company}`,
+        body: [
+            `Dear ${first(candidate)},`,
+            '',
+            `Thank you for the time you gave us and for everything you shared in our conversations. We enjoyed meeting you, and we are delighted to offer you the position of ${title} at ${company}.`,
+            '',
+            `The main terms are in the table below.${letter ? ' The full offer letter is attached to this email: please read it carefully, as it has the complete terms.' : ''}`,
+            '',
+            answers
+                ? `To answer, use the Accept or Decline button below${by}. If you have questions or would like to talk anything through first, simply reply to this email.`
+                : `Please reply to this email${by} to let us know your decision, or if you have questions or would like to talk anything through first.`,
+            '',
+            'We very much hope you will join us.',
+            '',
+            'Kind regards,',
+            ...[sender, senderTitle, company].filter(Boolean),
+        ].join('\n'),
+    };
+}
+
 export function rejectionMail({ candidate, opening, company, sender }) {
     return {
         subject: `Your application for ${opening} at ${company}`,
@@ -170,4 +215,69 @@ export function cancelledMail({ candidate, opening, company, when, sender }) {
         subject: `Your interview for ${opening} at ${company}`,
         body: [`Dear ${first(candidate)},`, '', `We are sorry: the interview on ${when} cannot take place. We will be in touch about what comes next.`, '', 'Kind regards,', sender].join('\n'),
     };
+}
+
+/**
+ * What an AI can be asked to write here: `kind` is the key the server knows (RecruitmentWriter::KINDS).
+ * `role` and `rules` are for the AI on the device, which gets no more than these lines.
+ */
+export const AI_KINDS = {
+    description: {
+        noun: 'description', ask: 'What is the job about?', change: 'Say how to change it', start: 'Write it from the job title',
+        role: 'You help a recruiter write what a job is, for a job opening of their company: what the person will do and with whom.',
+        rules: 'Never invent a salary, a benefit, a date or a promise. Write two short paragraphs, or one paragraph and a list of duties in lines that begin with "- ". Plain text, no heading. Do not list skills the job asks for.',
+        ideas: [
+            { label: 'Day to day', wish: 'What the person does day to day: ' },
+            { label: 'The team', wish: 'They work with ' },
+            { label: 'For an advert', wish: 'Written so that it can go into a job advert. The job is about ' },
+        ],
+    },
+    requirements: {
+        noun: 'requirements', ask: 'What should the person bring?', change: 'Say how to change it', start: 'Write them from the job title',
+        role: 'You help a recruiter write what a job asks for, for a job opening of their company: skills, experience and languages.',
+        rules: 'Write a list of five to nine lines that begin with "- ", what is a must first. Plain text, no heading. Ask for nothing about age, gender, nationality, religion, marital status or health. Do not describe the job itself.',
+        ideas: [
+            { label: 'Must have', wish: 'They must have ' },
+            { label: 'Good to have', wish: 'Good to have, not a must: ' },
+            { label: 'Languages', wish: 'Languages: ' },
+        ],
+    },
+    email: {
+        noun: 'message', ask: 'Say what the email should say', change: 'Say how to change it', start: '',
+        role: 'You help a recruiter write an email to someone who applied for a job at their company. The candidate reads it.',
+        rules: 'Never invent a fact, a time, a place, an amount or a promise. Keep the greeting and the sign-off. Write the body only, in plain text with an empty line between paragraphs, without a subject line.',
+        ideas: [],
+    },
+};
+
+/** The changes an AI can make to a text. RecruitmentWriter::ACTIONS has the same keys, and RecruitmentTest compares them. */
+export const RECRUIT_AI_ACTIONS = [
+    { value: 'improve', label: 'Improve', task: 'Make the text clearer and better to read. Keep what it says.' },
+    { value: 'shorter', label: 'Shorter', task: 'Make the text shorter. Keep every fact.' },
+    { value: 'formal', label: 'More formal', task: 'Make the text more formal. Keep what it says.' },
+    { value: 'friendly', label: 'Friendlier', task: 'Make the text warmer and more friendly, still right for a company. Keep what it says.' },
+    { value: 'spelling', label: 'Fix spelling', task: 'Correct spelling and grammar only. Change nothing else.' },
+];
+
+/**
+ * A text without the sentences and lines it says twice. A small model on a device goes round in
+ * circles when it has little to go on: what it said once stays, the echo goes.
+ */
+export function withoutRepeats(text) {
+    const seen = new Set();
+    const once = (piece) => {
+        const key = piece.trim().toLowerCase();
+        if (key.length < 12) return true;
+        if (seen.has(key)) return false;
+        seen.add(key);
+
+        return true;
+    };
+
+    return String(text || '').split('\n')
+        .map((line) => (line.trim() && !once(line) ? null : (line.match(/[^.!?]+[.!?]*\s*/g) || [line]).filter((part, index, all) => all.length === 1 || once(part)).join('').trimEnd()))
+        .filter((line) => line !== null)
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
 }

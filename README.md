@@ -81,8 +81,10 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Job openings and candidates:** staff add the people who applied, from LinkedIn or anywhere, one CV or a batch at a time. One profile for each person, with an application for each opening.
 - **Shortlist, interview, offer:** move candidates through the stages, plan interviews with colleagues who then say what they thought, and email the candidate the time with a calendar file.
+- **Offers by email:** the recruiter sends the offer with its terms as a table, the offer letter attached, and Accept and Decline buttons. The candidate answers on a page without needing an account, and the recruiter is told.
 - **A hire becomes an employee:** hiring sends the invite; when they accept, the job title, department, first day and their CV are in their employee record.
-- **Careful with people's data:** interviewers see only the candidates they talk to, nobody sees their own candidacy, and people who were not hired are deleted after the time the company chose. CVs are files the server can read, not end to end encrypted. When a recruiter asks Tock to read a CV, its text goes to the company's AI provider without the name and contacts. Off until the company turns it on.
+- **Careful with people's data:** interviewers see only the candidates they talk to, nobody sees their own candidacy, and people who were not hired are deleted after the time the company chose. CVs are files the server can read, not end to end encrypted. When a recruiter asks Tock to read a CV, its text goes to the company's AI provider without the name and contacts.
+- **AI for the wording:** Tock, or the AI on the device, writes a job description and its requirements from the job title, and improves the emails to candidates. Names, contacts and figures stay out of what leaves, and nothing is saved or sent until the recruiter says so. Off until the company turns it on.
 
 ### Feed
 

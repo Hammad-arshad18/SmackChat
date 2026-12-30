@@ -38,8 +38,12 @@ class JobApplication extends Model
     protected $fillable = [
         'workspace_id', 'job_opening_id', 'candidate_id', 'stage', 'stage_before', 'stage_changed_at', 'source', 'reason',
         'screening', 'screened_at', 'offer_title', 'offer_start_on', 'offer_status', 'offer_amount', 'offer_currency', 'offer_basis',
+        'offer_token', 'offer_sent_at', 'offer_sent_by', 'offer_answer_by', 'offer_answered_at',
         'invitation_id', 'hired_by', 'hired_at', 'joined_at', 'added_by',
     ];
+
+    /** The link of an offer is a secret of the candidate's. */
+    protected $hidden = ['offer_token'];
 
     protected function casts(): array
     {
@@ -50,6 +54,10 @@ class JobApplication extends Model
             'screened_at' => 'datetime',
             'offer_start_on' => 'date',
             'offer_amount' => 'encrypted',
+            'offer_sent_at' => 'datetime',
+            'offer_sent_by' => 'integer',
+            'offer_answer_by' => 'date',
+            'offer_answered_at' => 'datetime',
             'invitation_id' => 'integer',
             'hired_at' => 'datetime',
             'joined_at' => 'datetime',

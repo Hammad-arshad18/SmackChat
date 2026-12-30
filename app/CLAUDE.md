@@ -68,7 +68,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 ## Recruitment
 
-`Services/Recruitment/`: `Recruitment` has openings, the pool of candidates, who sees what, and the lock every change runs in; `Applications` the stages, the offer and the history; `Interviews` the rounds and the feedback; `Hiring` the hire, the invite and what joining fills in; `CandidateMails` the emails; `CvScreener` asks the company's own AI about a CV; `RecruitmentPresenter` makes the JSON. `Concerns/HandlesRecruitment` has what the controllers share: start each action with `allowed($request, Permissions::RECRUITMENT_…)` or `on($request)`, and find rows with its `candidate`, `application` and `interviewOf`, which leave out the viewer's own candidacy. Read "Recruitment" in `Rules.md` first.
+`Services/Recruitment/`: `Recruitment` has openings, the pool of candidates, who sees what, and the lock every change runs in; `Applications` the stages, the offer and the history; `Offers` the email of an offer, its letter and the link the candidate answers with; `Interviews` the rounds and the feedback; `Hiring` the hire, the invite and what joining fills in; `CandidateMails` the emails; `CvScreener` asks the company's own AI about a CV; `RecruitmentWriter` asks it to help with the words of an opening or of an email, without who they are about; `RecruitmentPresenter` makes the JSON. `Concerns/HandlesRecruitment` has what the controllers share: start each action with `allowed($request, Permissions::RECRUITMENT_…)` or `on($request)`, and find rows with its `candidate`, `application` and `interviewOf`, which leave out the viewer's own candidacy. Read "Recruitment" in `Rules.md` first.
 
 ## Assistant
 

@@ -86,6 +86,10 @@ class Applications
             abort_unless($application->isActive(), 409, 'This application is not being considered any more. Look at it again.');
             $this->assertOpen($application);
             $application->fill([...$offer, 'offer_status' => $application->offer_status ?? 'made']);
+            // The link in an email that went out is for what that email said. Other terms need another email.
+            if ($application->isDirty(['offer_title', 'offer_start_on', 'offer_amount', 'offer_currency', 'offer_basis'])) {
+                $application->offer_token = null;
+            }
             if ($application->stage !== JobApplication::OFFER) {
                 $this->to($application, JobApplication::OFFER, $by);
             } else {
@@ -100,15 +104,16 @@ class Applications
     {
         return $this->change($workspace, $application, $by, 'recruitment.offer_'.$status, function (JobApplication $application) use ($by, $status) {
             abort_unless($application->stage === JobApplication::OFFER, 409, 'There is no offer to answer. Look at it again.');
-            $application->update(['offer_status' => $status]);
+            // Noted by a recruiter, so the link in the email has nothing left to answer.
+            $application->update(['offer_status' => $status, 'offer_token' => null, 'offer_answered_at' => null]);
             $this->wrote($application, 'offer_'.$status, $by);
         });
     }
 
     /** A row of the history. `$note` is encrypted and for recruiters only. */
-    public function wrote(JobApplication $application, string $type, ?User $by, ?string $stage = null, ?string $note = null): void
+    public function wrote(JobApplication $application, string $type, ?User $by, ?string $stage = null, ?string $note = null, ?string $actor = null): void
     {
-        $application->events()->create(['type' => $type, 'stage' => $stage, 'note' => $note, 'user_id' => $by?->id, 'actor_name' => $by?->name]);
+        $application->events()->create(['type' => $type, 'stage' => $stage, 'note' => $note, 'user_id' => $by?->id, 'actor_name' => $by?->name ?? $actor]);
     }
 
     /** A closed opening is over: its candidates are rejected or left, not moved along. */
@@ -120,7 +125,7 @@ class Applications
     /** Inside the lock: the new stage, the time, and a row of the history. */
     public function to(JobApplication $application, string $stage, ?User $by): void
     {
-        $application->fill(['stage' => $stage, 'stage_changed_at' => now()])->save();
+        $application->fill(['stage' => $stage, 'stage_changed_at' => now(), ...($stage === JobApplication::OFFER ? [] : ['offer_token' => null])])->save();
         $this->wrote($application, 'stage', $by, $stage);
         if (! $application->isActive()) {
             $this->closeInterviews($application, $by);
@@ -145,7 +150,7 @@ class Applications
     }
 
     /** @param  Closure(JobApplication): void  $step  checks it as it is now, and changes it */
-    public function change(Workspace $workspace, JobApplication $application, User $by, string $action, Closure $step): JobApplication
+    public function change(Workspace $workspace, JobApplication $application, ?User $by, string $action, Closure $step): JobApplication
     {
         return $this->recruitment->locked($workspace, function () use ($workspace, $application, $by, $action, $step) {
             $application = $application->fresh(['opening', 'candidate']) ?? abort(404);

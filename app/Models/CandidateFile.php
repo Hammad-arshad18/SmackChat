@@ -13,6 +13,9 @@ class CandidateFile extends Model
 
     public const OTHER = 'other';
 
+    /** The offer letter of one application. It says what someone will earn, so it is for people who see offer amounts. */
+    public const OFFER = 'offer';
+
     /** What may be uploaded, and the type it is served as. */
     public const TYPES = [
         'pdf' => 'application/pdf',
@@ -27,7 +30,7 @@ class CandidateFile extends Model
     /** As much of a CV as is kept as text: more than any CV says about a person's work. */
     public const TEXT_MOST = 60000;
 
-    protected $fillable = ['workspace_id', 'candidate_id', 'uploaded_by', 'kind', 'disk', 'path', 'original_name', 'extension', 'size', 'text'];
+    protected $fillable = ['workspace_id', 'candidate_id', 'job_application_id', 'uploaded_by', 'kind', 'disk', 'path', 'original_name', 'extension', 'size', 'text'];
 
     protected $hidden = ['disk', 'path', 'text'];
 

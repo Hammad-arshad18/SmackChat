@@ -34,6 +34,11 @@ const router = createRouter({
             },
         },
         {
+            path: '/offer/:token',
+            component: () => import('@/views/OfferView.vue'),
+            meta: { title: 'Your job offer — SmackChat', description: 'Answer the job offer you were sent.', noindex: true },
+        },
+        {
             path: '/app',
             component: () => import('@/views/RedirectHome.vue'),
             meta: { auth: true, noindex: true, title: 'SmackChat' },

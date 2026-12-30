@@ -138,6 +138,8 @@ class CandidateController extends ApiController
         $found = $row->files()->findOrFail(OpaqueId::decode($file) ?? 0);
         abort_unless($this->recruitment->sees($this->membership($request))
             || ($found->kind === CandidateFile::CV && $this->recruitment->interviewsCandidate($this->workspace($request), $request->user(), $row)), 404);
+        // An offer letter says what someone will earn. Without access to amounts it is not there.
+        abort_if($found->kind === CandidateFile::OFFER && ! $this->membership($request)->allows(Permissions::RECRUITMENT_OFFERS), 404);
 
         $response = $store->response($found->disk, $found->path, $found->original_name, ['Content-Type' => $found->mime(), 'Cache-Control' => 'private, no-store'], $found->opensInBrowser() ? 'inline' : 'attachment');
         $audit->record('recruitment.file_opened', $this->workspace($request), $request->user(), [], $found, $request);
@@ -150,6 +152,7 @@ class CandidateController extends ApiController
         $this->allowed($request, Permissions::RECRUITMENT_MANAGE);
         $row = $this->candidate($request, $candidate);
         $found = $row->files()->findOrFail(OpaqueId::decode($file) ?? 0);
+        abort_if($found->kind === CandidateFile::OFFER && ! $this->membership($request)->allows(Permissions::RECRUITMENT_OFFERS), 404);
         // The file first. Again only when it was moved to another bucket at the same moment.
         for ($copy = $found; $copy; $copy = $copy->fresh()) {
             abort_unless($store->erase($copy->disk, $copy->path), 503, 'That file could not be deleted. Try again in a moment.');

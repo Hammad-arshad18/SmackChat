@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
 /** What the pages get of openings, candidates, applications and interviews. What someone may not see is not in it. */
 class RecruitmentPresenter
 {
-    public function __construct(private Hiring $hiring, private CandidateMails $mails) {}
+    public function __construct(private Hiring $hiring, private CandidateMails $mails, private Offers $offers) {}
 
     /**
      * @param  Collection<string, int>|null  $stages  how many applications are in each stage
@@ -92,7 +92,8 @@ class RecruitmentPresenter
             'notes' => $candidate->notes,
             // The page of the employee they became, for whoever may open it.
             'person' => $candidate->user_id ? OpaqueId::encode($candidate->user_id) : null,
-            'files' => $candidate->files->map->present()->values(),
+            // Without an offer letter for someone who does not see amounts, and nothing in its place.
+            'files' => $candidate->files->filter(fn (CandidateFile $file) => $file->kind !== CandidateFile::OFFER || $member->allows(Permissions::RECRUITMENT_OFFERS))->map->present()->values(),
             'applications' => $candidate->applications->map(fn (JobApplication $application) => $this->application($workspace, $member, $application))->values(),
             'can' => ['edit' => $manages, 'delete' => $manages && ! $hired],
         ];
@@ -136,15 +137,25 @@ class RecruitmentPresenter
 
         return [
             ...$this->row($application),
-            'opening' => ['ref' => OpaqueId::encode($application->job_opening_id), 'title' => $application->opening->title, 'status' => $application->opening->status],
+            'opening' => [
+                'ref' => OpaqueId::encode($application->job_opening_id), 'title' => $application->opening->title, 'status' => $application->opening->status,
+                // What an offer says about the job.
+                'department' => $application->opening->department, 'employment_type' => $application->opening->employment_type, 'office' => $application->opening->office?->name,
+            ],
             'reason' => $application->reason,
             'screening' => $application->screening ? [...$application->screening, 'at' => $application->screened_at?->toIso8601String()] : null,
             'offer' => $application->offer_status === null ? null : [
                 'status' => $application->offer_status,
                 'title' => $application->offer_title,
                 'start_on' => $application->offer_start_on?->toDateString(),
+                'sent_at' => $application->offer_sent_at?->toIso8601String(),
+                // Whether the candidate can still answer from the email, and until when.
+                'link' => $application->offer_token !== null && ! $this->offers->late($workspace, $application),
+                'answer_by' => $application->offer_answer_by?->toDateString(),
+                // When the candidate answered themself. Null when a recruiter noted it.
+                'answered_at' => $application->offer_answered_at?->toIso8601String(),
                 // Only with access to amounts, and nothing in their place without it.
-                ...($amounts ? ['amount' => $application->offerAmount(), 'currency' => $application->offer_currency, 'basis' => $application->offer_basis] : []),
+                ...($amounts ? ['amount' => $application->offerAmount(), 'currency' => $application->offer_currency, 'basis' => $application->offer_basis, 'letter' => $this->offers->letter($application)?->present()] : []),
             ],
             'interviews' => $application->interviews->map(fn (Interview $interview) => $this->interview($member, $interview, true))->values(),
             'events' => $application->events->map(fn (JobApplicationEvent $event) => [
@@ -158,6 +169,7 @@ class RecruitmentPresenter
                 'offer' => $manages && $active,
                 'amounts' => $amounts,
                 'answer' => $manages && $application->stage === JobApplication::OFFER,
+                'send' => $manages && $this->offers->canSend($workspace, $application),
                 'hire' => $manages && $member->allows(Permissions::PEOPLE_INVITE) && $application->offer_status !== 'declined'
                     && ($state === 'expired' || ($application->stage === JobApplication::OFFER && $application->opening->takesCandidates())),
                 'note' => $manages,

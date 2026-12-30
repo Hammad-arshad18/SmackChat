@@ -12,13 +12,16 @@ use App\Services\Recruitment\Applications;
 use App\Services\Recruitment\CandidateMails;
 use App\Services\Recruitment\CvScreener;
 use App\Services\Recruitment\Hiring;
+use App\Services\Recruitment\Offers;
 use App\Services\Recruitment\Recruitment;
 use App\Services\Recruitment\RecruitmentPresenter;
 use App\Support\Money;
 use App\Support\Permissions;
+use App\Support\UploadRules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** A candidate on the way through an opening: the stages, the offer, the hire, and what Tock thinks of the CV. */
 class JobApplicationController extends ApiController
@@ -141,6 +144,46 @@ class JobApplicationController extends ApiController
         $data = $request->validate(['status' => ['required', Rule::in(['accepted', 'declined', 'made'])]]);
 
         return $this->present($request, $this->applications->answer($this->workspace($request), $row, $request->user(), $data['status']));
+    }
+
+    /**
+     * Emails the offer to the candidate: what the recruiter wrote, the terms as a table, the offer letter, and
+     * buttons to accept or decline. All of it was on the recruiter's screen. An offer letter says what someone
+     * will earn, so adding one takes access to offer amounts.
+     */
+    public function sendOffer(Request $request, string $workspace, string $application, Offers $offers)
+    {
+        $this->allowed($request, Permissions::RECRUITMENT_MANAGE);
+        $row = $this->application($request, $application);
+        $today = now()->timezone($this->workspace($request)->timezone)->toDateString();
+        $data = $request->validate([
+            'subject' => ['required', 'string', 'max:160'],
+            'body' => ['required', 'string', 'max:4000'],
+            'details' => ['nullable', 'array', 'max:10'],
+            'details.*.label' => ['required', 'string', 'max:60'],
+            'details.*.value' => ['required', 'string', 'max:200'],
+            'answer' => ['required', 'boolean'],
+            'answer_by' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+            'attach' => ['sometimes', 'boolean'],
+            'letter' => ['nullable', 'file', 'max:10240'],
+        ], ['letter.max' => 'An offer letter can be up to 10 MB.', 'answer_by.after_or_equal' => 'Choose today or a later day to answer by.']);
+        $letter = $request->file('letter');
+        $extension = '';
+        if ($letter) {
+            abort_unless($this->membership($request)->allows(Permissions::RECRUITMENT_OFFERS), 403, 'You do not have access to offer amounts, so you cannot add an offer letter.');
+            $extension = strtolower($letter->getClientOriginalExtension());
+            $head = (string) file_get_contents($letter->getRealPath(), length: UploadRules::HEAD_BYTES);
+            if (! isset(CandidateFile::TYPES[$extension]) || ! UploadRules::matches($extension, $head)) {
+                throw ValidationException::withMessages(['letter' => 'Use a PDF, a Word file or a picture for the offer letter.']);
+            }
+        }
+        // A letter that is there goes out again only when whoever sends it may see it.
+        $attach = (bool) ($data['attach'] ?? false) && ($letter || $this->membership($request)->allows(Permissions::RECRUITMENT_OFFERS));
+
+        return $this->present($request, $offers->send($this->workspace($request), $row, $request->user(), [
+            'subject' => $data['subject'], 'body' => $data['body'], 'details' => array_values($data['details'] ?? []),
+            'answer' => (bool) $data['answer'], 'answer_by' => $data['answer_by'] ?? null, 'attach' => $attach,
+        ], $letter, $extension));
     }
 
     /** Sends the invite of a member. So it takes the permission to invite as well: one permission never brings another. */

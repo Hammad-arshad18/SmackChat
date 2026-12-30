@@ -277,6 +277,24 @@ class PushPayloads
         ];
     }
 
+    /**
+     * That a candidate answered an offer from the email. Never who, for which job or what they said.
+     * `$candidate` is the token of the page it opens.
+     *
+     * @return array<string, mixed>
+     */
+    public static function offerAnswered(Workspace $workspace, int $application, string $candidate): array
+    {
+        return [
+            'type' => 'recruitment',
+            'title' => $workspace->name,
+            'body' => 'A candidate answered an offer',
+            'url' => '/w/'.$workspace->slug.'/recruitment/candidates/'.$candidate,
+            'tag' => 'smack-recruitment-offer-'.$application,
+            'workspace' => $workspace->slug,
+        ];
+    }
+
     public static function recruitmentTag(int $interview): string
     {
         return 'smack-recruitment-'.$interview;

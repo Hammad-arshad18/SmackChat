@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
 import { EMPLOYMENT_TYPES } from '@/lib/employees';
+import RecruitAi from '@/components/recruitment/RecruitAi.vue';
 import { useRecruitmentOptions } from '@/recruitment';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -58,8 +59,8 @@ async function save(status) {
                 <div v-if="offices.length > 1" class="field"><label id="opening-office">Office (optional)</label><Select v-model="form.office_id" :options="offices" option-label="name" option-value="id" show-clear aria-labelledby="opening-office" fluid /></div>
                 <div class="field"><label for="opening-positions">Positions</label><InputNumber v-model="form.positions" input-id="opening-positions" :min="1" :max="500" :use-grouping="false" fluid @input="({ value }) => { form.positions = value; }" /></div>
             </div>
-            <div class="field"><label for="opening-description">What the job is (optional)</label><Textarea id="opening-description" v-model="form.description" rows="4" maxlength="6000" auto-resize fluid /></div>
-            <div class="field"><label for="opening-requirements">What it asks for (optional)</label><Textarea id="opening-requirements" v-model="form.requirements" rows="4" maxlength="6000" auto-resize fluid /><p class="fine">Skills, experience and languages. When {{ ASSISTANT }} reads a CV, it reads it against this.</p></div>
+            <div class="field"><label for="opening-description">What the job is (optional)</label><Textarea id="opening-description" v-model="form.description" rows="4" maxlength="6000" auto-resize fluid /><RecruitAi v-model="form.description" kind="description" :title="form.title" :department="form.department" :employment-type="form.employment_type" :other="form.requirements" /></div>
+            <div class="field"><label for="opening-requirements">What it asks for (optional)</label><Textarea id="opening-requirements" v-model="form.requirements" rows="4" maxlength="6000" auto-resize fluid /><p class="fine">Skills, experience and languages. When {{ ASSISTANT }} reads a CV, it reads it against this.</p><RecruitAi v-model="form.requirements" kind="requirements" :title="form.title" :department="form.department" :employment-type="form.employment_type" :other="form.description" /></div>
             <div class="dialog-actions">
                 <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
                 <Button v-if="!opening" label="Save as draft" type="button" severity="secondary" outlined :loading="busy === 'draft'" :disabled="!form.title.trim()" @click="save('draft')" />
