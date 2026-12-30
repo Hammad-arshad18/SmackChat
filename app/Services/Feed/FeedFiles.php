@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\DirectUploads;
 use App\Services\FileStore;
+use App\Services\Pictures;
 use App\Support\UploadRules;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -33,7 +34,7 @@ class FeedFiles
 
     private const CACHED = 'private, max-age=604800, immutable';
 
-    public function __construct(private FileStore $store, private DirectUploads $uploads) {}
+    public function __construct(private FileStore $store, private DirectUploads $uploads, private Pictures $pictures) {}
 
     /** Apps upload this company's files to its bucket themselves. */
     public function direct(Workspace $workspace): bool
@@ -107,11 +108,12 @@ class FeedFiles
     {
         [$extension, $head] = UploadRules::acceptFile($file, UploadRules::FEED);
         $this->roomFor($workspace, $user);
+        [$size, $head] = $this->pictures->shrinkUpload($file, UploadRules::mime($extension, UploadRules::FEED), $head);
         $disk = $this->store->diskFor($workspace);
         $path = FileStore::newPath(FeedFile::folder($workspace->id), $extension);
 
         return $this->store->keep($disk, $path, $file, UploadRules::mime($extension, UploadRules::FEED), fn () => $this->record(
-            $workspace->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head,
+            $workspace->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, $size, $head,
         ));
     }
 

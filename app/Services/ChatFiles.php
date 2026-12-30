@@ -30,7 +30,7 @@ class ChatFiles
     /** A phone can hold a message in its outbox this long before its files count as never sent. */
     private const UNSENT_DAYS = 3;
 
-    public function __construct(private FileStore $store, private DirectUploads $uploads) {}
+    public function __construct(private FileStore $store, private DirectUploads $uploads, private Pictures $pictures) {}
 
     /** Apps upload this company's files to its bucket themselves. */
     public function direct(?Workspace $workspace): bool
@@ -103,11 +103,12 @@ class ChatFiles
     public function keep(Channel $channel, User $user, UploadedFile $file): Attachment
     {
         [$extension, $head] = UploadRules::acceptFile($file);
+        [$size, $head] = $this->pictures->shrinkUpload($file, UploadRules::mime($extension), $head);
         $disk = $this->store->diskFor($channel->workspace);
         $path = $this->newPath($disk, $channel, $extension);
 
         return $this->store->keep($disk, $path, $file, UploadRules::mime($extension), fn () => $this->record(
-            $channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, (int) $file->getSize(), $head,
+            $channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, $size, $head,
         ));
     }
 

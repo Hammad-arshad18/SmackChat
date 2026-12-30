@@ -12,7 +12,7 @@ use Throwable;
  */
 class DirectUploads
 {
-    public function __construct(private FileStore $store) {}
+    public function __construct(private FileStore $store, private Pictures $pictures) {}
 
     /**
      * Checks what was uploaded to `$staged` and keeps it at `$final`. The upload link still works
@@ -43,6 +43,9 @@ class DirectUploads
             if ($arrived !== $size || ! UploadRules::matches($extension, $head, $list)) {
                 $this->reject($disk, $staged, UploadRules::wrongType($extension));
             }
+
+            // Only now, when it is known to be what it says: a picture is made smaller where it lies.
+            [$arrived, $head] = $this->pictures->shrinkStored($disk, $final, UploadRules::mime($extension, $list), $arrived, $head);
 
             $made = $record($arrived, $head);
         } catch (Throwable $exception) {
