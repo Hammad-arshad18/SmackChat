@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Mockery;
 use Tests\Support\ScriptedModel;
+use Tests\Support\TestPictures;
 use Tests\TestCase;
 
 /** The company feed: posts of pictures and documents, comments, reactions, and where its files are kept. */
@@ -469,6 +470,36 @@ class FeedTest extends TestCase
         collect(range(1, 20))->each(fn () => FeedPost::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->grace->id, 'author_name' => 'Grace Hopper']));
         $this->as($this->owner)->getJson($this->url('feed/changes?since='.urlencode(now()->toIso8601String())))->assertJsonPath('reset', true);
         $this->as($this->owner)->getJson($this->url('feed/changes'))->assertUnprocessable();
+    }
+
+    public function test_a_picture_is_made_smaller_before_it_is_kept_whichever_way_it_came(): void
+    {
+        $photo = TestPictures::withPart(TestPictures::jpeg(95), 0xE1, TestPictures::exif(6));
+        $send = function (string $contents) {
+            $this->as($this->grace)->post($this->url('feed/files'), ['file' => UploadedFile::fake()->createWithContent('Offsite.jpg', $contents)], ['Accept' => 'application/json'])->assertCreated();
+
+            return FeedFile::query()->latest('id')->firstOrFail();
+        };
+
+        // Through this server. The picture is turned for real, so the row has its sides as they are shown.
+        $through = $send($photo);
+        $kept = Storage::disk($through->disk)->get($through->path);
+        $this->assertLessThan(strlen($photo) * 0.9, strlen($kept));
+        $this->assertSame([strlen($kept), 200, 320], [$through->size, $through->width, $through->height]);
+
+        // The web app writes its JPEGs at 86 before it sends them: that is close enough, and they stay as they are.
+        $own = TestPictures::jpeg(86);
+        $asis = $send($own);
+        $this->assertSame($own, Storage::disk($asis->disk)->get($asis->path));
+
+        // Straight to the bucket.
+        $disk = $this->bucket();
+        $link = $this->as($this->grace)->postJson($this->url('feed/files/uploads'), ['name' => 'Offsite.jpg', 'size' => strlen($photo)])->assertCreated()->json('upload');
+        Storage::disk($disk)->put(FeedUpload::query()->sole()->path, $photo);
+        $this->as($this->grace)->postJson($this->url("feed/files/uploads/{$link}"))->assertCreated();
+        $direct = FeedFile::query()->latest('id')->firstOrFail();
+        $this->assertSame($kept, Storage::disk($disk)->get($direct->path));
+        $this->assertSame([strlen($kept), 200, 320], [$direct->size, $direct->width, $direct->height]);
     }
 
     public function test_with_a_bucket_the_app_uploads_and_loads_pictures_itself(): void

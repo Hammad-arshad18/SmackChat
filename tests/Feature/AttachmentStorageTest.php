@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use RuntimeException;
 use Tests\Support\E2eParty;
+use Tests\Support\TestPictures;
 use Tests\TestCase;
 
 /** Chat files and profile photos in a company's own R2 bucket. The bucket is a fake disk: nothing here reaches the network. */
@@ -557,6 +558,40 @@ class AttachmentStorageTest extends TestCase
         app(WorkspaceProvisioner::class)->admit($this->owner->fresh()->currentWorkspace, $person, 'member');
 
         return $person;
+    }
+
+    public function test_a_picture_is_made_smaller_before_it_is_kept_whichever_way_it_came(): void
+    {
+        $photo = TestPictures::jpeg(95);
+        $sent = fn (string $name, string $contents) => $this->actingAs($this->owner, 'sanctum')
+            ->post("/api/workspaces/{$this->slug}/channels/general/attachments", ['file' => UploadedFile::fake()->createWithContent($name, $contents)], ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        // Through this server, as the mobile app sends it.
+        $through = Attachment::query()->findOrFail($sent('Holiday.jpg', $photo)->assertJsonPath('attachment.width', 320)->json('attachment.id'));
+        $kept = Storage::disk($this->disk)->get($through->path);
+        $this->assertLessThan(strlen($photo) * 0.9, strlen($kept));
+        $this->assertSame(strlen($kept), $through->size);
+        $this->assertSame([320, 200, IMAGETYPE_JPEG], array_slice(getimagesizefromstring($kept), 0, 3));
+
+        // Straight to the bucket: the size the app said is the one that has to arrive, and the row has the one that is kept.
+        $link = $this->issue($this->owner, 'general', 'Offsite.jpg', strlen($photo))->assertCreated();
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, $photo);
+        $direct = Attachment::query()->findOrFail($this->confirm($this->owner, 'general', $link->json('upload'))->assertCreated()->json('attachment.id'));
+        $this->assertSame($kept, Storage::disk($this->disk)->get($direct->path));
+        $this->assertSame(strlen($kept), $direct->size);
+        $this->actingAs($this->member, 'sanctum')->get($direct->url())->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+
+        // One that was compressed before, and what is not a picture, are kept byte for byte.
+        foreach (['Small.jpg' => TestPictures::jpeg(80), 'notes.txt' => str_repeat('hello ', 400)] as $name => $contents) {
+            $row = Attachment::query()->findOrFail($sent($name, $contents)->json('attachment.id'));
+            $this->assertSame($contents, Storage::disk($this->disk)->get($row->path));
+            $this->assertSame(strlen($contents), $row->size);
+        }
+
+        config(['smackchat.pictures.compress' => false]);
+        $row = Attachment::query()->findOrFail($sent('Asis.jpg', $photo)->json('attachment.id'));
+        $this->assertSame($photo, Storage::disk($this->disk)->get($row->path));
     }
 
     private function privateChannel(): string

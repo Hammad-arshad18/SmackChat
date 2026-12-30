@@ -63,6 +63,23 @@ return [
         ],
     ],
 
+    // Pictures in chat and on the feed are made smaller on this server before they are kept
+    // (App\Support\PictureCompressor): same type, same size in points. Videos and documents are not.
+    'pictures' => [
+        'compress' => (bool) env('SMACKCHAT_COMPRESS_PICTURES', true),
+        // What a JPEG is written again at. 85 is where the eye stops seeing a difference; one that
+        // was written at this or below before is left alone.
+        'jpeg_quality' => (int) env('SMACKCHAT_JPEG_QUALITY', 85),
+        // Percent a picture has to get smaller by. Under that the one that came is kept.
+        'least_saving' => 10,
+        // A picture with more points than this is kept as it came: opening it takes too much memory.
+        'max_pixels' => 30_000_000,
+        // How hard a PNG is packed, 1 to 9. Past 6 it takes many times longer for a few percent.
+        'png_level' => 6,
+        // What a request may take to open a picture, when PHP's own limit is lower. A phone's photo needs about 80.
+        'memory_mb' => 512,
+    ],
+
     // The company feed takes pictures and documents, and nothing else: no video and no archive.
     // Same shape as `uploads` above.
     'feed' => [
