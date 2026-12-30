@@ -165,9 +165,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/employees/{user}', [EmployeeController::class, 'update'])->whereNumber('user')->middleware('throttle:presence');
         Route::post('/employees/{user}/photo', [EmployeeController::class, 'updatePhoto'])->whereNumber('user')->middleware('throttle:uploads');
         Route::delete('/employees/{user}/photo', [EmployeeController::class, 'destroyPhoto'])->whereNumber('user')->middleware('throttle:uploads');
-        Route::post('/employees/{user}/documents', [EmployeeController::class, 'storeDocument'])->whereNumber('user')->middleware('throttle:uploads');
+        Route::post('/employees/{user}/documents', [EmployeeController::class, 'storeDocument'])->whereNumber('user')->middleware('throttle:documents');
+        Route::post('/employees/{user}/documents/{document}/decide', [EmployeeController::class, 'decideDocument'])->whereNumber(['user', 'document'])->middleware('throttle:documents');
         Route::get('/employees/{user}/documents/{document}', [EmployeeController::class, 'showDocument'])->whereNumber(['user', 'document'])->middleware('throttle:attachments');
-        Route::delete('/employees/{user}/documents/{document}', [EmployeeController::class, 'destroyDocument'])->whereNumber(['user', 'document'])->middleware('throttle:uploads');
+        Route::delete('/employees/{user}/documents/{document}', [EmployeeController::class, 'destroyDocument'])->whereNumber(['user', 'document'])->middleware('throttle:documents');
 
         Route::get('/channels', [ChannelController::class, 'index']);
         Route::post('/channels', [ChannelController::class, 'store'])->middleware('throttle:presence');

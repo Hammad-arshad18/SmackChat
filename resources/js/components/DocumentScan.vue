@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
-import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, expiryOf, labelOf, shownValue } from '@/lib/employees';
+import { categoryLabel, DOCUMENT_CATEGORIES } from '@/lib/documents';
+import { EMPLOYEE_FIELDS, expiryOf, shownValue } from '@/lib/employees';
 import { differentPeople, foundAnything, IDENTITY_KINDS, mergeDetails, readFacts } from '@/lib/identity';
 import { createReader, SCAN_TYPES, scanProblem } from '@/lib/scan';
 
@@ -18,7 +19,8 @@ const props = defineProps({
     fields: { type: Array, required: true },
     /** The kinds of document they may add to the record. */
     categories: { type: Array, required: true },
-    seesDocuments: { type: Boolean, default: false },
+    /** What this person adds is not in the record until someone approves it. */
+    waits: { type: Boolean, default: false },
 });
 const emit = defineEmits(['fill', 'added']);
 const visible = defineModel('visible', { type: Boolean, default: false });
@@ -181,7 +183,7 @@ async function keepCopy(item) {
     const body = new FormData();
     body.append('file', item.file);
     // Its kind and not the file's name: that can hold a number, and the name is in the audit log.
-    body.append('name', labelOf(DOCUMENT_CATEGORIES, item.kind));
+    body.append('name', categoryLabel(item.kind));
     body.append('category', item.kind);
     const expires = readFacts(item.text).expires_on?.value;
     if (expires) body.append('expires_on', expires);
@@ -269,7 +271,7 @@ async function keepCopy(item) {
             <div v-if="items.length && canKeep" class="switch-row">
                 <div>
                     <strong id="scan-keep">Keep a copy in Documents</strong>
-                    <small>{{ seesDocuments ? 'It is stored with this person’s record.' : 'People with document access can open it. You cannot open or delete it afterwards.' }}</small>
+                    <small>{{ waits ? 'It waits for approval. Until then you can open it and take it back under Documents.' : 'It is stored with this person’s record.' }}</small>
                 </div>
                 <ToggleSwitch v-model="keep" aria-labelledby="scan-keep" :disabled="saving" />
             </div>

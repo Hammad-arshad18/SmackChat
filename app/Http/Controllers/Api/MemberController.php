@@ -20,6 +20,7 @@ use App\Services\Assets\AssetService;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\CallService;
+use App\Services\EmployeeDocuments;
 use App\Services\Feed\Feed;
 use App\Services\FileMover;
 use App\Services\Hr\HrStatus;
@@ -349,7 +350,7 @@ class MemberController extends ApiController
             ->firstOrFail();
 
         abort_if($target->role === WorkspaceMember::OWNER, 422, 'The owner already has every permission.');
-        abort_if(array_diff($data['permissions'], Permissions::givenTo($target->role)) !== [], 422, 'An admin already has that. Only payroll is given to admins separately.');
+        abort_if(array_diff($data['permissions'], Permissions::givenTo($target->role)) !== [], 422, 'An admin already has that. Only payroll and approving documents are given to admins separately.');
         $previous = $target->grantedPermissions();
         $next = Permissions::normalize($data['permissions']);
 
@@ -489,7 +490,7 @@ class MemberController extends ApiController
         abort_if(! $actor->managesOffice() && $target->grantedPermissions() !== [], 403, 'Only the owner or an admin can do that to someone with extra access.');
     }
 
-    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies, Letters $letters)
+    public function destroy(Request $request, string $workspace, User $user, AuditLogger $audit, AblyPublisher $ably, LeaveService $leave, FileMover $files, BiotimeCommands $machine, SupplyRequests $supplies, Letters $letters, EmployeeDocuments $documents)
     {
         $block = (bool) ($request->validate(['block_on_machine' => ['sometimes', 'boolean']])['block_on_machine'] ?? true);
         $workspaceModel = $this->workspace($request);
@@ -507,13 +508,14 @@ class MemberController extends ApiController
             $this->assertStandsAbove($actor, $target);
         }
 
-        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies, $letters) {
+        $onMachine = DB::transaction(function () use ($request, $workspaceModel, $user, $target, $leave, $machine, $block, $supplies, $letters, $documents) {
             $channelIds = $workspaceModel->channels()->pluck('id');
             DB::table('channel_user')->where('user_id', $user->id)->whereIn('channel_id', $channelIds)->delete();
             $target->delete();
             $leave->removePerson($workspaceModel, $user, $request->user());
             $supplies->personLeft($workspaceModel, $user);
             $letters->personLeft($workspaceModel, $user);
+            $documents->personLeft($workspaceModel, $user);
             // Their machine punches stay with the company, but no longer make days here.
             $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
             // What they earned stays with the company, and a final settlement can still be made.

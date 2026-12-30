@@ -689,7 +689,7 @@ function revoke(invite) {
                 </template>
             </div>
             <template v-if="addForm.person">
-                <p v-if="addForm.role === 'admin'" class="fine">An admin can do everything here except what stays with the owner. Payroll is separate: turn on what they should have.</p>
+                <p v-if="addForm.role === 'admin'" class="fine">An admin can do everything here except what stays with the owner. Payroll and approving employee documents are separate: turn on what they should have.</p>
                 <AccessSwitches v-model="addForm.permissions" :role="addForm.role" name="add-access" />
                 <div v-if="office.workspace.location_guards_login" class="settings-note">
                     <i class="pi pi-exclamation-circle" />
@@ -745,7 +745,7 @@ function revoke(invite) {
                 <div v-if="office.isOwner && selectedPerson.role !== 'owner'" class="setting access-summary">
                     <div class="setting-copy">
                         <strong>Extra access</strong>
-                        <small>{{ extraAccess(selectedPerson).length ? extraAccess(selectedPerson).map(permissionLabel).join(', ') : selectedPerson.role === 'admin' ? 'None. Admins do not see payroll unless you give it to them.' : 'None. Give this person only what their job needs, without making them an admin.' }}</small>
+                        <small>{{ extraAccess(selectedPerson).length ? extraAccess(selectedPerson).map(permissionLabel).join(', ') : selectedPerson.role === 'admin' ? 'None. Admins do not see payroll or approve employee documents unless you give it to them.' : 'None. Give this person only what their job needs, without making them an admin.' }}</small>
                     </div>
                     <div class="setting-control">
                         <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess(selectedPerson)" />

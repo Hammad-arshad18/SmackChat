@@ -27,7 +27,15 @@ export const PERMISSION_GROUPS = [
         items: [
             { key: 'employees.view', label: 'See employee details', help: 'Everyone\'s work, contact, ID, and emergency details. Not their documents.' },
             { key: 'employees.edit', label: 'Edit employee details', help: 'Change those details, and people\'s name, job title, and photo.', needs: 'employees.view' },
-            { key: 'employees.documents', label: 'Handle employee documents', help: 'Open, upload, and delete contracts, passports, visas, and other files.', needs: 'employees.view' },
+            { key: 'employees.documents', label: 'Handle employee documents', help: 'Open, upload, and delete contracts, passports, visas, and other files. What they upload waits for approval unless they also approve documents.', needs: 'employees.view' },
+        ],
+    },
+    {
+        label: 'Document approval',
+        // Not part of being an admin: the owner names who approves.
+        ownerGives: true,
+        items: [
+            { key: 'employees.approve', label: 'Approve employee documents', help: 'Open the documents people add, and approve or decline them. A declined one is deleted. What they add themselves needs no approval.' },
         ],
     },
     {
@@ -133,7 +141,7 @@ export function togglePermission(chosen, key, on) {
 
 /** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
 export const PRESETS = [
-    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup', 'feed.post', 'feed.moderate'] },
+    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'employees.approve', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup', 'feed.post', 'feed.moderate'] },
     { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices', 'supplies.view', 'supplies.pay'] },
     { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes', 'supplies.view', 'supplies.issue'] },
     { value: 'security', label: 'Security desk', keys: ['assets.view'] },

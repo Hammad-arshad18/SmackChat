@@ -56,7 +56,7 @@ class Expiries
         }
 
         if ($documents) {
-            foreach (EmployeeDocument::query()->where('workspace_id', $workspace->id)->whereIn('user_id', $members)->whereNotNull('expires_on')->get() as $document) {
+            foreach (EmployeeDocument::query()->approved()->where('workspace_id', $workspace->id)->whereIn('user_id', $members)->whereNotNull('expires_on')->get() as $document) {
                 $on = $document->expires_on->toDateString();
                 $known = $records->get($document->user_id)?->{self::SAME[$document->category] ?? ''}?->toDateString();
                 // The copy of the same passport, or an old one that was renewed since.

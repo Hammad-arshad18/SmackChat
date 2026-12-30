@@ -169,7 +169,7 @@ export const useOfficeStore = defineStore('office', {
     getters: {
         slug: (state) => state.workspace?.slug,
         manages: (state) => ['owner', 'admin'].includes(state.workspace?.role),
-        /** The owner can do all of lib/permissions.js, an admin all but payroll. Beyond that, what the owner gave them. */
+        /** The owner can do all of lib/permissions.js, an admin all but payroll and approving employee documents. Beyond that, what the owner gave them. */
         can: (state) => (permission) => Boolean(state.workspace?.permissions?.includes(permission)),
         /** Whether the company uses this part of HR management: a key of HR_FEATURES in lib/hr.js. */
         hr: (state) => (feature) => Boolean(state.workspace?.hr?.features?.includes(feature)),

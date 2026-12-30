@@ -98,7 +98,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 - **Roles and access:** owner, admin and member, plus single permissions the owner gives on one page, by person or by permission.
 - **Closing access:** revoke someone's access and restore it later without removing them, or reset their password with a link that only they get.
-- **Employee records:** work details and documents, with on-device reading of passports, IDs and visas.
+- **Employee records:** work details and documents, with on-device reading of passports, IDs and visas. People add their own documents, several at once, and each waits until someone the owner chose approves it.
 - **Company storage:** each company can connect its own Cloudflare R2 bucket.
 - **Audit log:** administrative changes, visible to the owner and admins.
 

@@ -44,7 +44,8 @@ class People
             ->whereNotIn('id', WorkspaceMember::query()->where('workspace_id', $workspace->id)->select('user_id'))
             ->where(function (Builder $known) use ($workspace) {
                 foreach (self::KEPT as $model) {
-                    $known->orWhereIn('id', $model::query()->where('workspace_id', $workspace->id)->select('user_id'));
+                    // A document that still waits for approval is not in anyone's record.
+                    $known->orWhereIn('id', $model::query()->where('workspace_id', $workspace->id)->when($model === EmployeeDocument::class, fn (Builder $documents) => $documents->approved())->select('user_id'));
                 }
             });
     }

@@ -425,7 +425,7 @@ class HrTest extends TestCase
         $this->assertSame(array_keys(LetterText::PLACES), $list('PLACES'));
         $this->assertSame(Departure::REASONS, $list('REASONS'));
         $this->assertSame(array_values(array_diff(array_keys(LetterWriter::ACTIONS), ['write'])), $list('LETTER_ACTIONS'));
-        preg_match_all("/option\\('([a-z_]+)'/", (string) str((string) file_get_contents(resource_path('js/lib/employees.js')))->betweenFirst('DOCUMENT_CATEGORIES = [', '];'), $categories);
+        preg_match_all("/option\\('([a-z_]+)'/", (string) str((string) file_get_contents(resource_path('js/lib/documents.js')))->betweenFirst('DOCUMENT_CATEGORIES = [', '];'), $categories);
         $this->assertSame(EmployeeDocument::CATEGORIES, $categories[1]);
         foreach (LetterTemplate::STARTERS as $starter) {
             $this->assertSame([], array_diff(LetterText::placesIn($starter['body'].$starter['prompt']), array_keys(LetterText::PLACES)));

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -10,7 +11,12 @@ class EmployeeDocument extends Model
 {
     public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'resignation', 'termination', 'visa_cancellation', 'settlement', 'other'];
 
-    /** The papers people hold and renew themselves, so they may hand in a copy of their own. */
+    /** Not part of the record yet: someone who may approve documents has to look at it first. */
+    public const WAITING = 'waiting';
+
+    public const APPROVED = 'approved';
+
+    /** The papers people hold and renew themselves, so they are reminded of these when one runs out. */
     public const OWN_CATEGORIES = ['national_id', 'passport', 'visa'];
 
     /** What may be uploaded, and the type it is served as. The upload's own claim is never used. */
@@ -26,6 +32,9 @@ class EmployeeDocument extends Model
         'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ];
 
+    /** A row made without a status was not asked about. */
+    protected $attributes = ['status' => self::APPROVED];
+
     protected $fillable = [
         'workspace_id',
         'user_id',
@@ -38,6 +47,9 @@ class EmployeeDocument extends Model
         'original_name',
         'extension',
         'size',
+        'status',
+        'decided_by',
+        'decided_at',
     ];
 
     protected function casts(): array
@@ -45,7 +57,25 @@ class EmployeeDocument extends Model
         return [
             'expires_on' => 'date',
             'size' => 'integer',
+            'decided_at' => 'datetime',
         ];
+    }
+
+    /** Whose record it is in. */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** What belongs to the record. Every list, count and reminder asks this. */
+    public function scopeApproved(Builder $query): Builder
+    {
+        return $query->where('status', self::APPROVED);
+    }
+
+    public function isWaiting(): bool
+    {
+        return $this->status === self::WAITING;
     }
 
     public function uploader(): BelongsTo
@@ -83,6 +113,7 @@ class EmployeeDocument extends Model
             'opens_in_browser' => $this->opensInBrowser(),
             'uploaded_by' => $this->uploader?->name,
             'uploaded_at' => $this->created_at?->toIso8601String(),
+            'status' => $this->status,
         ];
     }
 }
