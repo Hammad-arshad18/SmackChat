@@ -21,7 +21,7 @@ import axios from 'axios';
 import api, { errorText } from '@/api';
 import { sizeLabel } from '@/lib/files';
 import { warmAttachmentCache } from '@/lib/attachments';
-import { discardFile, refusal, sendFile } from '@/lib/uploads';
+import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
 import { useOfficeStore } from '@/stores/office';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 
@@ -885,8 +885,22 @@ function submit() {
 
 defineExpose({ insertText, focus, clear });
 
+// Closing or reloading the tab leaves the chat too. The list is emptied: a page that the browser
+// brings back as it was must not offer files that are gone.
+function leavePage() {
+    attachments.value.forEach((item) => {
+        item.stop?.abort();
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        discardFileLeaving({ path: item.path, job: item.job, ref: item.ref });
+    });
+    attachments.value = [];
+    uploading.value = false;
+}
+onMounted(() => window.addEventListener('pagehide', leavePage));
+
 onBeforeUnmount(() => {
     gone = true;
+    window.removeEventListener('pagehide', leavePage);
     // Files are not part of a draft. What was sent has already left this list.
     attachments.value.forEach(takeBack);
     editor.value?.destroy();
