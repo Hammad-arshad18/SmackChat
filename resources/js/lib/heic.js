@@ -14,6 +14,13 @@ export const HEIC_ACCEPT = '.heic,.heif,image/heic,image/heif';
 const QUALITY = 0.86;
 /** A phone's 12 megapixels pass untouched. Past this a canvas on an iPhone draws nothing. */
 const LONGEST = 4096;
+/** A decoder that says nothing for this long is given up on: a photo must never just disappear. */
+const PATIENCE = 60_000;
+
+const within = (promise, ms) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The decoder did not answer.')), ms);
+    promise.then(resolve, reject).finally(() => clearTimeout(timer));
+});
 
 const extensionOf = (name = '') => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
 
@@ -60,9 +67,13 @@ async function builtIn(file) {
     }
 }
 
-/** The decoder that is loaded when the browser has none. */
+/**
+ * The decoder that is loaded when the browser has none. It has to be the `csp` build: the other
+ * one makes code from text, which the page's Content-Security-Policy forbids in production (and
+ * only there, so it works on a developer's machine and nowhere else).
+ */
 async function loaded(file) {
-    const { heicTo } = await import('heic-to');
+    const { heicTo } = await import('heic-to/csp');
 
     return heicTo({ blob: file, type: 'image/jpeg', quality: QUALITY });
 }
@@ -71,9 +82,14 @@ async function loaded(file) {
  * The photo as a JPEG `File` with the same name but its ending. Throws, with words for the person,
  * when neither decoder can read it. `decoders` is for tests.
  */
-export async function heicToJpeg(file, decoders = [builtIn, loaded]) {
+export async function heicToJpeg(file, decoders = [builtIn, loaded], patience = PATIENCE) {
     for (const decode of decoders) {
-        const blob = await decode(file).catch(() => null);
+        const blob = await within(Promise.resolve().then(() => decode(file)), patience).catch((error) => {
+            // Why, for whoever looks into it. Nothing of the photo is in it.
+            console.warn('HEIC decoder failed:', error?.message || error);
+
+            return null;
+        });
         if (blob?.type === 'image/jpeg' && blob.size) {
             return new File([blob], jpegName(file.name), { type: 'image/jpeg', lastModified: file.lastModified || Date.now() });
         }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { acceptWithHeic, heicToJpeg, isHeic, jpegName, withoutHeic } from './heic.js';
 
@@ -69,4 +70,17 @@ test('a photo that cannot be read is left out and said', async () => {
     assert.deepEqual(made.map((file) => file.name), ['ok.jpg']);
     assert.equal(problems[0][0], 'bad.heic');
     assert.match(problems[0][1], /JPEG/);
+});
+
+test('a decoder that never answers is given up on', async () => {
+    const made = await heicToJpeg(photo('a.heic'), [() => new Promise(() => {}), jpeg], 20);
+
+    assert.equal(made.name, 'a.jpg');
+});
+
+test('the decoder that is loaded is the one the Content-Security-Policy of production allows', () => {
+    const source = readFileSync(new URL('./heic.js', import.meta.url), 'utf8');
+
+    assert.match(source, /import\('heic-to\/csp'\)/);
+    assert.doesNotMatch(source, /import\('heic-to'\)/);
 });
