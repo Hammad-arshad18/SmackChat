@@ -11,7 +11,9 @@ use App\Services\Notices;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -36,6 +38,7 @@ class ApprovalsTest extends TestCase
         parent::setUp();
 
         $this->travelTo('2026-12-28 08:00:00');
+        Storage::fake('local');
         $this->owner = User::factory()->create(['name' => 'Ada Lovelace']);
         $this->manager = User::factory()->create(['name' => 'Nadia Karim']);
         $this->worker = User::factory()->create(['name' => 'Grace Hopper']);
@@ -140,6 +143,37 @@ class ApprovalsTest extends TestCase
         $this->as($this->manager, 'POST', "supplies/{$supply}/decide", ['approve' => true])->assertOk();
         $this->as($this->worker, 'GET', 'notices')->assertJsonPath('unread', 1)->assertJsonPath('notices.0.body', 'Your supplies request was approved');
         $this->as($this->worker, 'GET', 'members')->assertJsonPath('notices.unread', 1);
+    }
+
+    public function test_documents_people_add_wait_for_whoever_approves_them(): void
+    {
+        $this->give($this->manager, [Permissions::EMPLOYEES_APPROVE]);
+        $this->heard->live = $this->heard->all = [];
+        $add = fn (string $name) => $this->as($this->worker, 'POST', "employees/{$this->worker->id}/documents", ['file' => UploadedFile::fake()->create('visa-784-1990.pdf', 20), 'name' => $name, 'category' => 'visa'])->assertCreated()->json('document.id');
+        [$first, $second] = [$add('Residence visa'), $add('Old visa')];
+
+        // Once for the record, however many files. Never which document it is.
+        $this->assertSame([[$this->owner->id, 'Grace Hopper added documents to approve'], [$this->manager->id, 'Grace Hopper added documents to approve']], array_map(fn (array $live) => [$live[0], $live[1]['body']], $this->heard->live));
+        $this->assertSame("/w/{$this->workspace->slug}/approvals", $this->heard->live[0][1]['url']);
+        $this->assertContains('hr.changed', $this->heard->all);
+        $this->assertStringNotContainsStringIgnoringCase('visa', Notice::query()->get()->toJson());
+
+        $this->assertSame(['document', 'document'], $this->kinds($this->manager));
+        $this->assertSame([], $this->kinds($this->worker));
+        $this->assertSame(['shown' => true, 'waiting' => 2], $this->menu($this->manager));
+        $this->as($this->manager, 'GET', 'approvals')->assertJsonPath('items.0.data.name', 'Residence visa')->assertJsonPath('items.0.data.user.name', 'Grace Hopper')->assertJsonPath('items.0.data.can.decide', true);
+
+        // Still one to look at, so the notice stays until the last is decided on.
+        $this->as($this->manager, 'POST', "employees/{$this->worker->id}/documents/{$first}/decide", ['approve' => true])->assertOk();
+        $this->assertSame(1, $this->as($this->owner, 'GET', 'notices')->json('unread'));
+        $this->as($this->manager, 'POST', "employees/{$this->worker->id}/documents/{$second}/decide", ['approve' => false])->assertOk();
+        $this->assertSame(0, $this->as($this->owner, 'GET', 'notices')->json('unread'));
+        $this->assertSame(['A document you added was declined', 'A document you added was approved'], array_column($this->as($this->worker, 'GET', 'notices')->json('notices'), 'body'));
+
+        // What was declined is gone, so only the approval is something that was decided.
+        $this->assertSame(['document'], $this->kinds($this->manager, 'decided'));
+        $this->assertSame([], $this->kinds($this->owner, 'decided'));
+        $this->assertSame(['shown' => true, 'waiting' => 0], $this->menu($this->manager));
     }
 
     public function test_a_notice_is_published_where_only_its_person_can_listen(): void

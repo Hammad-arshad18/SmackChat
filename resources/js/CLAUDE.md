@@ -68,7 +68,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Approvals and the bell
 
-`views/ApprovalsView.vue` lists every kind with the words of `lib/approvals.js` and opens the dialog of that kind (`LeaveDecisionDialog`, `PayRequestDialog`, `SupplyDecisionDialog`, `SupplyMoneyDialog`); a payroll opens its own page. `stores/notices.js` has what the person was told: `receive` for a live one, `sync` with what `GET /members` says. Both raise `smack-notice` on `window`, and `Shell.vue` says it.
+`views/ApprovalsView.vue` lists every kind with the words of `lib/approvals.js` and opens the dialog of that kind (`LeaveDecisionDialog`, `employees/DocumentDecisionDialog`, `PayRequestDialog`, `SupplyDecisionDialog`, `SupplyMoneyDialog`); a payroll opens its own page. `stores/notices.js` has what the person was told: `receive` for a live one, `sync` with what `GET /members` says. Both raise `smack-notice` on `window`, and `Shell.vue` says it.
 
 ## Supplies
 

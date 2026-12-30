@@ -5,10 +5,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 ## Request path
 
 - Workspace routes sit under `workspaces/{workspace}` with the `workspace` middleware (`EnsureWorkspaceMember`). It resolves the slug, rejects non-members, and puts `workspace` and `membership` on the request.
-- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or someone given it; payroll has to be given to an admin too), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
+- Controllers extend `ApiController`. Use `$this->workspace($request)`, `$this->membership($request)`, `requirePermission($request, Permissions::X)` (owner, admin, or someone given it; payroll and `employees.approve` have to be given to an admin too), `requireManager()` (owner or admin only), and `requireOwner()`. Do not re-query membership.
 - Channel visibility goes through `ChannelAccess::assertCanView`. Call it on every path that reads or writes a channel, including attachments and calls.
 - Sending goes through `ChannelAccess::assertCanPost` as well: a private channel can keep it for chosen people.
-- New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `search`, `exports`, `presence`, `calls`, `attachments`, `assistant`, `login`, and `feed`, `feed-actions`, `feed-uploads`, `feed-files` for the feed). They are keyed by user, and by IP only for login.
+- New write routes get a named rate limiter from `AppServiceProvider` (`messages`, `uploads`, `documents`, `search`, `exports`, `presence`, `calls`, `attachments`, `assistant`, `login`, and `feed`, `feed-actions`, `feed-uploads`, `feed-files` for the feed). They are keyed by user, and by IP only for login.
 
 ## Messages
 

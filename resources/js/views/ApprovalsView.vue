@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
+import DocumentDecisionDialog from '@/components/employees/DocumentDecisionDialog.vue';
 import LetterWrite from '@/components/hr/LetterWrite.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
 import DeductionDialog from '@/components/payroll/DeductionDialog.vue';
@@ -14,7 +15,7 @@ import { useOfficeStore } from '@/stores/office';
 import { timeAgo } from '@/time';
 import { useToast } from '@/toast';
 
-/** Everything this person decides on, whatever it is about: leave, money, payrolls, supplies and letters. */
+/** Everything this person decides on, whatever it is about: leave, money, payrolls, supplies, letters and documents. */
 const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
@@ -69,12 +70,14 @@ const deduction = ref(null);
 const supply = ref(null);
 const money = ref(null);
 const letter = ref(null);
+const paper = ref(null);
 const linkOf = ({ kind, data }) => ({ payroll: `/w/${office.slug}/payroll/${data.ref}`, supplies: `/w/${office.slug}/supplies/${data.ref}` })[kind];
 function review(item) {
     if (item.kind === 'leave') leave.value = item.data;
     else if (item.kind === 'supplies') supply.value = item.data;
     else if (item.kind === 'deduction') deduction.value = item.data;
     else if (item.kind === 'letter') letter.value = item.data;
+    else if (item.kind === 'document') paper.value = item.data;
     // The figures of everyone do not fit in a dialog.
     else if (item.kind === 'payroll') router.push(linkOf(item));
     else pay.value = { ...item.data, type: item.kind };
@@ -142,6 +145,7 @@ async function step(item, name, done) {
         <DeductionDialog v-model:request="deduction" @decided="again" />
         <SupplyDecisionDialog v-model:request="supply" @decided="again" />
         <LetterWrite v-model:request="letter" @done="again" />
+        <DocumentDecisionDialog v-model:request="paper" @decided="again" />
         <SupplyMoneyDialog v-model:request="money" @saved="again" />
     </div>
 </template>

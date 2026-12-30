@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
 use App\Models\HrSetting;
 use App\Models\LeaveRequest;
@@ -44,6 +45,7 @@ class Approvals
         private SupplyRequests $supplies,
         private SupplyPresenter $supplyPresenter,
         private Letters $letters,
+        private EmployeeDocuments $documents,
     ) {}
 
     /**
@@ -56,7 +58,8 @@ class Approvals
     {
         $settings = SupplySetting::for($workspace);
         $waiting = $leave + $payroll['waiting'] + ($settings->enabled ? $this->supplies->waitingFor($workspace, $settings, $member)->count() : 0)
-            + $this->letters->waitingFor($workspace, $member)->count();
+            + $this->letters->waitingFor($workspace, $member)->count()
+            + $this->documents->waitingFor($workspace, $member)->count();
 
         return [
             // Someone who never decides on anything has no use for the page.
@@ -65,6 +68,7 @@ class Approvals
                 || ($payroll['enabled'] && ($member->allows(Permissions::PAYROLL_APPROVE) || $member->allows(Permissions::PAYROLL_REQUESTS) || $member->allows(Permissions::PAYROLL_DEDUCTIONS)))
                 || ($settings->enabled && $this->supplies->decides($workspace, $settings, $member))
                 || ($member->allows(Permissions::HR_LETTERS) && HrSetting::for($workspace)->has(HrSetting::LETTERS))
+                || $member->allows(Permissions::EMPLOYEES_APPROVE)
                 || $this->leave->decidesFor($workspace, $user)->isNotEmpty(),
             'waiting' => $waiting,
         ];
@@ -93,6 +97,7 @@ class Approvals
             ->concat($settings->enabled ? $this->supplies->waitingFor($workspace, $settings, $member)->load('items')
                 ->map(fn (SupplyRequest $request) => $this->item('supplies', $request->id, $request->created_at, $this->supplyPresenter->full($workspace, $settings, $member, $request))) : [])
             ->concat($this->letters->waitingFor($workspace, $member)->map(fn (Letter $letter) => $this->item('letter', $letter->id, $letter->created_at, $this->letters->present($member, $letter))))
+            ->concat($this->documents->waitingFor($workspace, $member)->map(fn (EmployeeDocument $document) => $this->item('document', $document->id, $document->created_at, $this->documents->row($member, $document))))
             ->sortBy('at')->values();
     }
 
@@ -117,6 +122,9 @@ class Approvals
             ->concat($member->allows(Permissions::HR_LETTERS) && HrSetting::for($workspace)->has(HrSetting::LETTERS)
                 // What HR wrote without being asked was not a decision.
                 ? $latest(Letter::query()->with('user')->whereColumn('requested_by', 'user_id'))->map(fn (Letter $letter) => $this->item('letter', $letter->id, $letter->decided_at, $this->letters->present($member, $letter))) : [])
+            // Only what was approved: a declined document is deleted, and one added by an approver was never asked about.
+            ->concat($member->allows(Permissions::EMPLOYEES_APPROVE)
+                ? $latest(EmployeeDocument::query()->with(['user', 'uploader:id,name']))->map(fn (EmployeeDocument $document) => $this->item('document', $document->id, $document->decided_at, $this->documents->row($member, $document))) : [])
             ->sortByDesc('at')->take(self::DECIDED_SHOWN)->values();
     }
 

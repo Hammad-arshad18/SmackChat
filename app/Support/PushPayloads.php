@@ -233,6 +233,34 @@ class PushPayloads
     }
 
     /**
+     * That a document waits or was decided on, and who added it. Never which document, what kind it is or whose record it is for.
+     * `$person` is the token of the page it opens.
+     *
+     * @return array<string, mixed>
+     */
+    public static function document(Workspace $workspace, string $what, string $tag, string $person, ?string $name = null): array
+    {
+        return [
+            'type' => 'document',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'asked' => ($name ?? 'Someone').' added documents to approve',
+                'approved' => 'A document you added was approved',
+                default => 'A document you added was declined',
+            },
+            'url' => '/w/'.$workspace->slug.'/members/'.$person,
+            ...($what === 'asked' ? self::approvals($workspace) : []),
+            'tag' => self::documentTag($tag),
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function documentTag(string $tag): string
+    {
+        return 'smack-document-'.$tag;
+    }
+
+    /**
      * Which post, and who it was. Never a word of the caption or the comment, and not what was posted.
      *
      * @return array<string, mixed>

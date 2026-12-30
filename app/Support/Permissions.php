@@ -36,6 +36,9 @@ final class Permissions
 
     public const EMPLOYEES_DOCUMENTS = 'employees.documents';
 
+    /** In OWNER_GIVES: whoever has it puts documents into records without anyone looking, so the owner names them. */
+    public const EMPLOYEES_APPROVE = 'employees.approve';
+
     public const PAYROLL_VIEW = 'payroll.view';
 
     public const PAYROLL_MANAGE = 'payroll.manage';
@@ -92,9 +95,11 @@ final class Permissions
 
     /**
      * An admin does not have these by being one: what everybody earns is told only to those the owner
-     * names. They can be given to an admin as well as to a member.
+     * names, and so is who approves the documents people hand in. They can be given to an admin as well
+     * as to a member.
      */
     public const OWNER_GIVES = [
+        self::EMPLOYEES_APPROVE,
         self::PAYROLL_VIEW,
         self::PAYROLL_MANAGE,
         self::PAYROLL_APPROVE,

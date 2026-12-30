@@ -36,6 +36,7 @@ use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
 use App\Services\BiotimeCommands;
 use App\Services\ChatFiles;
+use App\Services\EmployeeDocuments;
 use App\Services\Feed\FeedNotices;
 use App\Services\Feed\FeedPosts;
 use App\Services\FileStore;
@@ -426,7 +427,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies, FeedPosts $feed, FeedNotices $feedNotices)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies, FeedPosts $feed, FeedNotices $feedNotices, EmployeeDocuments $employeeDocuments)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -474,7 +475,9 @@ class AuthController extends ApiController
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        $feeds = DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies, $feed): array {
+        $feeds = DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies, $feed, $employeeDocuments): array {
+            // Documents of theirs that waited for approval go with the rest.
+            $employeeDocuments->accountGoing($user);
             // There may be thousands, more than one request can delete. What it does not get to goes at night,
             // and the keys of the company's bucket are kept until then.
             $store->rememberToDelete($files);

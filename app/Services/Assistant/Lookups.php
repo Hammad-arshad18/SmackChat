@@ -271,7 +271,7 @@ class Lookups
      */
     public function waiting(Asker $asker): array
     {
-        $kinds = ['leave' => 'leave requests', 'loan' => 'advances and loans', 'expense' => 'expense claims', 'deduction' => 'changes to a deduction', 'payroll' => 'payrolls to approve', 'supplies' => 'supplies requests', 'letter' => 'letter requests'];
+        $kinds = ['leave' => 'leave requests', 'loan' => 'advances and loans', 'expense' => 'expense claims', 'deduction' => 'changes to a deduction', 'payroll' => 'payrolls to approve', 'supplies' => 'supplies requests', 'letter' => 'letter requests', 'document' => 'employee documents to approve'];
         $waiting = collect($this->read($asker, ApprovalController::class, 'index')['items'])->countBy('kind');
         $bell = $this->read($asker, NoticeController::class, 'index');
         // Not those of the feed: nothing of it goes through here, not even that someone reacted.

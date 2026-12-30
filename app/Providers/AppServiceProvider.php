@@ -97,6 +97,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('feed-uploads', fn (Request $request) => Limit::perMinute(90)->by($byUser($request)));
         // Links to files in the bucket. The pictures themselves are not counted: see routes/api.php.
         RateLimiter::for('feed-files', fn (Request $request) => Limit::perMinute(300)->by($byUser($request)));
+        // Employee documents are added many at once, and each is a request.
+        RateLimiter::for('documents', fn (Request $request) => Limit::perMinute(60)->by($byUser($request)));
         RateLimiter::for('uploads', fn (Request $request) => Limit::perMinute(20)->by($byUser($request)));
         // Each one is a request to an AI provider that the company pays for.
         RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(15)->by($byUser($request)));
