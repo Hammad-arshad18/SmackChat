@@ -118,10 +118,14 @@ async function whole(slug, file) {
     return { url: URL.createObjectURL(blob), blob };
 }
 
-/** Opens the files of a post inside the app, at the one that was pressed. */
-export function openFiles(slug, files, index) {
+/**
+ * Opens the files of a post inside the app, at the one that was pressed. With the `post` they are
+ * of, the viewer shows who posted it and what it says beside them.
+ */
+export function openFiles(slug, files, index, post = null) {
     useUiStore().openMediaPreview({
         index,
+        about: post ? { author: post.author, at: post.created_at, document: post.document, text: post.text } : null,
         items: files.map((file) => ({ name: file.name, extension: file.extension, kind: file.kind, load: () => whole(slug, file) })),
     });
 }

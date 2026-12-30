@@ -9,6 +9,8 @@ import { sizeLabel } from '@/lib/files';
 const props = defineProps({
     files: { type: Array, required: true },
     slug: { type: String, required: true },
+    /** The post they are of, for the viewer to show beside them. */
+    post: { type: Object, default: null },
 });
 
 const pictures = computed(() => props.files.filter((file) => file.kind === 'image'));
@@ -25,7 +27,7 @@ const whole = computed(() => {
 
     return Math.abs(picture.width / picture.height - frameRatio(picture.width, picture.height)) > 0.01;
 });
-const open = (file) => openFiles(props.slug, props.files, props.files.indexOf(file));
+const open = (file) => openFiles(props.slug, props.files, props.files.indexOf(file), props.post);
 </script>
 
 <template>
