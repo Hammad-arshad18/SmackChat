@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
 import { companyClock, INTERVIEW_KINDS, interviewMail, interviewTime, placeLabel } from '@/lib/recruitment';
 import { useRecruitmentOptions } from '@/recruitment';
+import RecruitAi from '@/components/recruitment/RecruitAi.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -98,7 +99,7 @@ async function save() {
                 </div>
                 <template v-if="form.tell">
                     <div class="field"><label for="interview-subject">Subject</label><InputText id="interview-subject" v-model="form.subject" maxlength="160" fluid /></div>
-                    <div class="field"><label for="interview-body">Message</label><Textarea id="interview-body" v-model="form.body" rows="9" maxlength="4000" fluid /></div>
+                    <div class="field"><label for="interview-body">Message</label><Textarea id="interview-body" v-model="form.body" rows="9" maxlength="4000" fluid /><RecruitAi v-model="form.body" kind="email" about="interview" :application="application.ref" :title="application.opening.title" :keep="[application.candidate.name, office.workspace.name]" /></div>
                 </template>
             </template>
             <p v-else class="fine">{{ application.candidate.email ? 'Emails to candidates are turned off, so tell them yourself.' : 'There is no email for this candidate, so tell them yourself.' }}</p>

@@ -12,8 +12,10 @@ import { shortDay } from '@/lib/employees';
 import { payMoney } from '@/lib/payroll';
 import { ACTIVE_STAGES, cancelledMail, eventLabel, HIRE_STATE, interviewTime, MATCH, matchSeverity, OFFER_BASES, OFFER_STATUS, sourceLabel, stageOf } from '@/lib/recruitment';
 import { stampTime } from '@/lib/supplies';
+import { candidateFileItem } from '@/recruitment';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import { useToast } from '@/toast';
 
 /** One candidate's way through one opening: the stage, what the AI and the interviewers thought, the offer, the hire, and what happened when. */
@@ -21,6 +23,7 @@ const props = defineProps({ application: { type: Object, required: true } });
 const emit = defineEmits(['changed']);
 const office = useOfficeStore();
 const auth = useAuthStore();
+const ui = useUiStore();
 const toast = useToast();
 const confirm = useConfirm();
 const busy = ref('');
@@ -37,6 +40,7 @@ const offer = computed(() => props.application.offer);
 const amount = computed(() => (offer.value?.amount == null ? '' : `${payMoney(offer.value.amount, offer.value.currency)} ${OFFER_BASES.find((basis) => basis.value === offer.value.basis)?.label ?? ''}`));
 const readable = computed(() => props.application.candidate.readable);
 const at = (iso) => stampTime(iso, office.workspace.timezone);
+const openLetter = () => ui.openMediaPreview({ items: [candidateFileItem(office, props.application.candidate.ref, offer.value.letter)], index: 0 });
 
 async function send(step, body, done, path = `${base.value}/${step}`) {
     busy.value = step;
@@ -125,8 +129,14 @@ function cancelInterview(interview) {
                 <div v-if="offer.title"><span>Job title</span><strong>{{ offer.title }}</strong></div>
                 <div v-if="offer.start_on"><span>First day</span><strong>{{ shortDay(offer.start_on) }}</strong></div>
                 <div v-if="amount"><span>Salary</span><strong>{{ amount }}</strong></div>
+                <div v-if="offer.sent_at"><span>Emailed</span><strong>{{ at(offer.sent_at) }}</strong></div>
+                <div v-if="offer.answered_at"><span>Answered by the candidate</span><strong>{{ at(offer.answered_at) }}</strong></div>
+                <div v-else-if="offer.link"><span>Waiting for their answer</span><strong>{{ offer.answer_by ? `until ${shortDay(offer.answer_by)}` : 'from the email' }}</strong></div>
+                <div v-if="offer.letter"><span>Offer letter</span><strong><button type="button" class="text-link" @click="openLetter">{{ offer.letter.name }}</button></strong></div>
             </div>
+            <p v-if="offer.sent_at && !offer.link && !offer.answered_at && offer.status === 'made'" class="fine">The buttons in the email do not answer any more: the offer changed, the day to answer by is over, or it was sent without them. Email it again, or note their answer here.</p>
             <div v-if="can.answer" class="asset-actions">
+                <Button v-if="can.send" :label="offer.sent_at ? 'Email it again' : 'Email the offer'" icon="pi pi-send" size="small" :severity="offer.sent_at ? 'secondary' : undefined" :outlined="Boolean(offer.sent_at)" @click="offering = true" />
                 <Button v-if="offer.status !== 'accepted'" label="They accepted" size="small" severity="secondary" outlined :loading="busy === 'offer/answer'" @click="send('offer/answer', { status: 'accepted' }, 'The offer is accepted.')" />
                 <Button v-if="offer.status !== 'declined'" label="They declined" size="small" severity="secondary" text :loading="busy === 'offer/answer'" @click="send('offer/answer', { status: 'declined' }, 'The offer is declined.')" />
                 <Button v-if="offer.status !== 'made'" label="Still open" size="small" severity="secondary" text @click="send('offer/answer', { status: 'made' }, 'The offer is open again.')" />

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { companyClock, eventLabel, guessCandidate, interviewMail, nameFromFile, rejectionMail } from './recruitment.js';
+import { companyClock, eventLabel, guessCandidate, interviewMail, longDay, nameFromFile, offerDetails, offerMail, rejectionMail, withoutRepeats } from './recruitment.js';
 
 test('a CV says who it is of', () => {
     const cv = 'CURRICULUM VITAE\nSAM RIVERA\nSenior Backend Engineer\nsam.rivera@Example.com | +971 50 111 2222\n\nExperience 2015-2024';
@@ -29,7 +29,30 @@ test('the mails greet by first name and say how to meet', () => {
     assert.match(rejectionMail({ candidate: '', opening: 'Designer', company: 'Northwind', sender: 'Nadia' }).body, /^Dear there,/);
 });
 
+test('an offer email has the terms as a table and says how to answer', () => {
+    assert.equal(longDay('2027-02-01'), '1 February 2027');
+    assert.deepEqual(offerDetails({ title: 'Senior engineer', department: '', type: 'Full time', office: null, startOn: '2027-02-01', salary: 'AED 18,500.00 a month', answerBy: '' }), [
+        { label: 'Position', value: 'Senior engineer' }, { label: 'Employment', value: 'Full time' }, { label: 'First day', value: '1 February 2027' }, { label: 'Salary', value: 'AED 18,500.00 a month' },
+    ]);
+    const mail = offerMail({ candidate: 'Sam Rivera', title: 'Senior engineer', company: 'Northwind', letter: true, answers: true, answerBy: '2027-01-05', sender: 'Nadia Karim', senderTitle: 'HR manager' });
+    assert.equal(mail.subject, 'Job offer: Senior engineer at Northwind');
+    assert.match(mail.body, /^Dear Sam,/);
+    assert.match(mail.body, /offer letter is attached/);
+    assert.match(mail.body, /Accept or Decline button below by 5 January 2027/);
+    assert.match(mail.body, /Kind regards,\nNadia Karim\nHR manager\nNorthwind$/);
+    const plain = offerMail({ candidate: 'Sam', title: 'Engineer', company: 'Northwind', letter: false, answers: false, answerBy: '', sender: 'Nadia', senderTitle: '' });
+    assert.doesNotMatch(plain.body, /attached|button/);
+    assert.match(plain.body, /Please reply to this email to let us know/);
+});
+
 test('the history says where an application was moved to', () => {
     assert.equal(eventLabel({ type: 'stage', stage: 'offer' }), 'Moved to Offer');
     assert.equal(eventLabel({ type: 'emailed' }), 'Emailed the candidate');
+});
+
+test('what a small model says twice stays once', () => {
+    assert.equal(withoutRepeats('The job is an office manager position. The job is a managerial role in a company. The job is a managerial role in a company. The job is a managerial role in a company.'), 'The job is an office manager position. The job is a managerial role in a company.');
+    assert.equal(withoutRepeats('- Five years of Laravel\n- Good English\n- Five years of Laravel\n\n\n\nDone.'), '- Five years of Laravel\n- Good English\n\nDone.');
+    const mail = 'Dear Sam,\n\nThank you for your time. We chose someone else.\n\nKind regards,\nNadia';
+    assert.equal(withoutRepeats(mail), mail);
 });

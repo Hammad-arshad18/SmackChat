@@ -146,6 +146,8 @@ business decisions that cannot live in the repository. Work top to bottom.
 - **Recruitment** — off until the owner or an admin turns it on in **Settings → Features**. Nothing is
   needed in `.env`. CVs go to the company's bucket. Candidates are emailed through this server's
   mailer with the recruiter as `Reply-To`, so check that mail is delivered before relying on it.
+  The Accept and Decline buttons of an offer email lead to `APP_URL/offer/…`, so `APP_URL` has to be
+  the address people reach from outside.
   The scheduler deletes people who were not hired after the time set in **Settings → Recruitment**
   (`php artisan smackchat:prune-candidates`, each night; a year at first).
 - **Feed** — off until the owner or an admin turns it on in **Settings → Features**. Nothing is
@@ -230,7 +232,8 @@ business decisions that cannot live in the repository. Work top to bottom.
   your own privacy notice for applicants has to say so, with how long you keep it. When the assistant
   is on and a recruiter asks it to read a CV, the text of that CV goes to the company's AI provider
   without the name, emails, phone numbers, links and location; a street address inside the text can
-  remain. Say so in your DPA and in the notice for applicants.
+  remain. When a recruiter asks it to help with the words of an opening or an email, that text goes
+  there without names, addresses, links and figures. Say so in your DPA and in the notice for applicants.
 - Posts and comments on the feed are encrypted at rest and readable by the server, unlike chat
   messages. Posts stay until someone deletes them. When the
   assistant is on, a post that someone asks it to help write goes to the company's AI provider, without

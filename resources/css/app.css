@@ -16400,6 +16400,47 @@ body:has(.call-dock) .tock-button.right {
     border: 0;
 }
 
+.recruit-mail-part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.recruit-mail-part > strong {
+    font-size: 0.84rem;
+}
+
+.recruit-mail-part .fine {
+    margin: 0;
+}
+
+.recruit-check {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+}
+
+.recruit-by {
+    max-width: 16rem;
+}
+
+/* The page a candidate answers an offer on. It borrows the look of an invite. */
+.offer-answers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+.offer-page .invite-card > .fine {
+    margin: 14px 0 0;
+    text-align: center;
+}
+
 .recruit-cv-pick {
     display: flex;
     flex-wrap: wrap;
@@ -18600,4 +18641,57 @@ body:has(.call-dock) .tock-button.right {
         animation: none;
         transition: none;
     }
+}
+
+/* ---- AI for what a recruiter writes: one small button under the field, the feed's panel when it is asked for. */
+.recruit-ai {
+    --ed-text: var(--text);
+    --ed-muted: var(--muted);
+    --ed-tool: var(--surface-3);
+    --ed-line: var(--line);
+    --ed-accent: var(--primary);
+    --ed-on-accent: #fff;
+    --ed-chip: var(--surface);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    margin-top: 6px;
+}
+
+.recruit-ai-open {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 4px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.recruit-ai-open .pi {
+    color: var(--primary);
+    font-size: 0.82rem;
+}
+
+.recruit-ai-open:hover {
+    border-color: var(--primary);
+    color: var(--text);
+}
+
+.recruit-ai-open:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.feed-ai-chips .recruit-ai-start {
+    border-color: var(--ed-accent);
+    color: var(--ed-text);
+    font-weight: 600;
 }

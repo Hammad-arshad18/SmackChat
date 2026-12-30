@@ -25,7 +25,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/ApprovalsTest.php`: every kind of request in one list, who sees which, and what people are told live and in the bell.
 - `Feature/SuppliesTest.php`: supplies requests from asking to receiving, who approves, numbering, the signature, and what each permission opens.
 - `Feature/HrTest.php`: the switches of HR management, what each permission opens, the gratuity estimate against a real settlement, reminders, letters, and leaving.
-- `Feature/RecruitmentTest.php`: an opening from the first candidate to the day they work here, hiring and taking it back, what an interviewer and each permission sees, that nobody finds their own candidacy, offer amounts, emails with the calendar file, what the AI is sent of a CV, deleting candidates after a time, and that no push, event or log says who or what.
+- `Feature/RecruitmentTest.php`: an opening from the first candidate to the day they work here, hiring and taking it back, what an interviewer and each permission sees, that nobody finds their own candidacy, offer amounts, the offer email with its letter and the link the candidate answers with, emails with the calendar file, what the AI is sent of a CV and of what a recruiter writes, deleting candidates after a time, and that no push, event or log says who or what.
 - `Feature/FeedTest.php`: the feed on and off, what a post needs, files through this server and straight to a bucket, comments, reactions, who is told, what open pages are told changed, and what leaves with an account.
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/MemberAccessTest.php`: revoking and restoring someone's access, and resetting their password, without removing them.

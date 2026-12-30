@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
 import { rejectionMail } from '@/lib/recruitment';
+import RecruitAi from '@/components/recruitment/RecruitAi.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -55,7 +56,7 @@ async function save() {
                 </div>
                 <template v-if="form.tell">
                     <div class="field"><label for="end-subject">Subject</label><InputText id="end-subject" v-model="form.subject" maxlength="160" fluid /></div>
-                    <div class="field"><label for="end-body">Message</label><Textarea id="end-body" v-model="form.body" rows="9" maxlength="4000" fluid /></div>
+                    <div class="field"><label for="end-body">Message</label><Textarea id="end-body" v-model="form.body" rows="9" maxlength="4000" fluid /><RecruitAi v-model="form.body" kind="email" about="rejection" :application="application.ref" :title="application.opening.title" :keep="[application.candidate.name, office.workspace.name]" /></div>
                 </template>
             </template>
             <div class="dialog-actions">

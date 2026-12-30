@@ -167,7 +167,7 @@ function remove() {
                         <ul v-if="candidate.files.length" class="asset-list">
                             <li v-for="file in candidate.files" :key="file.ref">
                                 <span class="stat-icon"><i class="pi pi-file" aria-hidden="true" /></span>
-                                <div class="setting-copy"><strong><button type="button" class="text-link" @click="open(file)">{{ file.name }}</button></strong><small>{{ file.kind === 'cv' ? (file.readable ? 'CV · can be read as text' : 'CV · no text in it') : 'Only recruiters see it' }}</small></div>
+                                <div class="setting-copy"><strong><button type="button" class="text-link" @click="open(file)">{{ file.name }}</button></strong><small>{{ file.kind === 'cv' ? (file.readable ? 'CV · can be read as text' : 'CV · no text in it') : file.kind === 'offer' ? 'Offer letter · for people who see offer amounts' : 'Only recruiters see it' }}</small></div>
                                 <Button v-if="candidate.can.edit" icon="pi pi-trash" text rounded size="small" severity="secondary" :aria-label="`Delete ${file.name}`" @click="removeFile(file)" />
                             </li>
                         </ul>

@@ -320,7 +320,7 @@ class Recruitment
     // ---- shared ----------------------------------------------------------------------------------
 
     /** The audit log says which opening or candidate by its number, never a name or what was written. */
-    public function done(Workspace $workspace, string $action, User $by, JobOpening|Candidate|JobApplication|Interview $subject): void
+    public function done(Workspace $workspace, string $action, ?User $by, JobOpening|Candidate|JobApplication|Interview $subject): void
     {
         $this->audit->record($action, $workspace, $by, [], $subject);
         $this->notices->changed($workspace);

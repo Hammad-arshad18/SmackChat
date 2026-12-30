@@ -16,6 +16,7 @@ use App\Models\Notice;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AblyPublisher;
+use App\Services\Recruitment\RecruitmentWriter;
 use App\Services\WebPushNotifier;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
@@ -483,6 +484,135 @@ class RecruitmentTest extends TestCase
         $this->assertSame(['Vic Tim'], Candidate::query()->pluck('name')->all());
     }
 
+    public function test_an_offer_is_emailed_with_its_letter_and_the_candidate_answers_from_the_email(): void
+    {
+        $told = [];
+        $this->mock(WebPushNotifier::class)->shouldReceive('tell')->andReturnUsing(function (int $id, array $payload) use (&$told) {
+            $told[] = [$id, $payload['body']];
+        });
+        $added = $this->candidate($this->opening(), ['name' => 'Sam Rivera', 'email' => 'sam@example.com']);
+        $candidate = $added->json('candidate.ref');
+        $application = $added->json('candidate.applications.0.ref');
+        $send = fn (array $with = [], ?User $by = null) => $this->as($by ?? $this->owner)->post($this->url("recruitment/applications/{$application}/offer/send"), [
+            'subject' => 'Your offer from Northwind Studio', 'body' => "Dear Sam,\n\nWe are delighted to offer you the position.", 'answer' => '1', 'answer_by' => '2027-01-05',
+            'details' => [['label' => 'Position', 'value' => 'Senior engineer'], ['label' => 'Salary', 'value' => 'AED 18,500.00 a month']], ...$with,
+        ], ['Accept' => 'application/json']);
+
+        // Only an offer can be emailed.
+        $send()->assertStatus(409);
+        $this->step($application, 'offer', ['title' => 'Senior engineer', 'start_on' => '2027-02-01', 'amount' => 1850000, 'currency' => 'AED', 'basis' => 'month'], $this->owner)->assertOk()->assertJsonPath('application.can.send', true);
+        // A letter says what someone will earn: the recruiter, who does not see amounts, cannot add one.
+        $send(['letter' => $this->pdf('offer.pdf')], $this->recruiter)->assertForbidden();
+        $send(['letter' => UploadedFile::fake()->create('offer.exe', 10)])->assertUnprocessable();
+        $send(['answer_by' => '2026-12-01'])->assertUnprocessable();
+        Mail::assertNotSent(CandidateMail::class);
+
+        $sent = $send(['letter' => $this->pdf('offer.pdf'), 'attach' => '1'])->assertOk();
+        $sent->assertJsonPath('application.offer.link', true)->assertJsonPath('application.offer.answer_by', '2027-01-05')->assertJsonPath('application.offer.letter.name', 'offer.pdf')->assertJsonPath('application.offer.status', 'made');
+        $link = null;
+        Mail::assertSent(CandidateMail::class, function (CandidateMail $mail) use (&$link) {
+            $this->assertTrue($mail->hasTo('sam@example.com') && $mail->hasReplyTo($this->owner->email) && $mail->hasSubject('Your offer from Northwind Studio'));
+            $html = $mail->render();
+            foreach (['We are delighted', 'Senior engineer', 'AED 18,500.00 a month', 'Accept the offer', 'Decline'] as $shown) {
+                $this->assertStringContainsString($shown, $html);
+            }
+            $this->assertSame(['offer.pdf'], array_map(fn ($file) => $file->as, $mail->attachments()));
+            $link = basename(parse_url($mail->actions[0]['url'], PHP_URL_PATH));
+            $this->assertStringEndsWith('?answer=decline', $mail->actions[1]['url']);
+
+            return true;
+        });
+        // Only the hash of the link is kept.
+        $this->assertSame(hash('sha256', $link), DB::table('job_applications')->value('offer_token'));
+
+        // The recruiter sees that it went out, and nothing of the letter: no file, no flag.
+        $this->show($application)->assertJsonPath('application.offer.sent_at', now()->toIso8601String())->assertJsonMissingPath('application.offer.letter');
+        $this->as($this->recruiter)->getJson($this->url("recruitment/candidates/{$candidate}"))->assertJsonCount(0, 'candidate.files');
+        $letter = $this->as($this->owner)->getJson($this->url("recruitment/candidates/{$candidate}"))->assertJsonPath('candidate.files.0.kind', 'offer')->json('candidate.files.0.ref');
+        $this->as($this->recruiter)->get($this->url("recruitment/candidates/{$candidate}/files/{$letter}"))->assertNotFound();
+        $this->as($this->recruiter)->deleteJson($this->url("recruitment/candidates/{$candidate}/files/{$letter}"))->assertNotFound();
+        $this->as($this->owner)->get($this->url("recruitment/candidates/{$candidate}/files/{$letter}"))->assertOk();
+
+        // The candidate has no account. Opening the link answers nothing; pressing the button does, once.
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/offers/nonsense')->assertNotFound();
+        $this->getJson("/api/offers/{$link}")->assertOk()->assertExactJson(['offer' => ['company' => 'Northwind Studio', 'title' => 'Senior engineer', 'start_on' => '2027-02-01', 'answer_by' => '2027-01-05']]);
+        $this->assertSame('made', JobApplication::query()->value('offer_status'));
+        $this->postJson("/api/offers/{$link}", ['answer' => 'maybe'])->assertUnprocessable();
+        $this->postJson("/api/offers/{$link}", ['answer' => 'accept'])->assertOk()->assertExactJson(['answer' => 'accept']);
+        $this->postJson("/api/offers/{$link}", ['answer' => 'decline'])->assertNotFound();
+        $this->getJson("/api/offers/{$link}")->assertNotFound();
+
+        $this->show($application, $this->owner)->assertJsonPath('application.offer.status', 'accepted')->assertJsonPath('application.offer.link', false)
+            ->assertJsonPath('application.offer.answered_at', now()->toIso8601String())->assertJsonPath('application.events.3.by', 'The candidate, from the email')->assertJsonPath('application.can.send', false);
+        // Whoever sent it is told that an answer came, and not what it says or from whom.
+        $this->assertSame([[$this->owner->id, 'A candidate answered an offer']], $told);
+        $everything = AuditEvent::query()->where('action', 'like', 'recruitment.%')->get()->toJson().Notice::query()->get()->toJson();
+        foreach (['Sam', 'Rivera', '18,500', '1850000', 'Senior engineer', $link] as $private) {
+            $this->assertStringNotContainsString($private, $everything);
+        }
+    }
+
+    public function test_the_link_of_an_offer_stops_when_the_offer_changes_runs_out_or_is_answered_by_hand(): void
+    {
+        $application = $this->candidate($this->opening(), ['name' => 'Sam Rivera', 'email' => 'sam@example.com'])->json('candidate.applications.0.ref');
+        $this->step($application, 'offer', ['title' => 'Engineer'])->assertOk();
+        $links = [];
+        $send = function (array $with = []) use ($application, &$links) {
+            $this->as($this->recruiter)->postJson($this->url("recruitment/applications/{$application}/offer/send"), ['subject' => 'Offer', 'body' => 'Dear Sam', 'answer' => true, ...$with])->assertOk();
+            Mail::assertSent(CandidateMail::class, function (CandidateMail $mail) use (&$links) {
+                $links[] = $mail->actions ? basename(parse_url($mail->actions[0]['url'], PHP_URL_PATH)) : null;
+
+                return true;
+            });
+
+            return end($links);
+        };
+        // As the candidate: signed in as nobody.
+        $open = function (string $link) {
+            $this->app['auth']->forgetGuards();
+
+            return $this->getJson("/api/offers/{$link}");
+        };
+
+        // A newer email has the link that answers.
+        $first = $send();
+        $second = $send();
+        $this->assertNotSame($first, $second);
+        $open($first)->assertNotFound();
+        $open($second)->assertOk();
+
+        // Other terms: the link was for what the email said.
+        $this->step($application, 'offer', ['title' => 'Senior engineer'])->assertOk()->assertJsonPath('application.offer.link', false);
+        $open($second)->assertNotFound();
+
+        // Past the day to answer by.
+        $third = $send(['answer_by' => '2026-12-30']);
+        $this->travelTo('2026-12-30 19:00:00');
+        $open($third)->assertOk();
+        $this->travelTo('2026-12-30 21:00:00');
+        $open($third)->assertStatus(410);
+        $this->postJson("/api/offers/{$third}", ['answer' => 'accept'])->assertStatus(410);
+        $this->show($application)->assertJsonPath('application.offer.link', false)->assertJsonPath('application.offer.status', 'made');
+
+        // Noted by a recruiter, rejected, or recruitment turned off.
+        $fourth = $send();
+        $this->step($application, 'offer/answer', ['status' => 'declined'])->assertOk();
+        $open($fourth)->assertNotFound();
+        $fifth = $send();
+        $this->set(['enabled' => false])->assertOk();
+        $open($fifth)->assertNotFound();
+        $this->set(['enabled' => true])->assertOk();
+        $this->step($application, 'end', ['stage' => 'rejected'])->assertOk();
+        $open($fifth)->assertNotFound();
+
+        // Without the buttons there is no link at all, and with emails off nothing goes out.
+        $this->step($application, 'restore')->assertOk();
+        $this->assertNull($send(['answer' => false]));
+        $this->set(['email_candidates' => false])->assertOk();
+        $this->as($this->recruiter)->postJson($this->url("recruitment/applications/{$application}/offer/send"), ['subject' => 'Offer', 'body' => 'Dear Sam', 'answer' => true])->assertStatus(409);
+    }
+
     public function test_what_each_permission_opens(): void
     {
         $opening = $this->opening();
@@ -510,6 +640,68 @@ class RecruitmentTest extends TestCase
     // ---- helpers -----------------------------------------------------------------------------------
 
     /** @param  array<string, mixed>  $data */
+    public function test_tock_helps_with_an_opening_and_an_email_without_who_it_is_about_and_saves_nothing(): void
+    {
+        $opening = $this->opening(['title' => 'Backend engineer']);
+        $application = $this->candidate($opening, ['name' => 'Sam Rivera', 'email' => 'sam.rivera@example.com'])->json('candidate.applications.0.ref');
+        $assist = fn (array $data, ?User $by = null) => $this->as($by ?? $this->recruiter)->postJson($this->url('recruitment/assist'), $data);
+
+        $assist(['kind' => 'description', 'action' => 'write', 'title' => 'Backend engineer'])->assertUnprocessable()->assertJsonPath('message', 'Tock is not turned on for this company.');
+        AssistantSetting::query()->updateOrCreate(['workspace_id' => $this->workspace->id], ['enabled' => true, 'provider' => 'claude', 'model' => 'claude-haiku-5-5', 'daily_messages' => 3, 'api_keys' => ['claude' => 'sk-test']]);
+        $model = ScriptedModel::install();
+
+        // What a job is, from its title: colleagues are places on the way out and themselves on the way home.
+        $model->calls('write_text', ['body' => "```\n**You** build our queues with {person_1}.\n\n\n\n- Own the API\n```"]);
+        $answer = $assist(['kind' => 'description', 'action' => 'write', 'title' => 'Backend engineer', 'department' => 'Engineering', 'wish' => 'They work with Linus Berg', 'other' => 'Five years of Laravel.'])->assertOk()->json('text');
+        $asked = $model->asked[0]->history[0]['text'];
+        $this->assertStringNotContainsString('Linus Berg', $asked);
+        $this->assertStringContainsString('Job title: Backend engineer', $asked);
+        $this->assertStringContainsString('Five years of Laravel.', $asked);
+        $this->assertMatchesRegularExpression('/^You build our queues with (Ada Lovelace|Nadia Karim|Linus Berg|Grace Hopper)\.\n\n- Own the API$/', $answer);
+
+        // An email: no name, address, link, time or amount of it leaves, and all of it is back afterwards.
+        $mail = "Dear Sam,\n\nWe offer you AED 18,500 a month from 4 January 2027 at 10:00. Call +971 50 111 2222 or see https://meet.example.com/abc, or write to sam.rivera@example.com.\n\nNadia Karim";
+        $model->calls('write_text', ['body' => "Dear {candidate_name_1},\n\nGood news, {candidate}: AED {detail_1} a month from {detail_2} January {detail_3} at {detail_4}. See {detail_9}.\n\n{person_2}"]);
+        $answer = $assist(['kind' => 'email', 'action' => 'friendly', 'text' => $mail, 'application' => $application, 'about' => 'offer'])->assertOk()->json('text');
+        $asked = $model->asked[1]->history[0]['text'];
+        foreach (['Sam', 'Rivera', 'Nadia', '18,500', '2027', '10:00', '971', '2222', 'meet.example.com', 'example.com'] as $secret) {
+            $this->assertStringNotContainsString($secret, $asked);
+        }
+        $this->assertStringContainsString('The job: Backend engineer', $asked);
+        $this->assertStringContainsString('an offer of the job', $asked);
+        $this->assertStringStartsWith("Dear Sam,\n\nGood news, Sam Rivera: AED 18,500 a month from 4 January 2027 at 10:00. See https://meet.example.com/abc.", $answer);
+
+        // Nothing was saved, sent or written down about it.
+        Mail::assertNothingSent();
+        $this->assertNull(JobApplication::query()->value('screening'));
+        $this->assertSame(0, AuditEvent::query()->where('action', 'like', '%assist%')->count());
+
+        $assist(['kind' => 'email', 'action' => 'write', 'application' => $application])->assertUnprocessable()->assertJsonValidationErrors('wish');
+        $assist(['kind' => 'email', 'action' => 'improve', 'text' => 'Hello.'])->assertUnprocessable()->assertJsonValidationErrors('application');
+        $assist(['kind' => 'requirements', 'action' => 'write'])->assertUnprocessable()->assertJsonValidationErrors('title');
+        $assist(['kind' => 'requirements', 'action' => 'improve'])->assertUnprocessable()->assertJsonValidationErrors('text');
+        $assist(['kind' => 'poem', 'action' => 'improve', 'text' => 'x'])->assertUnprocessable();
+        // Only who recruits, and never about their own candidacy.
+        $assist(['kind' => 'description', 'action' => 'improve', 'text' => 'Good.'], $this->engineer)->assertForbidden();
+        $own = $this->candidate($opening, ['name' => 'Nadia Karim', 'email' => 'nadia.k@example.com'])->json('candidate.applications.0.ref');
+        Candidate::query()->where('name', 'Nadia Karim')->update(['email' => 'nadia@northwind.test']);
+        $assist(['kind' => 'email', 'action' => 'improve', 'text' => 'Hello.', 'application' => $own])->assertNotFound();
+
+        $model->calls('write_text', ['body' => 'Better.']);
+        $assist(['kind' => 'requirements', 'action' => 'improve', 'text' => 'Good.'])->assertOk()->assertExactJson(['text' => 'Better.']);
+        $assist(['kind' => 'requirements', 'action' => 'improve', 'text' => 'Good.'])->assertStatus(429);
+
+        // The page offers the same changes and kinds as the server takes.
+        $words = (string) file_get_contents(resource_path('js/lib/recruitment.js'));
+        preg_match_all("/\\{ value: '([a-z_]+)'/", (string) str($words)->betweenFirst('RECRUIT_AI_ACTIONS = [', '];'), $keys);
+        $this->assertSame(array_values(array_diff(array_keys(RecruitmentWriter::ACTIONS), ['write'])), $keys[1]);
+        preg_match_all('/^    ([a-z]+): \{$/m', (string) str($words)->betweenFirst('AI_KINDS = {', "\n};"), $kinds);
+        $this->assertSame(array_keys(RecruitmentWriter::KINDS), $kinds[1]);
+
+        $this->set(['enabled' => false])->assertOk();
+        $assist(['kind' => 'description', 'action' => 'improve', 'text' => 'Good.'])->assertNotFound();
+    }
+
     private function set(array $data): TestResponse
     {
         return $this->as($this->owner)->putJson($this->url('recruitment/settings'), $data);
