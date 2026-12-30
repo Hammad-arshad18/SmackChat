@@ -201,9 +201,9 @@ function fillIn(values, copies) {
     });
 }
 
-/** What the server answers with is what this person may see: the record, or their own that still waits. */
+/** Whoever added it sees it: in the record with document access or on their own page, and anywhere while it waits. */
 function documentAdded(document) {
-    if (can.value.documents || document.status === 'waiting') documents.value = [document, ...documents.value];
+    if (can.value.documents || isMe.value || document.status === 'waiting') documents.value = [document, ...documents.value];
 }
 
 /** Only the documents: someone decided on one, or took one back. What is typed in the form stays. */
@@ -420,9 +420,9 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                             <Button v-else-if="item.can.delete" icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Delete ${item.name}`" @click="removeDocument(item)" />
                         </li>
                     </ul>
-                    <p v-else class="employee-none">{{ can.documents ? 'No documents yet. Add a contract, passport copy, or visa.' : 'Nothing of yours waits for approval. Add a passport copy, certificate, or other paper.' }}</p>
-                    <p v-if="can.documents" class="fine">PDF, photo, Word or Excel, up to 10 MB each. Only admins and people given document access see them, and each opening is logged.{{ can.documents_wait ? ' What you add waits until someone who approves documents has looked at it.' : ' What other people add waits for approval first.' }}</p>
-                    <p v-else class="fine">What you add waits until someone who approves documents has looked at it. Until then you can open it and take it back. Once approved it is in your record, where only the people who handle documents see it.</p>
+                    <p v-else class="employee-none">{{ can.documents ? 'No documents yet. Add a contract, passport copy, or visa.' : 'No documents in your record yet. Add a passport copy, certificate, or other paper.' }}</p>
+                    <p v-if="can.documents" class="fine">PDF, photo, Word or Excel, up to 10 MB each. The person sees the documents in their own record. Otherwise only admins and people given document access see them, and each opening is logged.{{ can.documents_wait ? ' What you add waits until someone who approves documents has looked at it.' : ' What other people add waits for approval first.' }}</p>
+                    <p v-else class="fine">PDF, photo, Word or Excel, up to 10 MB each. These are the documents in your record, your own and the ones the company added. What you add waits until someone who approves documents has looked at it, and until then you can take it back. Only the people who handle documents can delete one from the record.</p>
                 </section>
 
                 <section v-if="assets.length" class="panel settings-card">

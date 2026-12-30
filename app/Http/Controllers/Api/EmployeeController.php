@@ -206,6 +206,9 @@ class EmployeeController extends ApiController
             return response()->json(['ok' => true]);
         }
 
+        // Someone reads their own record and does not delete from it. One approved a moment ago may still be on their screen as waiting: the page looks again.
+        abort_unless($this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS), 409, 'This document is in the record. Only the people who handle documents can delete it.');
+
         // The file first: without its row nobody would know that a passport is still stored.
         // The loop runs again only when it was moved to another bucket at the same moment.
         for ($copy = $document; $copy; $copy = $copy->fresh()) {
@@ -321,15 +324,14 @@ class EmployeeController extends ApiController
         abort_unless($people->isMember($workspace, $user->id) || $people->opensFormer($workspace, $user->id), 404);
     }
 
-    /** One that waits is for whoever added it and whoever decides. One in the record needs the permission. */
+    /** One that waits is for whoever added it and whoever decides. One in the record needs the permission, or is the viewer's own. */
     private function findDocument(Request $request, User $user, EmployeeDocument $document, EmployeeDocuments $documents): void
     {
         $viewer = $this->membership($request);
         $found = $document->workspace_id === $this->workspace($request)->id && $document->user_id === $user->id;
 
-        if (! $document->isWaiting()) {
-            // Approved a moment ago, and whoever added it still has it on the screen as waiting: say so, and the page looks again.
-            abort_if($found && $request->isMethod('DELETE') && $document->uploaded_by === $viewer->user_id && ! $viewer->allows(Permissions::EMPLOYEES_DOCUMENTS), 409, 'This document was already decided on.');
+        // In the record: for the people who handle documents, and for the person it is about.
+        if (! $document->isWaiting() && ! ($found && $documents->inOwnRecord($viewer, $document))) {
             $this->requirePermission($request, Permissions::EMPLOYEES_DOCUMENTS);
             $this->employee($request, $user);
         }

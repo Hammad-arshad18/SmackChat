@@ -36,6 +36,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 
 - Never put an ID, passport or visa number, an address, or a document in a log, a list, a notification, or a URL.
 - A document that waits for approval is not part of the record. Every new list, count, reminder or export of documents asks `EmployeeDocument::approved()`, and only its uploader and whoever may decide open it.
+- Everyone reads the documents in their own record, whoever added them, and deletes none of them: that needs `employees.documents`. So do not put a paper into someone's record that they must not see yet. Someone else's record opens only with `employees.documents`.
 - A document is approved, declined or taken back only through `EmployeeDocuments`, under its lock. Declined or taken back, the file goes with the row: never keep one of them. Do not let `employees.documents` or the admin role stand for `employees.approve`.
 - A notice about a document never says which one or what kind it is. It names only whoever added it.
 - A new detail is locked for the person it is about. Add it to `OWN_FIELDS` only when the company does not depend on it.

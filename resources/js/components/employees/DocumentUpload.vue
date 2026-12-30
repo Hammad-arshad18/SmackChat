@@ -195,7 +195,7 @@ const stateOf = (row) => ({
             </ul>
 
             <Message v-if="problem" severity="warn" :closable="false">{{ problem }}</Message>
-            <p v-if="waits" class="fine">Someone who approves documents looks at each one first. Until then you can open it and take it back. Once approved it is in the record, where only the people who handle documents see it.</p>
+            <p v-if="waits" class="fine">Someone who approves documents looks at each one first. Until then you can open it and take it back. Once approved it is in the record.</p>
 
             <div class="dialog-actions">
                 <Button label="Close" text severity="secondary" type="button" :disabled="sending" @click="visible = false" />

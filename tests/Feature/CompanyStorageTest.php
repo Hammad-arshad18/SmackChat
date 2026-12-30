@@ -116,7 +116,9 @@ class CompanyStorageTest extends TestCase
             ->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertStringContainsString('no-store', $opened->headers->get('Cache-Control'));
         $this->assertSame($this->pdf(), $opened->streamedContent());
-        $this->actingAs($this->member, 'sanctum')->get($this->documents($document->id))->assertForbidden();
+        // It is in the member's own record, so they read it. A colleague does not.
+        $this->actingAs($this->member, 'sanctum')->get($this->documents($document->id))->assertOk();
+        $this->actingAs($this->join($this->workspace), 'sanctum')->get($this->documents($document->id))->assertForbidden();
         $this->actingAs($this->member, 'sanctum')->get($this->workspace->fresh()->logoUrl())->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->actingAs($this->member, 'sanctum')->get($this->owner->fresh()->avatarUrl())->assertOk()->assertHeader('Content-Type', 'image/png');
 
