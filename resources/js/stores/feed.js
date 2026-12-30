@@ -29,6 +29,9 @@ export const useFeedStore = defineStore('feed', {
         failed: '',
         loadingMore: false,
         uploads: { direct: false, types: {} },
+        /** This person's own posts that wait for their time: how many, and the posts once the list was opened. */
+        scheduledCount: 0,
+        scheduled: null,
         /** When this tab last posted: the event that follows is not news here. */
         postedAt: 0,
     }),
@@ -57,6 +60,8 @@ export const useFeedStore = defineStore('feed', {
                 this.hasMore = data.has_more;
                 this.syncedAt = data.synced_at;
                 this.uploads = data.uploads;
+                this.scheduledCount = data.scheduled;
+                if (this.scheduled) this.loadScheduled();
                 this.loaded = true;
                 this.failed = '';
 
@@ -101,6 +106,8 @@ export const useFeedStore = defineStore('feed', {
                 this.fresh = [...merged.fresh, ...this.fresh.filter((post) => !data.removed.includes(post.id) && !merged.fresh.some((item) => item.id === post.id))];
                 this.syncedAt = data.synced_at;
                 gone.forEach((post) => forgetPictures(post.files));
+                // A post of their own arrived, perhaps one that waited: the list of those is asked for again.
+                if (this.scheduledCount && data.posts.some((post) => post.author.id === useAuthStore().user?.id)) this.loadScheduled();
                 if (this.linked) {
                     if (data.removed.includes(this.linked.id)) this.unlink('This post was deleted.');
                     else this.linked = data.posts.find((post) => post.id === this.linked.id) || this.linked;
@@ -165,11 +172,60 @@ export const useFeedStore = defineStore('feed', {
         async publish(body) {
             this.postedAt = Date.now();
             const { data } = await api.post(this.path('/posts'), body);
+            // It waits for its time: not on the feed, and news to nobody.
+            if (data.post.scheduled_for) {
+                if (!data.replayed) this.keepScheduled(data.post);
+
+                return data.post;
+            }
             this.postedAt = Date.now();
             this.showFresh();
             this.put(data.post);
 
             return data.post;
+        },
+        /** False when the server did not answer. */
+        async loadScheduled() {
+            const mine = asked;
+            try {
+                const { data } = await api.get(this.path('/scheduled'));
+                if (mine !== asked) return true;
+                this.scheduled = data.posts;
+                this.scheduledCount = data.posts.length;
+
+                return true;
+            } catch {
+                return false;
+            }
+        },
+        keepScheduled(post) {
+            const others = (this.scheduled || []).filter((item) => item.id !== post.id);
+            if (this.scheduled) this.scheduled = [...others, post].sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for) || a.id - b.id);
+            else this.scheduledCount += 1;
+            if (this.scheduled) this.scheduledCount = this.scheduled.length;
+        },
+        dropScheduled(post) {
+            forgetPictures(post.files);
+            if (this.scheduled) this.scheduled = this.scheduled.filter((item) => item.id !== post.id);
+            this.scheduledCount = this.scheduled ? this.scheduled.length : Math.max(0, this.scheduledCount - 1);
+        },
+        /** Other words, another time, or both, for a post that waits. */
+        async reschedule(post, body) {
+            const { data } = await api.patch(this.path(`/scheduled/${post.ref}`), body);
+            this.keepScheduled(data.post);
+        },
+        /** Posted without waiting for its time. */
+        async postNow(post) {
+            this.postedAt = Date.now();
+            const { data } = await api.post(this.path(`/scheduled/${post.ref}/publish`));
+            this.postedAt = Date.now();
+            this.dropScheduled(post);
+            this.showFresh();
+            this.put(data.post);
+        },
+        async unschedule(post) {
+            await api.delete(this.path(`/scheduled/${post.ref}`));
+            this.dropScheduled(post);
         },
         async edit(post, body) {
             const { data } = await api.patch(this.path(`/posts/${post.ref}`), body);

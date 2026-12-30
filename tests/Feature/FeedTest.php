@@ -694,6 +694,121 @@ class FeedTest extends TestCase
         $this->assertSame([[$this->workspace->id, 'feed.changed'], [$this->workspace->id, 'feed.changed'], [$this->workspace->id, 'member.changed']], $heard);
     }
 
+    public function test_a_scheduled_post_waits_for_its_time_and_only_its_author_sees_it(): void
+    {
+        $told = [];
+        $this->mock(WebPushNotifier::class)->shouldReceive('tell')->andReturnUsing(function (int $id, array $payload) use (&$told) {
+            $told[] = [$id, $payload['body']];
+        });
+        $at = now()->addHours(3);
+        $file = $this->upload($this->grace);
+
+        $this->share($this->grace, [], 'Too late', ['publish_at' => now()->subMinute()->toIso8601String()])->assertUnprocessable()->assertJsonPath('errors.publish_at.0', 'Choose a time that is still to come.');
+        $this->share($this->grace, [], 'Too far', ['publish_at' => now()->addDays(366)->toIso8601String()])->assertUnprocessable();
+        $made = $this->as($this->grace)->postJson($this->url('feed/posts'), ['files' => [$file], 'document' => $this->words('Launch day with @Lin Chen', ['Lin Chen' => $this->lin->id]), 'client_id' => 'later-001', 'publish_at' => $at->toIso8601String()])
+            ->assertCreated()->assertJsonPath('post.scheduled_for', $at->toIso8601String())->assertJsonPath('post.late', false);
+        $ref = $made->json('post.ref');
+        // Sent again, it is the same one.
+        $this->share($this->grace, [$file], 'Launch day', ['client_id' => 'later-001', 'publish_at' => $at->toIso8601String()])->assertOk()->assertJsonPath('replayed', true);
+
+        // Nobody is told, nothing is counted, and to everyone else it is not there: not the post, not its picture.
+        $this->assertSame([], $told);
+        $this->as($this->lin)->getJson($this->url('feed'))->assertOk()->assertJsonCount(0, 'posts')->assertJsonPath('scheduled', 0);
+        $this->as($this->lin)->getJson($this->url('members'))->assertJsonPath('feed.unseen', 0);
+        $this->as($this->lin)->getJson($this->url('feed/changes?since='.urlencode(now()->subMinute()->toIso8601String())))->assertOk()->assertJsonCount(0, 'posts');
+        $this->as($this->lin)->getJson($this->url('feed/scheduled'))->assertOk()->assertJsonCount(0, 'posts');
+        $this->as($this->lin)->get($this->url("feed/files/{$file}"))->assertNotFound();
+        foreach ([['getJson', "feed/posts/{$ref}"], ['patchJson', "feed/scheduled/{$ref}"], ['postJson', "feed/scheduled/{$ref}/publish"], ['deleteJson', "feed/scheduled/{$ref}"]] as [$method, $path]) {
+            $this->as($this->owner)->{$method}($this->url($path), ['publish_at' => now()->addDay()->toIso8601String()])->assertNotFound();
+        }
+        // Not a post yet for its author either: nothing to pin, react to or comment on.
+        $this->as($this->grace)->getJson($this->url("feed/posts/{$ref}"))->assertNotFound();
+        $this->comment($this->grace, $ref, 'Early')->assertNotFound();
+
+        $this->as($this->grace)->getJson($this->url('feed'))->assertJsonCount(0, 'posts')->assertJsonPath('scheduled', 1);
+        $this->as($this->grace)->getJson($this->url('feed/scheduled'))->assertOk()->assertJsonPath('posts.0.text', 'Launch day with @Lin Chen')->assertJsonCount(1, 'posts.0.files');
+        $this->as($this->grace)->get($this->url("feed/files/{$file}"))->assertOk();
+
+        // Other words and another time, while it waits.
+        $later = now()->addHours(5);
+        $this->as($this->grace)->patchJson($this->url("feed/scheduled/{$ref}"), ['publish_at' => now()->subHour()->toIso8601String()])->assertUnprocessable();
+        $this->as($this->grace)->patchJson($this->url("feed/scheduled/{$ref}"), ['document' => $this->words('We launch with @Lin Chen', ['Lin Chen' => $this->lin->id]), 'publish_at' => $later->toIso8601String()])
+            ->assertOk()->assertJsonPath('post.text', 'We launch with @Lin Chen')->assertJsonPath('post.scheduled_for', $later->toIso8601String());
+        $this->assertStringNotContainsString('We launch', json_encode(DB::table('feed_posts')->get()));
+
+        $this->travelTo($at->copy()->addMinute());
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->as($this->lin)->getJson($this->url('feed'))->assertJsonCount(0, 'posts');
+
+        $this->travelTo($later->copy()->addSeconds(30));
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        // On the feed as a post made now, with its picture, and the person it names is told.
+        $posted = $this->as($this->lin)->getJson($this->url('feed'))->assertJsonCount(1, 'posts')->assertJsonPath('posts.0.text', 'We launch with @Lin Chen')
+            ->assertJsonPath('posts.0.scheduled_for', null)->assertJsonPath('posts.0.created_at', now()->toIso8601String())->assertJsonCount(1, 'posts.0.files')->json('posts.0');
+        $this->assertNotSame($ref, $posted['ref']);
+        $this->assertSame([[$this->lin->id, 'Grace Hopper mentioned you in a post']], $told);
+        $this->as($this->lin)->getJson($this->url('members'))->assertJsonPath('feed.unseen', 1);
+        $this->as($this->lin)->get($this->url("feed/files/{$file}"))->assertOk();
+        $this->as($this->grace)->getJson($this->url('feed/scheduled'))->assertJsonCount(0, 'posts');
+        $this->as($this->grace)->patchJson($this->url("feed/scheduled/{$ref}"), ['document' => $this->words('Changed')])->assertNotFound();
+        $this->assertSame(1, FeedPost::query()->count());
+    }
+
+    public function test_a_scheduled_post_is_posted_now_or_taken_back_and_not_by_itself_when_its_time_went_by(): void
+    {
+        $at = now()->addHour();
+        $now = $this->share($this->grace, [], 'Sooner', ['publish_at' => $at->toIso8601String()])->assertCreated()->json('post.ref');
+        $file = $this->upload($this->grace);
+        $gone = $this->share($this->grace, [$file], null, ['publish_at' => $at->toIso8601String()])->assertCreated()->json('post.ref');
+        $missed = $this->share($this->grace, [], 'Old news', ['publish_at' => $at->toIso8601String()])->assertCreated()->json('post.ref');
+        $this->as($this->grace)->patchJson($this->url("feed/scheduled/{$gone}"), ['document' => null])->assertOk();
+
+        $this->as($this->grace)->postJson($this->url("feed/scheduled/{$now}/publish"))->assertOk()->assertJsonPath('post.scheduled_for', null)->assertJsonPath('post.text', 'Sooner');
+        $this->as($this->lin)->getJson($this->url('feed'))->assertJsonCount(1, 'posts');
+
+        $this->as($this->grace)->deleteJson($this->url("feed/scheduled/{$gone}"))->assertOk();
+        $this->as($this->grace)->get($this->url("feed/files/{$file}"))->assertNotFound();
+        $this->assertSame(0, FeedFile::query()->count());
+
+        // The feed was off at its time. Turned on again long after, the post stays with its author.
+        $this->set(['enabled' => false])->assertOk();
+        $this->travelTo($at->copy()->addMinutes(5));
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->travelTo($at->copy()->addHours(2));
+        $this->set(['enabled' => true])->assertOk();
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->as($this->lin)->getJson($this->url('feed'))->assertJsonCount(1, 'posts');
+        $this->as($this->grace)->getJson($this->url('feed/scheduled'))->assertJsonCount(1, 'posts')->assertJsonPath('posts.0.late', true);
+
+        // Who may not post any more does not post through the clock either, and a post of someone who left goes.
+        $soon = $this->share($this->lin, [], 'From Lin', ['publish_at' => now()->addMinutes(10)->toIso8601String()])->assertCreated()->json('post.ref');
+        $this->set(['posting' => 'chosen'])->assertOk();
+        $this->travel(11)->minutes();
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->as($this->owner)->getJson($this->url('feed'))->assertJsonCount(1, 'posts');
+        $this->as($this->lin)->postJson($this->url("feed/scheduled/{$soon}/publish"))->assertForbidden();
+        $this->as($this->grace)->postJson($this->url("feed/scheduled/{$missed}/publish"))->assertForbidden();
+        $this->set(['posting' => 'everyone'])->assertOk();
+        $this->as($this->grace)->postJson($this->url("feed/scheduled/{$missed}/publish"))->assertOk()->assertJsonPath('post.text', 'Old news');
+
+        $this->as($this->owner)->deleteJson($this->url("members/{$this->lin->id}"))->assertOk();
+        $this->artisan('smackchat:post-scheduled')->assertSuccessful();
+        $this->assertSame(0, FeedPost::query()->waiting()->count());
+        $this->as($this->owner)->getJson($this->url('feed'))->assertJsonCount(2, 'posts');
+    }
+
+    public function test_only_so_many_posts_wait_for_one_person(): void
+    {
+        config(['smackchat.feed.scheduled_most' => 2]);
+        $at = ['publish_at' => now()->addDay()->toIso8601String()];
+        $this->share($this->grace, [], 'One', $at)->assertCreated();
+        $this->share($this->grace, [], 'Two', $at)->assertCreated();
+        $this->share($this->grace, [], 'Three', $at)->assertUnprocessable()->assertJsonPath('errors.publish_at.0', 'You have 2 posts scheduled. Post or delete one first.');
+        $this->share($this->lin, [], 'Hers', $at)->assertCreated();
+        $this->share($this->grace, [], 'Now')->assertCreated();
+    }
+
     private function bucket(): string
     {
         $disk = StorageBucket::query()->create([

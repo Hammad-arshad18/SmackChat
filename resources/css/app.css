@@ -16547,6 +16547,8 @@ body:has(.call-dock) .tock-button.right {
     --ed-tool: var(--surface-3);
     --ed-line: var(--line);
     --ed-accent: var(--primary);
+    --ed-on-accent: #fff;
+    --ed-chip: var(--surface);
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -16560,6 +16562,8 @@ body:has(.call-dock) .tock-button.right {
     --ed-tool: var(--feed-ink-2);
     --ed-line: var(--feed-ink-line);
     --ed-accent: var(--lime);
+    --ed-on-accent: #101318;
+    --ed-chip: rgba(255, 255, 255, 0.13);
 }
 
 .feed-editor:not(.dark) {
@@ -16789,69 +16793,85 @@ body:has(.call-dock) .tock-button.right {
     overflow-wrap: anywhere;
 }
 
-/* The AI that helps with the wording. */
+/* The AI that helps with the wording: one field to ask in, what it can do under it, and who it is at the foot. */
 .feed-ai {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
-    padding: 12px;
-    border-radius: 14px;
-    background: var(--ed-tool);
+    padding: 10px;
+    border: 1px solid var(--ed-line);
+    border-radius: 20px;
     color: var(--ed-text);
-}
-
-.feed-ai header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.feed-ai header strong {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.84rem;
-}
-
-.feed-ai header strong i {
-    color: var(--ed-accent);
-}
-
-.feed-ai-engine,
-.feed-ai-privacy {
-    margin: 0;
-    color: var(--ed-muted);
-    font-size: 0.72rem;
 }
 
 .feed-ai-ask {
     display: flex;
-    gap: 8px;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 5px 5px 16px;
+    border-radius: 999px;
+    background: var(--ed-tool);
+    box-shadow: inset 0 0 0 1.5px transparent;
+    transition: box-shadow 0.16s ease;
 }
 
-/* The app gives every field a light surface with !important. On the dark box this one is dark. */
-.feed-editor.dark .feed-ai .p-inputtext {
-    background: var(--feed-ink) !important;
-    color: var(--feed-ink-text) !important;
-    border-color: var(--feed-ink-line);
+.feed-ai-ask:focus-within {
+    box-shadow: inset 0 0 0 1.5px var(--ed-accent);
 }
 
-.feed-editor.dark .feed-ai .p-inputtext::placeholder {
-    color: var(--feed-ink-muted) !important;
+.feed-ai-ask > i {
+    color: var(--ed-accent);
+    font-size: 0.95rem;
 }
 
-.feed-ai-actions {
+.feed-ai-ask input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    padding: 7px 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.92rem;
+    outline: none;
+}
+
+.feed-ai-ask input::placeholder {
+    color: var(--ed-muted);
+}
+
+.feed-ai-go {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ed-accent);
+    color: var(--ed-on-accent);
+    cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.16s ease;
+}
+
+.feed-ai-go:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.feed-ai-go:disabled {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--ed-line);
+    color: var(--ed-muted);
+    cursor: default;
+}
+
+.feed-ai-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
 
-.feed-ai-actions button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+.feed-ai-chips button {
     border: 1px solid var(--ed-line);
     border-radius: 999px;
     padding: 6px 12px;
@@ -16860,16 +16880,16 @@ body:has(.call-dock) .tock-button.right {
     font-size: 0.78rem;
     font-weight: 600;
     cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease;
 }
 
-.feed-ai-actions button:hover:not(:disabled) {
+.feed-ai-chips.ideas button {
+    color: var(--ed-muted);
+}
+
+.feed-ai-chips button:hover {
     border-color: var(--ed-accent);
     color: var(--ed-accent);
-}
-
-.feed-ai-actions button:disabled {
-    opacity: 0.5;
-    cursor: default;
 }
 
 .feed-ai-note {
@@ -16879,11 +16899,491 @@ body:has(.call-dock) .tock-button.right {
     flex-wrap: wrap;
     gap: 8px;
     margin: 0;
+    padding: 0 6px;
     font-size: 0.78rem;
+    line-height: 1.4;
 }
 
 .feed-ai-note.bad {
+    justify-content: flex-start;
     color: var(--accent);
+}
+
+.feed-ai-note.new i {
+    margin-right: 4px;
+    color: var(--ed-accent);
+    font-size: 0.72rem;
+}
+
+.feed-ai-link {
+    border: 0;
+    padding: 2px 4px;
+    background: none;
+    color: var(--ed-accent);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.feed-ai-link:hover {
+    text-decoration: underline;
+}
+
+.feed-ai-writing {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    color: var(--ed-muted);
+}
+
+.feed-ai-writing i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: feed-ai-dot 1.1s ease-in-out infinite;
+}
+
+.feed-ai-writing i:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.feed-ai-writing i:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+@keyframes feed-ai-dot {
+    0%, 60%, 100% { opacity: 0.25; }
+    30% { opacity: 1; }
+}
+
+.feed-ai-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 2px;
+}
+
+.feed-ai-engines {
+    display: inline-flex;
+    flex: none;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--ed-tool);
+}
+
+.feed-ai-engines button {
+    border: 0;
+    border-radius: 999px;
+    padding: 4px 10px;
+    background: none;
+    color: var(--ed-muted);
+    font-size: 0.72rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.feed-ai-engines button.on {
+    background: var(--ed-chip);
+    color: var(--ed-text);
+}
+
+.feed-ai-engine {
+    flex: none;
+    padding: 0 4px;
+    color: var(--ed-text);
+    font-size: 0.72rem;
+    font-weight: 650;
+}
+
+.feed-ai-privacy {
+    flex: 1;
+    min-width: 0;
+    color: var(--ed-muted);
+    font-size: 0.72rem;
+    line-height: 1.35;
+}
+
+.feed-ai-close {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ed-muted);
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+
+.feed-ai-close:hover {
+    background: var(--ed-tool);
+    color: var(--ed-text);
+}
+
+.feed-ai button:focus-visible {
+    outline: 2px solid var(--ed-accent);
+    outline-offset: 2px;
+}
+
+/* ---- When a post goes out, and the posts that wait for their time. */
+.feed-compose-when {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 4px 4px 12px;
+    border-radius: 999px;
+    background: rgba(215, 241, 113, 0.14);
+    color: var(--lime);
+    font-size: 0.78rem;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.feed-compose-when button {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: inherit;
+    font-size: 0.62rem;
+    cursor: pointer;
+}
+
+.feed-compose-when button:hover {
+    background: rgba(215, 241, 113, 0.18);
+}
+
+.feed-compose-send {
+    display: inline-flex;
+    gap: 2px;
+    /* On a line of its own, when the time takes the room, it still stands on the right. */
+    margin-left: auto;
+}
+
+/* With nothing to say it takes no room, and the buttons on the right keep theirs. */
+.feed-compose-hint:empty {
+    flex: 0 0 0;
+}
+
+.feed-compose-send .feed-compose-post {
+    padding-right: 16px;
+    border-radius: 999px 8px 8px 999px;
+}
+
+.feed-compose-later {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    border: 0;
+    border-radius: 8px 999px 999px 8px;
+    padding-right: 3px;
+    background: var(--lime);
+    color: #101318;
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+
+.feed-compose-later.idle {
+    background: var(--feed-ink-2);
+    color: var(--feed-ink-muted);
+}
+
+.feed-compose-later:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.feed-when {
+    display: grid;
+    gap: 12px;
+    width: min(330px, 84vw);
+}
+
+.feed-when > strong {
+    font-size: 0.92rem;
+}
+
+.feed-when-quick {
+    display: grid;
+    gap: 4px;
+}
+
+.feed-when-quick button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    border: 0;
+    border-radius: 10px;
+    padding: 9px 10px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.feed-when-quick button > * {
+    white-space: nowrap;
+}
+
+.feed-when-quick button:hover {
+    background: var(--surface-3);
+}
+
+.feed-when-quick small,
+.feed-when-own span {
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+}
+
+.feed-when-own {
+    display: grid;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.feed-when-own input {
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    padding: 9px 10px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.88rem;
+    color-scheme: light dark;
+}
+
+.feed-when-own input:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+.feed-when-problem {
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.78rem;
+}
+
+.feed-scheduled {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--feed-card-shadow);
+    overflow: hidden;
+}
+
+.feed-scheduled-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 0;
+    padding: 12px 18px 12px 14px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.feed-scheduled-head:hover {
+    background: var(--surface-2);
+}
+
+.feed-scheduled-head:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
+.feed-scheduled-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    background: var(--primary-soft);
+    color: var(--primary-strong);
+}
+
+.feed-scheduled-title {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 1px;
+}
+
+.feed-scheduled-title strong {
+    font-size: 0.9rem;
+}
+
+.feed-scheduled-title small,
+.feed-scheduled-head > i {
+    color: var(--muted);
+    font-size: 0.76rem;
+}
+
+.feed-scheduled-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.feed-scheduled-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--line);
+    transition: opacity 0.16s ease;
+}
+
+.feed-scheduled-item.busy {
+    opacity: 0.6;
+}
+
+.feed-scheduled-when {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0;
+    color: var(--primary-strong);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.feed-scheduled-when span {
+    color: var(--muted-strong);
+    font-weight: 500;
+}
+
+.feed-scheduled-item.late .feed-scheduled-when {
+    color: var(--danger);
+}
+
+.feed-scheduled-body.feed-body {
+    max-height: 9.5rem;
+    padding: 0;
+    overflow: auto;
+}
+
+.feed-scheduled-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.feed-scheduled-picture {
+    width: 56px;
+    height: 56px;
+    border: 0;
+    border-radius: 10px;
+    padding: 0;
+    background: var(--surface-3);
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.feed-scheduled-picture > *,
+.feed-scheduled-picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.feed-scheduled-paper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 10px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.feed-scheduled-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: -8px;
+}
+
+.feed-scheduled-actions button,
+.feed-scheduled-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    border-radius: 999px;
+    padding: 7px 10px;
+    background: none;
+    color: var(--muted-strong);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.feed-scheduled-actions button:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text);
+}
+
+.feed-scheduled-actions button.danger:hover:not(:disabled) {
+    color: var(--danger);
+}
+
+.feed-scheduled-actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.feed-scheduled-actions button:focus-visible,
+.feed-scheduled-files button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+.feed-scheduled-empty {
+    margin: 0;
+    padding: 14px 18px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.84rem;
+}
+
+.feed-scheduled-link {
+    padding: 0;
+    color: var(--primary);
+}
+
+.feed-scheduled .feed-ghost.flat {
+    border-radius: 0;
+    border-top: 1px solid var(--line);
+    box-shadow: none;
 }
 
 /* ---- A field for a comment, with the people it can name under it. */
@@ -17518,8 +18018,26 @@ body:has(.call-dock) .tock-button.right {
         text-align: left;
     }
 
-    .feed-compose-post {
+    .feed-compose-send {
         margin-left: auto;
+    }
+
+    .feed-ai-foot {
+        flex-wrap: wrap;
+    }
+
+    .feed-ai-privacy {
+        order: 3;
+        flex-basis: 100%;
+        padding: 0 4px;
+    }
+
+    .feed-ai-close {
+        margin-left: auto;
+    }
+
+    .feed-scheduled-item {
+        padding: 12px 14px;
     }
 
     .feed-post,
@@ -17581,7 +18099,10 @@ body:has(.call-dock) .tock-button.right {
     .feed-rail-pictures img,
     .feed-action-emoji,
     .feed-reaction,
+    .feed-ai-go,
+    .feed-ai-writing i,
     .feed-compose-post {
+        animation: none;
         transition: none;
     }
 }

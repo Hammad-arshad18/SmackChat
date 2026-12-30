@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyReaction, documentKind, documentText, feedDigest, POST_AI_ACTIONS, textToDocument, fitWithin, frameRatio, gridLayout, insertMention, mentionQuery, mentionsIn, mergeFeed, postBlock, refreshDelay, textParts, withOlder, withPost } from './feed.js';
+import { applyReaction, documentKind, documentText, feedDigest, POST_AI_ACTIONS, scheduleChoices, scheduleLabel, textToDocument, toLocalField, fitWithin, frameRatio, gridLayout, insertMention, mentionQuery, mentionsIn, mergeFeed, postBlock, refreshDelay, textParts, withOlder, withPost } from './feed.js';
 
 const post = (id, more = {}) => ({ id, pinned_at: null, ...more });
 const ids = (posts) => posts.map((item) => item.id);
@@ -158,4 +158,29 @@ test('the side of the page has the newest pictures and documents and who posted 
     assert.deepEqual(digest.pictures.map((item) => item.file.ref), ['c', 'b']);
     assert.deepEqual(digest.documents.map((item) => item.file.ref), ['q', 'p']);
     assert.deepEqual(digest.people.map((item) => [item.person.name, item.posts]), [['Ann', 2], ['Bo', 1]]);
+});
+
+test('the usual times to schedule a post are still to come and Monday is not said twice', () => {
+    // A Tuesday, 14:07.
+    const tuesday = scheduleChoices(new Date(2026, 11, 29, 14, 7));
+    assert.deepEqual(tuesday.map((choice) => [choice.label, toLocalField(choice.at)]), [
+        ['In an hour', '2026-12-29T15:15'],
+        ['Tomorrow morning', '2026-12-30T09:00'],
+        ['Monday morning', '2027-01-04T09:00'],
+    ]);
+    // A Sunday: tomorrow is that Monday. And the hour that follows 23:50 is on the next day.
+    const sunday = scheduleChoices(new Date(2027, 0, 3, 23, 50));
+    assert.deepEqual(sunday.map((choice) => [choice.label, toLocalField(choice.at)]), [['In an hour', '2027-01-04T01:00'], ['Tomorrow morning', '2027-01-04T09:00']]);
+    // A Monday offers the one after it.
+    assert.equal(toLocalField(scheduleChoices(new Date(2027, 0, 4, 8, 0)).at(-1).at), '2027-01-11T09:00');
+});
+
+test('when a post goes out is said by the day', () => {
+    const now = new Date(2026, 11, 29, 14, 7);
+    assert.match(scheduleLabel(new Date(2026, 11, 29, 18, 30), now), /^Today at /);
+    assert.match(scheduleLabel(new Date(2026, 11, 30, 0, 5).toISOString(), now), /^Tomorrow at /);
+    assert.match(scheduleLabel(new Date(2026, 11, 31, 9, 0), now), /31.* at /);
+    // Another year is named.
+    assert.match(scheduleLabel(new Date(2027, 0, 4, 9, 0), now), /2027.* at /);
+    assert.doesNotMatch(scheduleLabel(new Date(2026, 11, 31, 9, 0), now), /2026/);
 });

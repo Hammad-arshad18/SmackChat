@@ -165,6 +165,48 @@ export function postBlock(files, most, hasWords = false) {
     return '';
 }
 
+/** Starts of a wish, for someone who does not know what to ask an AI for. The person finishes the sentence. */
+export const POST_AI_IDEAS = [
+    { label: 'Welcome someone new', wish: 'Welcome our new colleague ' },
+    { label: 'Announce an event', wish: 'Announce an event: ' },
+    { label: 'Share good news', wish: 'Share good news: ' },
+    { label: 'A reminder', wish: 'Remind everyone to ' },
+];
+
+const pad = (number) => String(number).padStart(2, '0');
+const atNine = (from, days) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 9, 0, 0, 0);
+
+/** Times people schedule a post for most, counted from `now`: later today, tomorrow morning, Monday morning. */
+export function scheduleChoices(now = new Date()) {
+    const later = new Date(now.getTime() + 60 * 60 * 1000);
+    later.setMinutes(Math.ceil(later.getMinutes() / 15) * 15, 0, 0);
+    const toMonday = ((8 - now.getDay()) % 7) || 7;
+
+    return [
+        { label: 'In an hour', at: later },
+        { label: 'Tomorrow morning', at: atNine(now, 1) },
+        // Tomorrow is Monday: said already.
+        ...(toMonday > 1 ? [{ label: 'Monday morning', at: atNine(now, toMonday) }] : []),
+    ];
+}
+
+/** A moment as a `datetime-local` field has it, in the time of this device. */
+export function toLocalField(date) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** "Today at 14:30", "Tomorrow at 09:00", "Mon, 4 Jan at 09:00": when a post goes out, in the time of this device. */
+export function scheduleLabel(value, now = new Date()) {
+    const at = new Date(value);
+    const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(at);
+    const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : new Intl.DateTimeFormat(undefined, {
+        weekday: 'short', day: 'numeric', month: 'short', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+    }).format(at);
+
+    return `${day} at ${time}`;
+}
+
 /** What an AI can do with a text that is there. The server has the same list: FeedWriter::ACTIONS. */
 export const POST_AI_ACTIONS = [
     { value: 'improve', label: 'Improve', device: { action: 'rewrite' } },

@@ -93,6 +93,8 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - What a post says, or a comment, is in an encrypted column and never in a log, the audit log, a notice, a live event or a URL. Never call the feed end to end encrypted: the server can read it.
 - A change to a post, its comments or its pin goes through `FeedPosts` and locks the post's row first (`locked`). A file that is not posted is deleted only through `FeedFiles::takeBack`, under the lock of its row.
 - Its files are kept, read and deleted through `FeedFiles`. No row of `feed_files` goes by a cascade or a plain delete: the picture and its small copy are stored files, and each has to be told to `FileStore`.
+- A post that waits for its time is nobody's but its author's. Every list, count, link, file and event of the feed asks `FeedPost::shown()`; a new one does too. It is posted only through `FeedPosts::publish`, as a new row, and nobody is told before that.
+- Never post a scheduled post by itself long after its time. Old news would arrive as new: past `schedule_grace_minutes` its author decides.
 - Never tell the whole company of a post. A notice is for the author or for someone named in it.
 - A feed event must not make a tab ask for the people of the workspace, and a page that is closed or hidden asks nothing. The one thing that asks again by itself is a picture that did not load: once, after a wait of its own (`FeedPicture.vue`). Whatever changes a post changes its `updated_at`, or open pages never hear of it.
 - The feed takes the files in `smackchat.feed.types`. A new type goes there, with what its first bytes must be, not into chat's list by the way.

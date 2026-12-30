@@ -5,6 +5,7 @@ import { errorText } from '@/api';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 import PostBox from '@/components/feed/PostBox.vue';
 import PostCard from '@/components/feed/PostCard.vue';
+import ScheduledPosts from '@/components/feed/ScheduledPosts.vue';
 import FeedPicture from '@/components/feed/FeedPicture.vue';
 import { openFiles } from '@/feedFiles';
 import { documentKind, feedDigest } from '@/lib/feed';
@@ -123,6 +124,8 @@ async function picked(emoji) {
                 <template v-else>
                     <PostBox v-if="settings.can_post && feed.loaded" />
                     <p v-else-if="feed.loaded" class="feed-note"><i class="pi pi-megaphone" aria-hidden="true" /> <span>Only people the owner chose post here. You can read{{ settings.comments ? ', comment' : '' }}{{ settings.reactions ? ' and react' : '' }}.</span></p>
+
+                    <ScheduledPosts v-if="feed.loaded" />
 
                     <div v-if="feed.failed" class="feed-empty"><span class="feed-empty-mark"><i class="pi pi-wifi" aria-hidden="true" /></span><h2>The feed did not load</h2><p>{{ feed.failed }}</p><Button label="Try again" severity="secondary" outlined @click="sync" /></div>
                     <template v-else-if="!feed.loaded">
