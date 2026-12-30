@@ -49,22 +49,29 @@ class EmployeeDocuments
         return $document->isWaiting() && $document->uploaded_by === $member->user_id;
     }
 
-    /** Waiting: whoever added it, and whoever decides. In the record: the people who handle documents. */
+    /** Everyone reads their own record, whoever put a document into it. */
+    public function inOwnRecord(WorkspaceMember $member, EmployeeDocument $document): bool
+    {
+        return ! $document->isWaiting() && $document->user_id === $member->user_id;
+    }
+
+    /** Waiting: whoever added it, and whoever decides. In the record: the people who handle documents, and the person it is about. */
     public function mayOpen(WorkspaceMember $member, EmployeeDocument $document): bool
     {
         return $document->isWaiting()
             ? $this->mayWithdraw($member, $document) || $this->mayDecide($member, $document)
-            : $member->allows(Permissions::EMPLOYEES_DOCUMENTS);
+            : $member->allows(Permissions::EMPLOYEES_DOCUMENTS) || $this->inOwnRecord($member, $document);
     }
 
     /**
-     * What a person's page lists for this viewer: the record with document access, and what they added themself that still waits.
+     * What a person's page lists for this viewer: the record, with document access or when it is their own,
+     * and what they added themself that still waits.
      *
      * @return Builder<EmployeeDocument>
      */
     public function listed(Workspace $workspace, WorkspaceMember $viewer, int $userId): Builder
     {
-        $seesRecord = $viewer->allows(Permissions::EMPLOYEES_DOCUMENTS);
+        $seesRecord = $viewer->allows(Permissions::EMPLOYEES_DOCUMENTS) || $userId === $viewer->user_id;
 
         return EmployeeDocument::query()->where('workspace_id', $workspace->id)->where('user_id', $userId)
             ->where(fn (Builder $shown) => $shown

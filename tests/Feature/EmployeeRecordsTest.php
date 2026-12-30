@@ -270,18 +270,21 @@ class EmployeeRecordsTest extends TestCase
         $this->postJson($this->url($this->worker, "documents/{$gone}/decide"), ['approve' => true])->assertConflict();
         Storage::disk('local')->assertMissing($path);
         $this->assertSame([$kept], EmployeeDocument::query()->pluck('id')->all());
-        // In the record it is for the people who handle documents, and no longer for whoever approved or added it.
+        // In the record it is for the people who handle documents, and no longer for whoever approved it.
         $this->getJson($this->url($this->worker, "documents/{$kept}"))->assertForbidden();
 
-        $this->actingAs($this->worker)->getJson($this->url($this->worker))->assertJsonCount(0, 'documents');
-        $this->getJson($this->url($this->worker, "documents/{$kept}"))->assertForbidden();
-        // Their page may still show it as waiting: taking it back says that it was decided on.
+        // It is in their own record, so they still see and open it. Deleting it is no longer theirs.
+        $this->actingAs($this->worker)->getJson($this->url($this->worker))->assertJsonCount(1, 'documents')
+            ->assertJsonPath('documents.0.status', 'approved')
+            ->assertJsonPath('documents.0.can', ['open' => true, 'withdraw' => false, 'delete' => false]);
+        $this->get($this->url($this->worker, "documents/{$kept}"))->assertOk();
         $this->deleteJson($this->url($this->worker, "documents/{$kept}"))->assertConflict();
+        $this->assertModelExists(EmployeeDocument::query()->findOrFail($kept));
         $this->actingAs($this->admin)->getJson($this->url($this->worker))->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.status', 'approved');
         $this->getJson($this->url())->assertJsonFragment(['next_expiry' => ['label' => 'Passport copy', 'date' => '2027-03-01']]);
 
         $this->assertSame(
-            ['employee.document_added', 'employee.document_added', 'employee.document_opened', 'employee.document_approved', 'employee.document_declined'],
+            ['employee.document_added', 'employee.document_added', 'employee.document_opened', 'employee.document_approved', 'employee.document_declined', 'employee.document_opened'],
             AuditEvent::query()->where('action', 'like', 'employee.document%')->orderBy('id')->pluck('action')->all(),
         );
     }
@@ -294,9 +297,19 @@ class EmployeeRecordsTest extends TestCase
         $this->give(Permissions::EMPLOYEES_DOCUMENTS);
         $mine = $this->upload($this->hr)->assertCreated()->assertJsonPath('document.status', 'waiting')->json('document.id');
         $this->getJson($this->url($this->worker))->assertJsonCount(2, 'documents')->assertJsonPath('documents.0.id', $mine)->assertJsonPath('documents.1.status', 'approved');
-        // The person it is about did not add it, so it is not theirs to see or take back.
-        $this->actingAs($this->worker)->getJson($this->url($this->worker))->assertJsonCount(0, 'documents');
+        // The person it is about reads their record, whoever added to it. What still waits is not in it, and nothing in it is theirs to delete.
+        $ownerAdded = EmployeeDocument::query()->where('uploaded_by', $this->owner->id)->value('id');
+        $this->actingAs($this->worker)->getJson($this->url($this->worker))->assertJsonCount(1, 'documents')
+            ->assertJsonPath('documents.0.id', $ownerAdded)
+            ->assertJsonPath('documents.0.can', ['open' => true, 'withdraw' => false, 'delete' => false]);
+        $this->get($this->url($this->worker, "documents/{$ownerAdded}"))->assertOk();
+        $this->deleteJson($this->url($this->worker, "documents/{$ownerAdded}"))->assertConflict();
+        $this->getJson($this->url($this->worker, "documents/{$mine}"))->assertForbidden();
         $this->deleteJson($this->url($this->worker, "documents/{$mine}"))->assertForbidden();
+        // Nobody else's record opens that way.
+        $this->actingAs($this->admin)->postJson($this->url($this->hr, 'documents'), ['file' => UploadedFile::fake()->create('note.pdf', 20), 'name' => 'Note', 'category' => 'other'])->assertCreated();
+        $this->actingAs($this->worker)->getJson($this->url($this->worker, "documents/{$ownerAdded}"))->assertOk();
+        $this->getJson($this->url($this->hr))->assertForbidden();
 
         $this->give(Permissions::EMPLOYEES_DOCUMENTS, Permissions::EMPLOYEES_APPROVE);
         $this->upload($this->hr)->assertCreated()->assertJsonPath('document.status', 'approved');
