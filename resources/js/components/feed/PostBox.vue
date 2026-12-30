@@ -1,11 +1,11 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import api, { errorText } from '@/api';
 import FeedEditor from '@/components/feed/FeedEditor.vue';
 import ScheduleTime from '@/components/feed/ScheduleTime.vue';
 import { documentKind, documentText, postBlock, scheduleLabel } from '@/lib/feed';
 import { sizeLabel } from '@/lib/files';
-import { discardFile, refusal, sendFile } from '@/lib/uploads';
+import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
 import { prepare } from '@/pictures';
 import { useAuthStore } from '@/stores/auth';
 import { useFeedStore } from '@/stores/feed';
@@ -83,7 +83,7 @@ async function upload(item) {
         // Made smaller and without the camera's notes, once: a second try sends the same file.
         item.ready ??= await prepare(item.file);
         const made = await sendFile({
-            api, path: path(), file: item.ready.file, direct: feed.uploads.direct, job: item.job,
+            api, path: path(), files: path(), file: item.ready.file, direct: feed.uploads.direct, job: item.job,
             onProgress: (percent) => { item.progress = percent; }, signal: item.controller.signal,
         });
         item.ref = made.ref;
@@ -178,8 +178,22 @@ function pasted(event) {
 // Leaving the page with files that were not posted: they are of no use to anyone. Not while a post
 // is on its way with them: the server sweeps what that leaves behind.
 onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', leave);
     if (!posting.value) [...files.value].forEach(take);
 });
+
+// The same when the tab is closed or reloaded. The list is emptied too: a page that the browser
+// brings back as it was must not offer files that are gone.
+function leave() {
+    if (posting.value) return;
+    files.value.forEach((item) => {
+        item.controller?.abort();
+        if (item.preview) URL.revokeObjectURL(item.preview);
+        discardFileLeaving({ path: path(), job: item.job, ref: item.ref, files: path() });
+    });
+    files.value = [];
+}
+onMounted(() => window.addEventListener('pagehide', leave));
 </script>
 
 <template>

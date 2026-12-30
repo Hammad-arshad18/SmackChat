@@ -67,15 +67,36 @@ async function put(link, file, { onProgress, signal, send, wait }) {
 /**
  * `path` is where files of this kind go: the channel's attachments path, or the feed's files. `job` is an empty object kept with
  * the file: after a failure it remembers what is already in R2, so Retry does
- * not send the file twice, and `discardFile` knows what to delete.
+ * not send the file twice, and `discardFile` knows what to delete. `files` is where a checked file
+ * is deleted, as for `discardFile`: one that was taken back while it went through this server is
+ * deleted there as soon as the server has answered.
  */
-export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause }) {
-    const throughServer = async () => {
+export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause, files = '/attachments' }) {
+    const throughServer = () => {
         const form = new FormData();
         form.append('file', file);
-        const { data } = await api.post(path, form, { signal, onUploadProgress: (event) => onProgress(percent(event)) });
+        // Not stopped with `signal`: this server keeps a file it has received even when the browser
+        // no longer waits for the answer. So the answer is awaited, and the file deleted by it.
+        const sending = api.post(path, form, { onUploadProgress: (event) => onProgress(percent(event)) });
 
-        return data.attachment;
+        return new Promise((resolve, reject) => {
+            let taken = false;
+            const take = () => {
+                taken = true;
+                reject(new axios.CanceledError());
+            };
+
+            if (signal?.aborted) take();
+            else signal?.addEventListener('abort', take, { once: true });
+
+            sending.then(({ data }) => {
+                signal?.removeEventListener('abort', take);
+                if (taken) api.delete(`${files}/${data.attachment.ref}`).catch(() => {});
+                else resolve(data.attachment);
+            }, (error) => {
+                if (!taken) reject(error);
+            });
+        });
     };
 
     if (!direct && !job.sent) return throughServer();
@@ -117,4 +138,25 @@ export async function discardFile({ api, path, job = {}, ref, files = '/attachme
     if (!ref && !job.upload) return;
 
     await api.delete(ref ? `${files}/${ref}` : `${path}/uploads/${job.upload}`).catch(() => {});
+}
+
+/**
+ * The same while the page is being closed or reloaded, when an ordinary request is dropped: these
+ * are sent in a way the browser finishes without the page. What this misses, the server clears at night.
+ */
+export function discardFileLeaving({ path, job = {}, ref, files = '/attachments', base = '/api', send = globalThis.fetch, cookie = globalThis.document?.cookie || '' }) {
+    if (!ref && !job.upload) return;
+
+    const token = cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='))?.slice('XSRF-TOKEN='.length);
+
+    try {
+        Promise.resolve(send(`${base}${ref ? `${files}/${ref}` : `${path}/uploads/${job.upload}`}`, {
+            method: 'DELETE',
+            keepalive: true,
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {}) },
+        })).catch(() => {});
+    } catch {
+        // A page that is going away has nobody to tell.
+    }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import axios from 'axios';
-import { discardFile, refusal, sendFile } from './uploads.js';
+import { discardFile, discardFileLeaving, refusal, sendFile } from './uploads.js';
 
 const file = { name: 'plan.pdf', size: 10 };
 const link = { upload: 'v1.abc', url: 'https://bucket.test/key?sig', headers: { 'Content-Type': 'application/pdf' } };
@@ -92,6 +92,48 @@ test('a file taken back is deleted however far it got', async () => {
     await discardFile({ api, path, job: {} });
 
     assert.deepEqual(deleted, ['/c/attachments/uploads/v1.abc', '/attachments/v1.file']);
+});
+
+test('a file taken back on its way through this server is deleted once the server has it', async () => {
+    const deleted = [];
+    let answer;
+    const api = {
+        post: () => new Promise((resolve) => { answer = resolve; }),
+        async delete(url) { deleted.push(url); },
+    };
+    const stop = new AbortController();
+    const sending = sendFile({ api, path: '/feed/files', files: '/feed/files', file, direct: false, signal: stop.signal });
+
+    stop.abort();
+    await assert.rejects(sending, (error) => axios.isCancel(error));
+    assert.deepEqual(deleted, []);
+
+    // The server did not hear of the browser giving up: it kept the file and says so.
+    answer({ data: { attachment: { ref: 'v1.kept' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(deleted, ['/feed/files/v1.kept']);
+
+    // One that nobody took back is simply returned.
+    const kept = sendFile({ api, path: '/c/attachments', file, direct: false, signal: new AbortController().signal });
+    answer({ data: { attachment: { ref: 'v1.sent' } } });
+    assert.deepEqual(await kept, { ref: 'v1.sent' });
+    assert.equal(deleted.length, 1);
+});
+
+test('files are deleted while the page is closing, in a way the browser finishes', () => {
+    const sent = [];
+    const send = (url, options) => { sent.push([url, options]); return Promise.reject(new Error('gone')); };
+    const cookie = 'theme=dark; XSRF-TOKEN=abc%3D; other=1';
+
+    discardFileLeaving({ path: '/c/attachments', job: { upload: 'v1.abc' }, send, cookie });
+    discardFileLeaving({ path: '/feed/files', files: '/feed/files', ref: 'v1.file', send, cookie });
+    discardFileLeaving({ path: '/c/attachments', job: {}, send, cookie });
+    discardFileLeaving({ path: '/c/attachments', ref: 'v1.x', send: () => { throw new Error('no fetch'); }, cookie: '' });
+
+    assert.deepEqual(sent.map(([url]) => url), ['/api/c/attachments/uploads/v1.abc', '/api/feed/files/v1.file']);
+    assert.equal(sent[0][1].method, 'DELETE');
+    assert.equal(sent[0][1].keepalive, true);
+    assert.equal(sent[0][1].headers['X-XSRF-TOKEN'], 'abc=');
 });
 
 test('says why a file cannot be sent', () => {
