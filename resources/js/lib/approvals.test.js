@@ -65,3 +65,10 @@ test('only what is new and unread is said', () => {
 test('opening the page of a notice reads it', () => {
     assert.deepEqual(readBy([notice(1), notice(2, { url: '/w/x/leave' }), notice(3, { read: true })], '/w/x/approvals'), [1]);
 });
+
+test('a document says what kind it is, and who added it when that was someone else', () => {
+    const paper = { user: { name: 'Wade' }, name: 'Degree', category: 'certificate', uploaded_by: 'Wade', status: 'waiting' };
+    assert.equal(approvalLine({ kind: 'document', data: paper }).what, 'Certificate · Degree');
+    assert.equal(approvalLine({ kind: 'document', data: { ...paper, uploaded_by: 'Grace' } }).what, 'Certificate · Degree · added by Grace');
+    assert.equal(outcomeOf({ kind: 'document', data: { ...paper, status: 'approved' } }).label, 'Approved');
+});

@@ -6949,6 +6949,95 @@ kbd {
     }
 }
 
+/* Documents that are being added: each file with its name, type and date under it. */
+.upload-files {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    max-height: min(46vh, 26rem);
+    margin: 0;
+    padding: 0 2px 2px 0;
+    overflow-y: auto;
+    position: relative;
+    list-style: none;
+}
+
+.upload-files li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.upload-files li.failed {
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.upload-file-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+}
+
+.upload-file-head strong {
+    overflow: hidden;
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.upload-file-head small {
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.upload-files li.failed .upload-file-head small {
+    color: var(--danger);
+}
+
+.upload-file-fields {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+}
+
+.upload-file-fields .field label {
+    font-size: 0.72rem;
+}
+
+.upload-file-bar {
+    grid-column: 1 / -1;
+    height: 4px;
+}
+
+@media (max-width: 640px) {
+    .upload-file-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.document-review {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.document-review .setting-copy {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+}
+
 .scan-found {
     padding: 14px 16px;
     border: 1px solid var(--line);

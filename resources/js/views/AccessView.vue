@@ -154,7 +154,7 @@ onBeforeRouteUpdate(keepChoice);
                 </header>
                 <p v-if="person.role === 'owner'" class="settings-note"><i class="pi pi-info-circle" aria-hidden="true" /><span>The owner may do everything, and is the only one who can change access, roles and billing.</span></p>
                 <template v-else>
-                    <p v-if="person.role === 'admin'" class="settings-note"><i class="pi pi-info-circle" aria-hidden="true" /><span>Admins may do everything else already. Only payroll is up to you. To give someone less, make them a member under People.</span></p>
+                    <p v-if="person.role === 'admin'" class="settings-note"><i class="pi pi-info-circle" aria-hidden="true" /><span>Admins may do everything else already. Only payroll and approving employee documents are up to you. To give someone less, make them a member under People.</span></p>
                     <div class="access-tools">
                         <Select v-if="starts.length" :model-value="null" :options="starts" option-label="label" option-value="value" option-group-label="label" option-group-children="items" placeholder="Start from…" aria-label="Start from a ready-made set or another person" @update:model-value="start" />
                         <InputText v-if="person.role === 'member'" v-model="find" type="search" placeholder="Find a permission" aria-label="Find a permission" />

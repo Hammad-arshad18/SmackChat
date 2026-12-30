@@ -148,6 +148,14 @@ business decisions that cannot live in the repository. Work top to bottom.
   one that browsers can reach, each picture is a request to this server, so connect a bucket and let
   its CORS check pass before a large company uses it. `upload_max_filesize` and `post_max_size`
   must allow 20 MB.
+- **Smaller pictures** — pictures sent in chat or posted on the feed are compressed on
+  this server before they are kept: a JPEG is written again at quality 85
+  (`SMACKCHAT_JPEG_QUALITY`), a PNG is packed again without changing a point. It
+  needs PHP's `gd` extension with JPEG and PNG; without it pictures are kept as they
+  came. Opening a phone's photo takes about 80 MB for a moment, and a request may
+  raise PHP's `memory_limit` to 512 MB for that; where the host forbids it, large
+  pictures are kept as they came. `SMACKCHAT_COMPRESS_PICTURES=false` turns it off.
+  Pictures that were kept before this was added stay as they are.
 - **The server's own bucket** — `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET`, `R2_REGION=auto` and `R2_ENDPOINT` in `.env`, then
   `php artisan config:cache`. It takes the backups. Chat files and photos from

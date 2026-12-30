@@ -4,14 +4,19 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import DocumentScan from '@/components/DocumentScan.vue';
+import DocumentUpload from '@/components/employees/DocumentUpload.vue';
 import DepartureForm from '@/components/hr/DepartureForm.vue';
 import LetterWrite from '@/components/hr/LetterWrite.vue';
 import PayPerson from '@/components/payroll/PayPerson.vue';
-import { DOCUMENT_CATEGORIES, EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, labelOf, shortDay, shownValue } from '@/lib/employees';
+import { categoryLabel, documentPreview, isPicture } from '@/lib/documents';
+import { sizeLabel } from '@/lib/files';
+import { EMPLOYEE_FIELDS, EMPLOYEE_SECTIONS, expiryOf, shortDay, shownValue } from '@/lib/employees';
 import { NUMBER_FIELD } from '@/lib/identity';
 import { assetStatus } from '@/lib/assets';
 import { isoDate } from '@/time';
+import { useRefresh } from '@/refresh';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -31,13 +36,13 @@ const failed = ref('');
 const saving = ref(false);
 const photoBusy = ref(false);
 const photoInput = ref(null);
-const fileInput = ref(null);
 const form = reactive({});
 const uploadOpen = ref(false);
 const scanOpen = ref(false);
 /** What a document filled in and nobody has saved yet. */
 const filled = ref(new Set());
-const upload = reactive({ file: null, name: '', category: 'other', expires_on: '', busy: false });
+/** Documents that wait in this record for the viewer's decision. They are decided on the Approvals page. */
+const toApprove = ref(0);
 
 /* The address holds a token, never the person's number. */
 const member = computed(() => office.members.find((row) => row.ref === route.params.person) || null);
@@ -100,6 +105,8 @@ onBeforeUnmount(() => sideSize.disconnect());
 
 let shownFor = null;
 watch(() => person.value?.id, load, { immediate: true });
+// A dialog that was open for one person is not open for the next.
+watch(() => person.value?.id, () => { uploadOpen.value = false; });
 watch([() => route.params.person, member], async ([ref, here]) => {
     if (here || !ref || gone.value?.ref === ref || !office.hr('offboarding') || !office.can('employees.view')) return;
     const answer = await api.get(`/workspaces/${office.slug}/hr/former/${ref}`).catch(() => null);
@@ -151,7 +158,8 @@ function apply(data) {
     employee.value = data.employee;
     documents.value = data.documents;
     can.value = data.can;
-    // Saving answers with the whole file; Discard puts back what is on the page.
+    // Saving answers with the whole file; Discard puts back what is on the page, which has neither.
+    if ('to_approve' in data) toApprove.value = data.to_approve;
     if ('former' in data) former.value = data.former;
     filled.value = new Set();
     EMPLOYEE_FIELDS.forEach((field) => { form[field.key] = data.employee[field.key] ?? (field.options || field.type === 'person' ? null : ''); });
@@ -182,7 +190,9 @@ function fillIn(values, copies) {
     const keys = Object.keys(values);
     Object.assign(form, values);
     filled.value = new Set([...filled.value, ...keys]);
-    const kept = copies ? `${copies === 1 ? 'The copy is' : 'The copies are'} in Documents.` : '';
+    const one = copies === 1;
+    const where = can.value.documents_wait ? `${one ? 'waits' : 'wait'} for approval` : `${one ? 'is' : 'are'} in Documents`;
+    const kept = copies ? `${one ? 'The copy' : 'The copies'} ${where}.` : '';
     toast.add({
         severity: 'success',
         summary: keys.length ? `${keys.length} ${keys.length === 1 ? 'detail' : 'details'} filled in` : 'Copy kept',
@@ -191,10 +201,24 @@ function fillIn(values, copies) {
     });
 }
 
-/** Someone who cannot see documents does not see the copy they handed in either. */
+/** Whoever added it sees it: in the record with document access or on their own page, and anywhere while it waits. */
 function documentAdded(document) {
-    if (can.value.documents) documents.value = [document, ...documents.value];
+    if (can.value.documents || isMe.value || document.status === 'waiting') documents.value = [document, ...documents.value];
 }
+
+/** Only the documents: someone decided on one, or took one back. What is typed in the form stays. */
+async function loadDocuments() {
+    const id = person.value?.id;
+    if (!id || !employee.value) return true;
+    const answer = await api.get(base.value).catch(() => null);
+    if (answer && id === person.value?.id) {
+        documents.value = answer.data.documents;
+        toApprove.value = answer.data.to_approve;
+    }
+
+    return Boolean(answer);
+}
+useRefresh(['smack-hr', 'smack-notice'], loadDocuments);
 
 async function changePhoto(request) {
     photoBusy.value = true;
@@ -219,67 +243,29 @@ function uploadPhoto(event) {
     changePhoto(() => api.post(`${base.value}/photo`, body));
 }
 
-function pickFile(event) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    Object.assign(upload, { file, name: file.name.replace(/\.[^.]+$/, '').slice(0, 120), category: 'other', expires_on: '', busy: false });
-    uploadOpen.value = true;
-}
+/** Inside the app and never kept. */
+const openDocument = (item) => ui.openMediaPreview({ items: [documentPreview(base.value, item)], index: 0 });
 
-async function sendDocument() {
-    upload.busy = true;
-    const body = new FormData();
-    body.append('file', upload.file);
-    body.append('name', upload.name.trim());
-    body.append('category', upload.category);
-    if (upload.expires_on) body.append('expires_on', upload.expires_on);
-    try {
-        const { data } = await api.post(`${base.value}/documents`, body);
-        documents.value = [data.document, ...documents.value];
-        uploadOpen.value = false;
-        toast.add({ severity: 'success', summary: 'Document added', life: 2200 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Document', detail: errorText(error), life: 4500 });
-    } finally {
-        upload.busy = false;
-    }
-}
-
-/** Inside the app and never kept: `private` skips the cache that chat files use. */
-function openDocument(item) {
-    ui.openMediaPreview({
-        items: [{
-            private: true,
-            path: `${base.value}/documents/${item.id}`,
-            name: item.name.toLowerCase().endsWith(`.${item.extension}`) ? item.name : `${item.name}.${item.extension}`,
-            extension: item.extension,
-            kind: ['jpg', 'jpeg', 'png', 'webp'].includes(item.extension) ? 'image' : 'file',
-        }],
-        index: 0,
-    });
-}
-
+/** One in the record is deleted by the people who handle documents. One that waits is taken back by whoever added it. */
 function removeDocument(item) {
+    const waiting = item.status === 'waiting';
     confirm.require({
-        header: `Delete ${item.name}?`,
-        message: 'The file is deleted from SmackChat and cannot be brought back.',
+        header: waiting ? `Take back ${item.name}?` : `Delete ${item.name}?`,
+        message: waiting ? 'Nobody will be asked to approve it, and the file is deleted from SmackChat.' : 'The file is deleted from SmackChat and cannot be brought back.',
         rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
-        acceptProps: { label: 'Delete', severity: 'danger' },
+        acceptProps: { label: waiting ? 'Take back' : 'Delete', severity: 'danger' },
         accept: async () => {
             try {
                 await api.delete(`${base.value}/documents/${item.id}`);
                 documents.value = documents.value.filter((row) => row.id !== item.id);
-                toast.add({ severity: 'success', summary: 'Document deleted', life: 2200 });
+                toast.add({ severity: 'success', summary: waiting ? 'Document taken back' : 'Document deleted', life: 2200 });
             } catch (error) {
                 toast.add({ severity: 'error', summary: 'Document', detail: errorText(error), life: 4500 });
+                // Decided on meanwhile: the list says how.
+                if ([403, 404, 409].includes(error.response?.status)) loadDocuments();
             }
         },
     });
-}
-
-function fileSize(bytes) {
-    return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
 function keepTyping() {
@@ -414,26 +400,29 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     <p v-else class="employee-none">None yet. When a contract, ID, passport or visa ends shows here once the date is saved.</p>
                 </section>
 
-                <section v-if="can.documents" class="panel settings-card">
+                <section v-if="can.documents || can.add_documents?.length || documents.length" class="panel settings-card">
                     <header class="settings-card-head">
                         <h2>Documents</h2>
-                        <input ref="fileInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" aria-label="Document" hidden @change="pickFile">
-                        <Button label="Upload" icon="pi pi-upload" size="small" @click="fileInput?.click()" />
+                        <Button v-if="can.add_documents?.length" label="Upload" icon="pi pi-upload" size="small" @click="uploadOpen = true" />
                     </header>
+                    <ApprovalsHint :count="toApprove" />
                     <ul v-if="documents.length" class="employee-documents">
                         <li v-for="item in documents" :key="item.id">
-                            <span class="stat-icon blue"><i :class="['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(item.extension) ? 'pi pi-file' : 'pi pi-image'" /></span>
+                            <span class="stat-icon" :class="item.status === 'waiting' ? 'amber' : 'blue'"><i :class="isPicture(item.extension) ? 'pi pi-image' : 'pi pi-file'" /></span>
                             <div class="setting-copy">
                                 <strong>{{ item.name }}</strong>
-                                <small>{{ labelOf(DOCUMENT_CATEGORIES, item.category) }} · {{ item.extension.toUpperCase() }}, {{ fileSize(item.size) }} · added {{ shortDay(item.uploaded_at.slice(0, 10)) }}<template v-if="item.uploaded_by"> by {{ item.uploaded_by }}</template><template v-if="item.expires_on"> · expires {{ shortDay(item.expires_on) }}</template></small>
+                                <small>{{ categoryLabel(item.category) }} · {{ item.extension.toUpperCase() }}, {{ sizeLabel(item.size) }} · added {{ shortDay(item.uploaded_at.slice(0, 10)) }}<template v-if="item.uploaded_by"> by {{ item.uploaded_by }}</template><template v-if="item.expires_on"> · expires {{ shortDay(item.expires_on) }}</template></small>
                             </div>
-                            <Tag v-if="expiryOf(item.expires_on)" :value="expiryOf(item.expires_on).label" :severity="expiryOf(item.expires_on).severity" />
-                            <Button label="Open" size="small" severity="secondary" outlined :aria-label="`Open ${item.name}`" @click="openDocument(item)" />
-                            <Button icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Delete ${item.name}`" @click="removeDocument(item)" />
+                            <Tag v-if="item.status === 'waiting'" value="Waiting for approval" severity="warn" />
+                            <Tag v-else-if="expiryOf(item.expires_on)" :value="expiryOf(item.expires_on).label" :severity="expiryOf(item.expires_on).severity" />
+                            <Button v-if="item.can.open" label="Open" size="small" severity="secondary" outlined :aria-label="`Open ${item.name}`" @click="openDocument(item)" />
+                            <Button v-if="item.can.withdraw" label="Take back" size="small" severity="danger" text :aria-label="`Take back ${item.name}`" @click="removeDocument(item)" />
+                            <Button v-else-if="item.can.delete" icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Delete ${item.name}`" @click="removeDocument(item)" />
                         </li>
                     </ul>
-                    <p v-else class="employee-none">No documents yet. Add a contract, passport copy, or visa.</p>
-                    <p class="fine">PDF, photo, Word or Excel, up to 10 MB each. Only admins and people given document access see them, and each opening is logged. People can add their own passport, ID and visa.</p>
+                    <p v-else class="employee-none">{{ can.documents ? 'No documents yet. Add a contract, passport copy, or visa.' : 'No documents in your record yet. Add a passport copy, certificate, or other paper.' }}</p>
+                    <p v-if="can.documents" class="fine">PDF, photo, Word or Excel, up to 10 MB each. The person sees the documents in their own record. Otherwise only admins and people given document access see them, and each opening is logged.{{ can.documents_wait ? ' What you add waits until someone who approves documents has looked at it.' : ' What other people add waits for approval first.' }}</p>
+                    <p v-else class="fine">PDF, photo, Word or Excel, up to 10 MB each. These are the documents in your record, your own and the ones the company added. What you add waits until someone who approves documents has looked at it, and until then you can take it back. Only the people who handle documents can delete one from the record.</p>
                 </section>
 
                 <section v-if="assets.length" class="panel settings-card">
@@ -460,31 +449,11 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
             :current="form"
             :fields="can.fields"
             :categories="can.add_documents"
-            :sees-documents="can.documents"
+            :waits="can.documents_wait"
             @fill="fillIn"
             @added="documentAdded"
         />
 
-        <Dialog v-model:visible="uploadOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Add a document">
-            <form class="form-stack" @submit.prevent="sendDocument">
-                <p class="fine">{{ upload.file?.name }} · {{ fileSize(upload.file?.size || 0) }}</p>
-                <div class="field">
-                    <label for="document-name">Name</label>
-                    <InputText id="document-name" v-model="upload.name" maxlength="120" fluid />
-                </div>
-                <div class="field">
-                    <label id="document-category">Type</label>
-                    <Select v-model="upload.category" aria-labelledby="document-category" :options="DOCUMENT_CATEGORIES" option-label="label" option-value="value" fluid />
-                </div>
-                <div class="field">
-                    <label for="document-expires">Expires (optional)</label>
-                    <DateField v-model="upload.expires_on" input-id="document-expires" />
-                </div>
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="uploadOpen = false" />
-                    <Button type="submit" label="Upload" icon="pi pi-upload" :loading="upload.busy" :disabled="!upload.name.trim()" />
-                </div>
-            </form>
-        </Dialog>
+        <DocumentUpload v-if="employee && can.add_documents?.length" :key="person.id" v-model:visible="uploadOpen" :base="base" :categories="can.add_documents" :waits="can.documents_wait" @added="documentAdded" />
     </div>
 </template>

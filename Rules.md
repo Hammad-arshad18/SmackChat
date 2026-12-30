@@ -26,7 +26,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Roles are owner, admin, member. Billing and destructive admin actions stay behind the existing role checks.
 - A new action that owners and admins can do goes through `requirePermission()` on the server and `office.can()` in the client, not a role check. Never let a permission give out a role or another permission.
 - Give access on the Access page only. A new permission goes in `Permissions` and `lib/permissions.js`, in the group it belongs to, and in a preset where that job needs it.
-- `Permissions::OWNER_GIVES` is what an admin does not have by being one. Do not check a role to open anything of payroll.
+- `Permissions::OWNER_GIVES` is what an admin does not have by being one. Do not check a role to open anything of payroll, or to approve an employee document.
 - Someone whose access was revoked is still a member. Who may read, hear, be called or decide asks `withAccess()`; who is employed, counted or paid does not.
 - Never show a password reset link to anyone but its person, and never let one workspace lock an account that is also in another.
 - Invites are single-use tokens. Do not put the token in a log.
@@ -35,6 +35,10 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 ## Employee records
 
 - Never put an ID, passport or visa number, an address, or a document in a log, a list, a notification, or a URL.
+- A document that waits for approval is not part of the record. Every new list, count, reminder or export of documents asks `EmployeeDocument::approved()`, and only its uploader and whoever may decide open it.
+- Everyone reads the documents in their own record, whoever added them, and deletes none of them: that needs `employees.documents`. So do not put a paper into someone's record that they must not see yet. Someone else's record opens only with `employees.documents`.
+- A document is approved, declined or taken back only through `EmployeeDocuments`, under its lock. Declined or taken back, the file goes with the row: never keep one of them. Do not let `employees.documents` or the admin role stand for `employees.approve`.
+- A notice about a document never says which one or what kind it is. It names only whoever added it.
 - A new detail is locked for the person it is about. Add it to `OWN_FIELDS` only when the company does not depend on it.
 - A new detail goes in `EmployeeRecord::FIELDS`, the rules in `EmployeeController`, and `lib/employees.js` together. Encrypt it if it identifies someone.
 - A passport, ID or visa is read in the browser. Do not send the file or its text to an outside service, and do not log the text.
@@ -144,6 +148,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Deleted messages clear ciphertext. Presenter shows the deleted copy, not the old text.
 - Attachments stay normal file uploads. Do not claim they are end to end.
 - Everything that touches a chat file or a profile photo goes through `ChatFiles`, which keeps it with `FileStore`. The bucket stays private: store the object key, never a link, and never put the person's file name in the key. Do not log a link. Delete the object before the row that names it: when storage does not answer, that row is the only way to try again.
+- A picture is made smaller only by `PictureCompressor`, and only into the same type with the same number of points. Never compress one a second time, never make it smaller in points or another type by the way, and never drop its colour profile or the way it was turned. When in doubt the file is kept as it came. It runs after the file was checked, never before, and never on a document, a video, or a file that is not chat's or the feed's.
 - Do not open a file in a new window or link to its `/api` address. An installed app hands that to the browser, and without a `Referer` (`noreferrer`) Sanctum answers "Unauthenticated". Use `ui.openMediaPreview`.
 - Put a message on the screen only through `timeline.put`. Never append one by hand: it may belong to a part that is not loaded.
 - Do not post a message outside `outbox.js`, and never drop what someone wrote because a request failed.

@@ -147,6 +147,16 @@ class FileStore
         }
     }
 
+    /** Writes a file that is there again, with other contents: a picture that was made smaller. */
+    public function replace(string $disk, string $path, string $contents, string $type): void
+    {
+        $this->remote(function () use ($disk, $path, $contents, $type) {
+            if ($this->disk($disk)->put($path, $contents, ['ContentType' => $type]) === false) {
+                throw new RuntimeException('The file could not be written.');
+            }
+        });
+    }
+
     /** Within one disk. R2 does this itself, without the file passing through here. */
     public function duplicate(string $disk, string $from, string $to): void
     {

@@ -4,19 +4,6 @@ const option = (value, label) => ({ value, label });
 
 export const EMPLOYMENT_TYPES = [option('full_time', 'Full time'), option('part_time', 'Part time'), option('contract', 'Contract'), option('intern', 'Intern')];
 
-export const DOCUMENT_CATEGORIES = [
-    option('contract', 'Contract'),
-    option('national_id', 'National ID'),
-    option('passport', 'Passport'),
-    option('visa', 'Visa'),
-    option('certificate', 'Certificate'),
-    option('medical', 'Medical'),
-    option('resignation', 'Resignation letter'),
-    option('termination', 'Termination letter'),
-    option('visa_cancellation', 'Visa cancellation'),
-    option('settlement', 'Final settlement'),
-    option('other', 'Other'),
-];
 
 /**
  * The employee page, section by section. The keys, and what each accepts, are in

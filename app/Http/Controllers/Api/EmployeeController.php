@@ -11,6 +11,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AuditLogger;
+use App\Services\EmployeeDocuments;
 use App\Services\FileStore;
 use App\Services\Hr\People;
 use App\Support\Permissions;
@@ -35,7 +36,7 @@ class EmployeeController extends ApiController
         $memberIds = WorkspaceMember::query()->where('workspace_id', $workspace->id)->pluck('user_id');
         $records = EmployeeRecord::query()->where('workspace_id', $workspace->id)->get()->keyBy('user_id');
         $documents = $this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS)
-            ? EmployeeDocument::query()->where('workspace_id', $workspace->id)->get()->groupBy('user_id')
+            ? EmployeeDocument::query()->approved()->where('workspace_id', $workspace->id)->get()->groupBy('user_id')
             : null;
 
         return response()->json([
@@ -129,11 +130,11 @@ class EmployeeController extends ApiController
         return $this->present($request, $user);
     }
 
-    public function storeDocument(Request $request, string $workspace, User $user, AuditLogger $audit, FileStore $files)
+    public function storeDocument(Request $request, string $workspace, User $user, AuditLogger $audit, FileStore $files, EmployeeDocuments $documents)
     {
-        // Handing in their own is all it is: opening and deleting need the permission.
+        // Everyone hands in their own. Putting one into someone else's record needs the permission.
         $categories = $this->addableCategories($request, $user);
-        abort_if($categories === [], 403, 'You can only add your own ID, passport or visa.');
+        abort_if($categories === [], 403, 'You can only add your own documents.');
         $this->employee($request, $user);
         $this->requireUpload($request);
         $data = $request->validate([
@@ -147,6 +148,7 @@ class EmployeeController extends ApiController
         ]);
 
         $model = $this->workspace($request);
+        $viewer = $this->membership($request);
         $file = $data['file'];
         $extension = strtolower($file->getClientOriginalExtension());
         $document = new EmployeeDocument([
@@ -159,18 +161,25 @@ class EmployeeController extends ApiController
             'original_name' => mb_substr($file->getClientOriginalName(), -180),
             'extension' => $extension,
             'size' => $file->getSize(),
+            // Not in the record until someone who approves documents has looked at it.
+            'status' => $documents->waits($viewer) ? EmployeeDocument::WAITING : EmployeeDocument::APPROVED,
         ]);
         $document->disk = $files->diskFor($model);
         $document->path = FileStore::newPath($document->folder(), $extension);
-        $files->keep($document->disk, $document->path, $file, $document->mime(), fn () => $document->save());
+        $first = false;
+        $files->keep($document->disk, $document->path, $file, $document->mime(), function () use ($documents, $model, $document, &$first) {
+            $first = $documents->add($model, $document);
+        });
+        // After the file and its row are safe: a notice that fails must not take the file away.
+        $documents->asked($model, $document, $first);
         $this->recordDocument($request, $audit, 'employee.document_added', $document);
 
-        return response()->json(['document' => $document->present()], 201);
+        return response()->json(['document' => $documents->present($viewer, $document)], 201);
     }
 
-    public function showDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
+    public function showDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files, EmployeeDocuments $documents)
     {
-        $this->ownDocument($request, $user, $document);
+        $this->findDocument($request, $user, $document, $documents);
 
         // Not kept by the browser, so it cannot be opened again once access is taken away.
         $response = $files->response($document->disk, $document->path, $document->original_name, [
@@ -184,9 +193,21 @@ class EmployeeController extends ApiController
         return $response;
     }
 
-    public function destroyDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files)
+    public function destroyDocument(Request $request, string $workspace, User $user, EmployeeDocument $document, AuditLogger $audit, FileStore $files, EmployeeDocuments $documents)
     {
-        $this->ownDocument($request, $user, $document);
+        $this->findDocument($request, $user, $document, $documents);
+
+        // One that waits is taken back by whoever added it. Anyone else declines it instead.
+        if ($document->isWaiting()) {
+            abort_unless($documents->mayWithdraw($this->membership($request), $document), 403, 'Only the person who added it can take it back.');
+            $documents->withdraw($this->workspace($request), $this->membership($request), $document);
+            $this->recordDocument($request, $audit, 'employee.document_withdrawn', $document);
+
+            return response()->json(['ok' => true]);
+        }
+
+        // Someone reads their own record and does not delete from it. One approved a moment ago may still be on their screen as waiting: the page looks again.
+        abort_unless($this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS), 409, 'This document is in the record. Only the people who handle documents can delete it.');
 
         // The file first: without its row nobody would know that a passport is still stored.
         // The loop runs again only when it was moved to another bucket at the same moment.
@@ -198,6 +219,20 @@ class EmployeeController extends ApiController
         $this->recordDocument($request, $audit, 'employee.document_removed', $document);
 
         return response()->json(['ok' => true]);
+    }
+
+    /** By its number, not the row: one that was declined is gone, and deciding on it again says so. */
+    public function decideDocument(Request $request, string $workspace, User $user, string $document, AuditLogger $audit, EmployeeDocuments $documents)
+    {
+        $this->requirePermission($request, Permissions::EMPLOYEES_APPROVE);
+        $approve = $request->validate(['approve' => ['required', 'boolean']])['approve'];
+        $viewer = $this->membership($request);
+        $decided = $approve
+            ? $documents->approve($this->workspace($request), $viewer, $user->id, (int) $document)
+            : $documents->decline($this->workspace($request), $viewer, $user->id, (int) $document);
+        $this->recordDocument($request, $audit, $approve ? 'employee.document_approved' : 'employee.document_declined', $decided);
+
+        return response()->json(['document' => $approve ? $documents->row($viewer, $decided->load('user')) : null]);
     }
 
     private function present(Request $request, User $user)
@@ -212,6 +247,7 @@ class EmployeeController extends ApiController
         }
 
         $seesDocuments = $viewer->allows(Permissions::EMPLOYEES_DOCUMENTS);
+        $documents = app(EmployeeDocuments::class);
 
         return response()->json([
             'employee' => [
@@ -225,9 +261,11 @@ class EmployeeController extends ApiController
             ],
             // Null while they work here.
             'former' => app(People::class)->isMember($workspace, $user->id) ? null : ['left_on' => $this->record($workspace, $user)->left_on?->toDateString()],
-            'documents' => $seesDocuments
-                ? EmployeeDocument::query()->with('uploader:id,name')->where('workspace_id', $workspace->id)->where('user_id', $user->id)->latest('id')->get()->map->present()
-                : [],
+            // The record for people who handle documents, and for everyone what they added themself that still waits.
+            'documents' => $documents->listed($workspace, $viewer, $user->id)->with('uploader:id,name')->latest('id')->get()
+                ->map(fn (EmployeeDocument $document) => $documents->present($viewer, $document))->values(),
+            // Decided on the Approvals page, which this leads to.
+            'to_approve' => $documents->waitingFor($workspace, $viewer, $user->id)->count(),
             'can' => [
                 'edit' => $viewer->allows(Permissions::EMPLOYEES_EDIT),
                 // Name, title and photo belong to the account.
@@ -237,6 +275,8 @@ class EmployeeController extends ApiController
                 'documents' => $seesDocuments,
                 // Which kinds of document they may add, also when they cannot see any.
                 'add_documents' => $this->addableCategories($request, $user),
+                // What they add is not in the record until someone approves it.
+                'documents_wait' => $documents->waits($viewer),
             ],
         ]);
     }
@@ -284,11 +324,20 @@ class EmployeeController extends ApiController
         abort_unless($people->isMember($workspace, $user->id) || $people->opensFormer($workspace, $user->id), 404);
     }
 
-    private function ownDocument(Request $request, User $user, EmployeeDocument $document): void
+    /** One that waits is for whoever added it and whoever decides. One in the record needs the permission, or is the viewer's own. */
+    private function findDocument(Request $request, User $user, EmployeeDocument $document, EmployeeDocuments $documents): void
     {
-        $this->requirePermission($request, Permissions::EMPLOYEES_DOCUMENTS);
-        $this->employee($request, $user);
-        abort_unless($document->workspace_id === $this->workspace($request)->id && $document->user_id === $user->id, 404);
+        $viewer = $this->membership($request);
+        $found = $document->workspace_id === $this->workspace($request)->id && $document->user_id === $user->id;
+
+        // In the record: for the people who handle documents, and for the person it is about.
+        if (! $document->isWaiting() && ! ($found && $documents->inOwnRecord($viewer, $document))) {
+            $this->requirePermission($request, Permissions::EMPLOYEES_DOCUMENTS);
+            $this->employee($request, $user);
+        }
+
+        abort_unless($found, 404);
+        abort_unless($documents->mayOpen($viewer, $document), 403, 'You do not have permission to do that.');
     }
 
     /** Whoever looks after employee details, and everyone for themselves. */
@@ -315,11 +364,7 @@ class EmployeeController extends ApiController
     /** @return list<string> */
     private function addableCategories(Request $request, User $user): array
     {
-        return match (true) {
-            $this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS) => EmployeeDocument::CATEGORIES,
-            $user->id === $request->user()->id => EmployeeDocument::OWN_CATEGORIES,
-            default => [],
-        };
+        return $user->id === $request->user()->id || $this->membership($request)->allows(Permissions::EMPLOYEES_DOCUMENTS) ? EmployeeDocument::CATEGORIES : [];
     }
 
     /** One account serves every workspace, so no single one may rename someone who is also in another. */

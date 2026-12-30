@@ -18,11 +18,12 @@ test('taking away what others need takes those away too', () => {
     assert.deepEqual(togglePermission(all, 'assets.view', false), []);
 });
 
-test('an admin holds everything but payroll, which the owner gives', () => {
+test('an admin holds everything but payroll and approving documents, which the owner gives', () => {
     const admin = { role: 'admin', permissions: ['payroll.view'] };
     assert.equal(holds(admin, 'assets.prices'), true);
     assert.equal(holds(admin, 'payroll.view'), true);
     assert.equal(holds(admin, 'payroll.approve'), false);
+    assert.equal(holds(admin, 'employees.approve'), false);
     // It shows no salary, so it comes with the role.
     assert.equal(holds(admin, 'payroll.deductions'), true);
     assert.equal(holds({ role: 'member', permissions: ['assets.view'] }, 'assets.manage'), false);
