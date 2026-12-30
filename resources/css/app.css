@@ -13001,6 +13001,14 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     font-size: 0.75rem;
 }
 
+.slip-page {
+    margin-left: auto;
+    color: var(--primary-strong);
+    font-size: 0.82rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .slip.is-done .slip-outcome i {
     color: var(--success);
 }

@@ -30,6 +30,24 @@ const ICONS = {
     suggest_direct_message: 'pi pi-comment',
     suggest_channel: 'pi pi-hashtag',
     suggest_channel_topic: 'pi pi-pencil',
+    suggest_loan_request: 'pi pi-wallet',
+    suggest_supplies_request: 'pi pi-shopping-bag',
+    suggest_supplies_received: 'pi pi-box',
+    suggest_supplies_cancellation: 'pi pi-times-circle',
+    suggest_asset_problem: 'pi pi-wrench',
+    suggest_letter_request: 'pi pi-file-edit',
+};
+/** Where to look at what a suggestion made, once it is done. */
+const PAGES = {
+    suggest_leave_request: { label: 'Open Leave', path: '/leave' },
+    suggest_leave_cancellation: { label: 'Open Leave', path: '/leave' },
+    suggest_leave_decision: { label: 'Open Leave', path: '/leave' },
+    suggest_loan_request: { label: 'Open your pay', path: '/payroll?tab=mine' },
+    suggest_supplies_request: { label: 'Open Supplies', path: '/supplies' },
+    suggest_supplies_received: { label: 'Open Supplies', path: '/supplies' },
+    suggest_supplies_cancellation: { label: 'Open Supplies', path: '/supplies' },
+    suggest_asset_problem: { label: 'Open your items', path: '/assets?tab=mine' },
+    suggest_letter_request: { label: 'Open HR letters', path: '/hr?tab=letters' },
 };
 const OUTCOMES = {
     done: { icon: 'pi pi-check', text: 'Done' },
@@ -46,6 +64,7 @@ onUnmounted(() => clearTimeout(timer));
 const status = computed(() => (props.action.status === 'pending' && new Date(props.action.expires_at) <= now.value ? 'expired' : props.action.status));
 const open = computed(() => status.value === 'pending' || Boolean(busy.value));
 const outcome = computed(() => OUTCOMES[status.value]);
+const page = computed(() => (status.value === 'done' ? PAGES[props.action.type] : null));
 
 async function confirm() {
     if (busy.value) return;
@@ -97,6 +116,7 @@ async function cancel() {
         </footer>
         <footer v-else role="status">
             <span class="slip-outcome"><i :class="outcome.icon" aria-hidden="true" /> {{ action.result || outcome.text }}</span>
+            <RouterLink v-if="page" class="slip-page" :to="`/w/${office.slug}${page.path}`">{{ page.label }}</RouterLink>
         </footer>
         <p v-if="problem" class="slip-problem" role="alert">{{ problem }}</p>
     </section>

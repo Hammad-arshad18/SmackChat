@@ -216,6 +216,9 @@ business decisions that cannot live in the repository. Work top to bottom.
   messages. Posts stay until someone deletes them. When the
   assistant is on, a post that someone asks it to help write goes to the company's AI provider, without
   the names of colleagues. Say so in your DPA.
+- When the assistant is on, a person who asks it about their own pay, the items they have, their
+  supplies requests, their letter requests or their notifications sends those, payslip amounts
+  included, to the company's AI provider. Nobody else's are sent. Say so in your DPA.
 - Account deletion and personal-data export are in **Settings → Account**.
   A sole owner's workspace is deleted with the account; shared workspaces must
   be handed over first.

@@ -4,6 +4,8 @@ namespace App\Services\Assistant;
 
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Models\PayLoan;
+use App\Models\SupplyRequest;
 use App\Models\WorkspaceMember;
 use App\Services\LeaveService;
 use App\Support\Permissions;
@@ -19,13 +21,16 @@ use Throwable;
  * `look` reads and `suggest` makes a card for the person to confirm. There is no third kind: no tool
  * changes anything, runs SQL, code or a command, opens a file, or calls an address. Deleting, people's
  * access, billing, storage, keys, exports and the assistant's own settings are left out on purpose.
- * AssistantTest has the list too; adding one is a decision about safety, so it has to be made twice.
+ * Of pay, assets, supplies and HR letters there is only the person's own: what they have and what
+ * they ask for. Nothing of anyone else's, and no deciding on any of it.
+ * AssistantTest and AssistantModulesTest have the list too; adding one is a decision about safety, so
+ * it has to be made twice.
  */
 class Toolbox
 {
     private const DECIDES = 'decides';
 
-    public function __construct(private Lookups $lookups, private Suggestions $suggestions, private LeaveService $leave) {}
+    public function __construct(private Lookups $lookups, private Suggestions $suggestions, private LeaveService $leave, private Modules $modules) {}
 
     /**
      * The tools this person's assistant gets.
@@ -105,9 +110,16 @@ class Toolbox
         return $tool && $this->isFor($asker, $tool) ? $tool : null;
     }
 
-    /** `needs` is one of App\Support\Permissions, or `decides` for whoever approves someone's leave. */
+    /**
+     * `module` is a part of SmackChat that has to be on. `needs` is one of App\Support\Permissions, or
+     * `decides` for whoever approves someone's leave.
+     */
     private function isFor(Asker $asker, array $tool): bool
     {
+        if (isset($tool['module']) && ! $this->modules->has($asker->workspace, $tool['module'])) {
+            return false;
+        }
+
         return match ($tool['needs'] ?? null) {
             null => true,
             self::DECIDES => $asker->membership->role === WorkspaceMember::OWNER || $this->leave->decidesFor($asker->workspace, $asker->user)->isNotEmpty(),
@@ -190,6 +202,44 @@ class Toolbox
                 'label' => 'Looked at your channels',
                 'description' => 'The channels and direct messages this person can open, with topic and number of unread messages. Never what was written in them.',
                 'look' => fn (Asker $asker) => $this->lookups->channels($asker),
+            ],
+
+            'get_waiting_for_me' => [
+                'label' => 'Looked at what waits for you',
+                'description' => 'How many requests wait for this person\'s decision, by kind, and what they were told and have not read yet. Deciding on anything but leave happens on the Approvals page.',
+                'look' => fn (Asker $asker) => $this->lookups->waiting($asker),
+            ],
+            'get_my_pay' => [
+                'label' => 'Looked at your pay',
+                'description' => 'This person\'s own payslips with net and gross pay, their advances and loans with what is left, and their expense claims. Nobody else\'s.',
+                'module' => Modules::PAYROLL,
+                'look' => fn (Asker $asker) => $this->lookups->myPay($asker),
+            ],
+            'get_my_payslip' => [
+                'label' => 'Read your payslip',
+                'description' => 'Every line of one of this person\'s own payslips: what was earned, what came off and why.',
+                'module' => Modules::PAYROLL,
+                'fields' => ['payslip' => $text('`payslip` from get_my_pay.')],
+                'required' => ['payslip'],
+                'look' => fn (Asker $asker, array $input) => $this->lookups->myPayslip($asker, $input),
+            ],
+            'get_my_assets' => [
+                'label' => 'Looked at your items',
+                'description' => 'What the company gave this person to use: name, tag, since when, an open problem, and whether it is out for repair.',
+                'module' => Modules::ASSETS,
+                'look' => fn (Asker $asker) => $this->lookups->myAssets($asker),
+            ],
+            'get_my_supplies' => [
+                'label' => 'Looked at your supplies requests',
+                'description' => 'This person\'s own requests for office supplies and where each stands, the items people usually ask for, and who approves.',
+                'module' => Modules::SUPPLIES,
+                'look' => fn (Asker $asker) => $this->lookups->mySupplies($asker),
+            ],
+            'get_my_letters' => [
+                'label' => 'Looked at your letters',
+                'description' => 'The HR letters this person asked for or was given, with their status, and the kinds of letter they can ask for. Never what a letter says.',
+                'module' => Modules::LETTERS,
+                'look' => fn (Asker $asker) => $this->lookups->myLetters($asker),
             ],
 
             // ---- suggesting something, for the person to confirm ----
@@ -289,6 +339,70 @@ class Toolbox
                 'fields' => ['channel' => $channel, 'topic' => $text('At most 160 characters.')],
                 'required' => ['channel', 'topic'],
                 'suggest' => fn (Asker $asker, array $input) => $this->suggestions->setTopic($asker, $input),
+            ],
+            'suggest_loan_request' => [
+                'description' => 'Suggest asking for an advance on this person\'s pay, or a loan paid back from several payslips. Look at get_my_pay first: it says whether they can ask, and the limits. Ask for the amount if the person did not say.',
+                'module' => Modules::PAYROLL,
+                'fields' => [
+                    'kind' => ['type' => 'string', 'enum' => PayLoan::KINDS, 'description' => 'advance comes off the next payslip; loan off several.'],
+                    'amount' => ['type' => 'number', 'description' => 'In the currency of their pay, such as 1500 or 250.50.'],
+                    'installments' => $number('How many payslips it is paid back from. 1 when left out.'),
+                    'reason' => $text('Only when the person gave one.'),
+                ],
+                'required' => ['kind', 'amount'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->requestLoan($asker, $input),
+            ],
+            'suggest_supplies_request' => [
+                'description' => 'Suggest a request for office supplies for this person. One request can have many items.',
+                'module' => Modules::SUPPLIES,
+                'fields' => [
+                    'items' => ['type' => 'array', 'description' => 'What is asked for.', 'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'name' => $text('What it is. At most 120 characters.'),
+                            'quantity' => $number('How many. 1 when left out.'),
+                            'urgency' => ['type' => 'string', 'enum' => SupplyRequest::URGENCIES],
+                            'remarks' => $text('Size, colour or the like. Only when the person said so.'),
+                        ],
+                        'required' => ['name'],
+                        'additionalProperties' => false,
+                    ]],
+                    'department' => $text('Only when it is for another department than their own.'),
+                ],
+                'required' => ['items'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->requestSupplies($asker, $input),
+            ],
+            'suggest_supplies_received' => [
+                'description' => 'Suggest confirming that this person received the items of one of their own supplies requests.',
+                'module' => Modules::SUPPLIES,
+                'fields' => ['request' => $text('`request` from get_my_supplies.')],
+                'required' => ['request'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->receiveSupplies($asker, $input),
+            ],
+            'suggest_supplies_cancellation' => [
+                'description' => 'Suggest cancelling one of this person\'s own supplies requests.',
+                'module' => Modules::SUPPLIES,
+                'fields' => ['request' => $text('`request` from get_my_supplies.')],
+                'required' => ['request'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->cancelSupplies($asker, $input),
+            ],
+            'suggest_asset_problem' => [
+                'description' => 'Suggest reporting a problem with something the company gave this person to use.',
+                'module' => Modules::ASSETS,
+                'fields' => ['asset' => $text('`asset` from get_my_assets.'), 'problem' => $text('What is wrong, in the person\'s words. At most 500 characters.')],
+                'required' => ['asset', 'problem'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->reportAsset($asker, $input),
+            ],
+            'suggest_letter_request' => [
+                'description' => 'Suggest asking HR for a letter, such as a salary certificate. HR writes it; never write it yourself.',
+                'module' => Modules::LETTERS,
+                'fields' => [
+                    'letter_id' => $number('`letter_id` of a kind from get_my_letters.'),
+                    'addressed_to' => $text('Whom it is for, such as a bank or an embassy. Only when the person said so.'),
+                    'purpose' => $text('What it is needed for. Only when the person said so.'),
+                ],
+                'required' => ['letter_id'],
+                'suggest' => fn (Asker $asker, array $input) => $this->suggestions->requestLetter($asker, $input),
             ],
         ];
     }

@@ -49,7 +49,8 @@ class MyPayController extends ApiController
     public function slip(Request $request, string $workspace, string $payslip)
     {
         $slip = $this->readable($request, $payslip);
-        if ($slip->user_id === $request->user()->id && $slip->isOut() && ! $slip->seen_at) {
+        // The assistant reads it for the person. That is not them opening it.
+        if ($slip->user_id === $request->user()->id && $slip->isOut() && ! $slip->seen_at && ! $request->boolean('peek')) {
             $slip->update(['seen_at' => now()]);
         }
 

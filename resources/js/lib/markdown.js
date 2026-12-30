@@ -1,7 +1,7 @@
 /**
  * The Markdown an AI model writes, as a tree of plain objects. AssistantText.vue draws it with real
- * elements: nothing a model wrote is ever used as HTML, a link only opens the web or an email, and a
- * picture is shown as its words. Loading one would tell its server what the model put in the address.
+ * elements: nothing a model wrote is ever used as HTML, a link only opens the web, an email or a page
+ * of this app, and a picture is shown as its words. Loading one would tell its server what the model put in the address.
  */
 const FENCE = /^\s*```\s*([\w+-]*)\s*$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*$/;
@@ -23,6 +23,12 @@ const INLINE = [
 ];
 
 export const safeHref = (href) => (/^(https?:\/\/|mailto:)/i.test(href || '') ? href : null);
+
+/**
+ * A page of a workspace in this app, such as /w/northwind/payroll?tab=mine. Nothing else that starts with a
+ * slash, and no query but a tab: others do things, and `?call=` joins a call.
+ */
+export const appPath = (href) => (/^\/w\/[a-z0-9][a-z0-9-]*(\/(?!\.+(\/|\?|$))[A-Za-z0-9._~-]+)*(\?tab=[a-z-]+)?$/.test(href || '') ? href : null);
 
 export function parseInline(source) {
     const nodes = [];
@@ -50,8 +56,11 @@ export function parseInline(source) {
             if (match[1]) nodes.push({ type: 'text', text: match[1] });
         } else if (rule.type === 'link') {
             const href = safeHref(rule.bare ? match[0] : match[2]);
+            const path = rule.bare ? null : appPath(match[2]);
             const children = rule.bare ? [{ type: 'text', text: match[0] }] : parseInline(match[1]);
-            nodes.push(...(href ? [{ type: 'link', href, children }] : children));
+            if (href) nodes.push({ type: 'link', href, children });
+            else if (path) nodes.push({ type: 'page', path, children });
+            else nodes.push(...children);
         } else {
             nodes.push({ type: rule.type, children: parseInline(match[1]) });
         }

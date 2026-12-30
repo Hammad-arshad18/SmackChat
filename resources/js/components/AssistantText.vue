@@ -1,12 +1,24 @@
 <script setup>
 import { computed, h } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
 import { parseMarkdown } from '@/lib/markdown';
+import { useOfficeStore } from '@/stores/office';
 
 const props = defineProps({
     text: { type: String, default: '' },
 });
 
+const router = useRouter();
+const office = useOfficeStore();
 const blocks = computed(() => parseMarkdown(props.text));
+
+/** A page of this workspace that the app has. Anything else a model called a page stays words. */
+function isPage(path) {
+    if (!path.startsWith(`/w/${office.slug}/`) && path !== `/w/${office.slug}`) return false;
+    const route = router.resolve(path);
+
+    return route.matched.length > 1 && !route.params.channel;
+}
 
 const words = (nodes) => nodes.map((node) => node.text ?? words(node.children)).join('');
 
@@ -25,6 +37,7 @@ function place(node) {
 const inline = (nodes) => nodes.map((node) => {
     if (node.type === 'text') return node.text;
     if (node.type === 'code') return h('code', node.text);
+    if (node.type === 'page') return isPage(node.path) ? h(RouterLink, { to: node.path }, () => inline(node.children)) : inline(node.children);
     if (node.type === 'link') return h('a', { href: node.href, title: node.href, target: '_blank', rel: 'noopener noreferrer nofollow' }, [...inline(node.children), place(node)]);
 
     return h(node.type, inline(node.children));

@@ -2,13 +2,22 @@
 
 namespace App\Services\Assistant;
 
+use App\Models\Asset;
 use App\Models\Channel;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Models\LetterTemplate;
 use App\Models\Office;
+use App\Models\PayLoan;
+use App\Models\SupplyRequest;
+use App\Models\SupplyRequestItem;
+use App\Models\SupplySetting;
 use App\Models\User;
 use App\Services\ChannelAccess;
 use App\Services\LeaveService;
+use App\Services\Supplies\SupplyRequests;
+use App\Support\Money;
+use App\Support\OpaqueId;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -35,6 +44,7 @@ class Suggestions
         private Lookups $lookups,
         private ChannelAccess $access,
         private LeaveService $leaveService,
+        private SupplyRequests $supplies,
     ) {}
 
     /** @return array<string, mixed> */
@@ -300,6 +310,169 @@ class Suggestions
             'Now' => $channel->topic ?: 'No topic',
             'New topic' => $data['topic'] ?: 'No topic',
         ], ['channel' => $channel->slug, 'topic' => $data['topic'] ?? null]);
+    }
+
+    /**
+     * An advance or a loan of their own. Someone with access to pay requests decides on it.
+     *
+     * @return array<string, mixed>
+     */
+    public function requestLoan(Asker $asker, array $input): array
+    {
+        $rules = $this->lookups->loanRules($asker);
+
+        if (! $rules['can_ask']) {
+            $this->refuse('kind', 'This person cannot ask for an advance or a loan here: the company does not offer them, or their salary is not set up yet.');
+        }
+
+        $currency = $rules['currency'];
+        $data = $this->check($input, [
+            'kind' => ['required', Rule::in(PayLoan::KINDS)],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:'.Money::decimal(Money::MAX, $currency)],
+            'installments' => ['nullable', 'integer', 'between:1,'.max(1, $rules['loan_installments'])],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+        $amount = (int) round($data['amount'] * Money::unit($currency));
+        $installments = (int) ($data['installments'] ?? 1);
+
+        if ($amount < 1) {
+            $this->refuse('amount', 'That is less than the smallest amount of this currency.');
+        }
+
+        if ($rules['loan_max'] !== null && $amount > $rules['loan_max']) {
+            $this->refuse('amount', 'The most that can be asked for is '.Money::format($rules['loan_max'], $currency).'.');
+        }
+
+        return $this->card($data['kind'] === 'advance' ? 'Ask for an advance' : 'Ask for a loan', [
+            'Amount' => Money::format($amount, $currency),
+            'Paid back' => $installments === 1
+                ? 'From the payslip after it'
+                : "From {$installments} payslips, ".Money::format(intdiv($amount + $installments - 1, $installments), $currency).' each',
+            'Reason' => $data['reason'] ?? null,
+            'Goes to' => 'Whoever decides on pay requests',
+        ], ['kind' => $data['kind'], 'amount' => $amount, 'installments' => $installments, 'reason' => $data['reason'] ?? null]);
+    }
+
+    /** @return array<string, mixed> */
+    public function requestSupplies(Asker $asker, array $input): array
+    {
+        $data = $this->check($input, [
+            // As in SupplyRequestController::store, which checks it again.
+            'department' => ['nullable', 'string', 'max:80'],
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.name' => ['required', 'string', 'max:120'],
+            'items.*.quantity' => ['nullable', 'integer', 'min:1', 'max:99999'],
+            'items.*.urgency' => ['nullable', Rule::in(SupplyRequest::URGENCIES)],
+            'items.*.remarks' => ['nullable', 'string', 'max:200'],
+        ]);
+        $form = $this->lookups->supplyForm($asker);
+        $department = $data['department'] ?? $form['department'];
+        $items = array_map(fn (array $item) => [
+            'name' => $item['name'],
+            'quantity' => (int) ($item['quantity'] ?? 1),
+            'urgency' => $item['urgency'] ?? null,
+            'remarks' => $item['remarks'] ?? null,
+        ], array_values($data['items']));
+
+        return $this->card('Ask for supplies', [
+            'Items' => $this->items($items),
+            'Department' => $department,
+            'Goes to' => $form['approver'],
+        ], ['department' => $department, 'items' => $items]);
+    }
+
+    /** @return array<string, mixed> */
+    public function receiveSupplies(Asker $asker, array $input): array
+    {
+        $request = $this->supplyRequest($asker, $input);
+
+        if (! $this->supplies->canReceive($asker->workspace, $asker->membership, $request)) {
+            $this->refuse('request', 'Nothing of this request was handed over yet, or it is closed already.');
+        }
+
+        return $this->card('Confirm that you received it', [
+            'Request' => $request->number,
+            'Items' => $this->items($request->items->all()),
+            'Handed over by' => $request->issuer_name,
+        ], ['request' => OpaqueId::encode($request->id)]);
+    }
+
+    /** @return array<string, mixed> */
+    public function cancelSupplies(Asker $asker, array $input): array
+    {
+        $request = $this->supplyRequest($asker, $input);
+
+        if (! $this->supplies->canCancel($asker->workspace, SupplySetting::for($asker->workspace), $asker->membership, $request)) {
+            $this->refuse('request', 'This request can no longer be cancelled by this person.');
+        }
+
+        return $this->card('Cancel a supplies request', [
+            'Request' => $request->number,
+            'Items' => $this->items($request->items->all()),
+            'Now' => ucfirst($request->status),
+        ], ['request' => OpaqueId::encode($request->id)]);
+    }
+
+    /** @return array<string, mixed> */
+    public function reportAsset(Asker $asker, array $input): array
+    {
+        $data = $this->check($input, ['asset' => ['required', 'string', 'max:80'], 'problem' => ['required', 'string', 'max:500']]);
+        // Only what they have themself, also for someone who manages assets.
+        $asset = Asset::query()
+            ->where('workspace_id', $asker->workspace->id)
+            ->where('user_id', $asker->user->id)
+            ->find(OpaqueId::decode($data['asset']) ?? 0) ?? $this->refuse('asset', 'This person has no such item. Use an `asset` from get_my_assets.');
+
+        return $this->card('Report a problem', [
+            'Item' => trim("{$asset->name} ({$asset->tag})"),
+            'Problem' => $data['problem'],
+            'Already reported' => $asset->problem ? 'Yes. This takes its place' : null,
+            'Goes to' => 'The people who look after the company\'s assets',
+        ], ['asset' => OpaqueId::encode($asset->id), 'problem' => $data['problem']]);
+    }
+
+    /** @return array<string, mixed> */
+    public function requestLetter(Asker $asker, array $input): array
+    {
+        $data = $this->check($input, [
+            'letter_id' => ['required', 'integer'],
+            'addressed_to' => ['nullable', 'string', 'max:160'],
+            'purpose' => ['nullable', 'string', 'max:500'],
+        ]);
+        $template = LetterTemplate::query()
+            ->where('workspace_id', $asker->workspace->id)
+            ->where('on_request', true)
+            ->find($data['letter_id']) ?? $this->refuse('letter_id', 'There is no such letter to ask for. Use a `letter_id` from get_my_letters.');
+
+        return $this->card('Ask for a letter', [
+            'Letter' => $template->name,
+            'Addressed to' => $data['addressed_to'] ?? null,
+            'Needed for' => $data['purpose'] ?? null,
+            'Goes to' => 'HR, who write it and tell you when it is ready',
+        ], ['template_id' => $template->id, 'addressed_to' => $data['addressed_to'] ?? null, 'purpose' => $data['purpose'] ?? null]);
+    }
+
+    /** Their own only, also for someone who sees everyone's. */
+    private function supplyRequest(Asker $asker, array $input): SupplyRequest
+    {
+        $ref = $this->check($input, ['request' => ['required', 'string', 'max:80']])['request'];
+
+        return SupplyRequest::query()
+            ->with('items')
+            ->where('workspace_id', $asker->workspace->id)
+            ->where('user_id', $asker->user->id)
+            ->find(OpaqueId::decode($ref) ?? 0) ?? $this->refuse('request', 'This person has no such supplies request. Use a `request` from get_my_supplies.');
+    }
+
+    /** @param  iterable<array<string, mixed>|SupplyRequestItem>  $items */
+    private function items(iterable $items): string
+    {
+        return collect($items)->map(fn ($item) => trim(
+            ($item['quantity'] ?? 1).' × '.$item['name']
+            // Whatever is sent is on the card.
+            .(($item['urgency'] ?? null) ? ', '.$item['urgency'].' urgency' : '')
+            .(($item['remarks'] ?? null) ? " ({$item['remarks']})" : '')
+        ))->implode("\n");
     }
 
     /** One this person can open and send in. Whether another one exists is not said. */
