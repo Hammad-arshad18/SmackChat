@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
 
@@ -16,8 +17,8 @@ const busy = ref(false);
 
 watch(asset, () => { problem.value = ''; photo.value = null; });
 
-function pick(event) {
-    photo.value = event.target.files?.[0] || null;
+async function pick(event) {
+    [photo.value = null] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
 }
 async function send() {
@@ -47,7 +48,7 @@ async function send() {
                 <Textarea id="asset-problem" v-model="problem" rows="3" maxlength="500" auto-resize fluid autofocus />
             </div>
             <div class="asset-photo-pick">
-                <input ref="picker" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Photo of the problem" hidden @change="pick">
+                <input ref="picker" type="file" :accept="`image/jpeg,image/png,image/webp,${HEIC_ACCEPT}`" aria-label="Photo of the problem" hidden @change="pick">
                 <Button :label="photo ? 'Change photo' : 'Add a photo'" icon="pi pi-camera" type="button" size="small" severity="secondary" outlined @click="picker?.click()" />
                 <span v-if="photo" class="fine">{{ photo.name }}</span>
             </div>

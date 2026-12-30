@@ -19,6 +19,7 @@ import {
 import AgentAsk from '@/components/AgentAsk.vue';
 import axios from 'axios';
 import api, { errorText } from '@/api';
+import { acceptWithHeic, withoutHeicToast } from '@/lib/heic';
 import { sizeLabel } from '@/lib/files';
 import { warmAttachmentCache } from '@/lib/attachments';
 import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
@@ -79,7 +80,7 @@ let aiRun = 0;
 const maxFiles = 10;
 // What the server takes and how large (config/smackchat.php): extension => bytes.
 const uploadTypes = computed(() => office.workspace?.uploads?.types || {});
-const acceptTypes = computed(() => Object.keys(uploadTypes.value).map((extension) => `.${extension}`).join(','));
+const acceptTypes = computed(() => acceptWithHeic(Object.keys(uploadTypes.value).map((extension) => `.${extension}`).join(',')));
 
 function draftContent() {
     if (props.initial) {
@@ -763,10 +764,14 @@ function onDropZone(event) {
     queueFiles(files);
 }
 
-async function queueFiles(files) {
-    if (!canAttach.value || !files.length) {
+async function queueFiles(chosen) {
+    if (!canAttach.value || !chosen.length) {
         return;
     }
+
+    // An iPhone's HEIC photo is sent as a JPEG.
+    const files = await withoutHeicToast(chosen, toast);
+    if (gone || !files.length) return;
 
     const remaining = maxFiles - attachments.value.length;
     if (remaining <= 0) {

@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import DocumentScan from '@/components/DocumentScan.vue';
 import DocumentUpload from '@/components/employees/DocumentUpload.vue';
@@ -234,8 +235,8 @@ async function changePhoto(request) {
     }
 }
 
-function uploadPhoto(event) {
-    const file = event.target.files?.[0];
+async function uploadPhoto(event) {
+    const [file] = await withoutHeicToast([event.target.files?.[0]], toast);
     event.target.value = '';
     if (!file) return;
     const body = new FormData();
@@ -307,7 +308,7 @@ onBeforeRouteUpdate((to) => to.params.person === route.params.person || keepTypi
                     </div>
                     <Button v-if="seesPay" label="Pay" icon="pi pi-wallet" size="small" severity="secondary" outlined class="employee-pay" @click="showPay" />
                     <div v-if="can.edit_account" class="settings-actions">
-                        <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Employee photo" hidden @change="uploadPhoto">
+                        <input ref="photoInput" type="file" :accept="`image/jpeg,image/png,image/webp,image/gif,${HEIC_ACCEPT}`" aria-label="Employee photo" hidden @change="uploadPhoto">
                         <Button label="Upload photo" icon="pi pi-image" size="small" severity="secondary" outlined :loading="photoBusy" @click="photoInput?.click()" />
                         <Button v-if="employee.avatar_url" label="Remove" aria-label="Remove photo" size="small" severity="secondary" text :disabled="photoBusy" @click="changePhoto(() => api.delete(`${base}/photo`))" />
                     </div>

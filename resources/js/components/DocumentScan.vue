@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import { HEIC_ACCEPT, withoutHeic } from '@/lib/heic';
 import { categoryLabel, DOCUMENT_CATEGORIES } from '@/lib/documents';
 import { EMPLOYEE_FIELDS, expiryOf, shownValue } from '@/lib/employees';
 import { differentPeople, foundAnything, IDENTITY_KINDS, mergeDetails, readFacts } from '@/lib/identity';
@@ -27,7 +28,7 @@ const visible = defineModel('visible', { type: Boolean, default: false });
 
 const MAX_FILES = 6;
 const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = SCAN_TYPES.map((type) => `.${type}`).join(',');
+const ACCEPT = `${SCAN_TYPES.map((type) => `.${type}`).join(',')},${HEIC_ACCEPT}`;
 const STATES = {
     waiting: { tone: 'blue', icon: 'pi pi-spin pi-spinner', text: 'Waiting' },
     reading: { tone: 'blue', icon: 'pi pi-spin pi-spinner', text: 'Reading. The first time takes a little longer.' },
@@ -102,8 +103,13 @@ function stop() {
     problem.value = '';
 }
 
-function add(files) {
+/** An iPhone's HEIC photo is read, and kept, as a JPEG. */
+async function add(chosen) {
     problem.value = '';
+    const started = run;
+    const files = await withoutHeic(chosen, { onProblem: (file, why) => { problem.value = `${file.name}: ${why}`; } });
+    // Closed or started over while a photo was converted.
+    if (started !== run) return;
     for (const file of files) {
         const extension = file.name.split('.').pop().toLowerCase();
         if (!SCAN_TYPES.includes(extension)) problem.value = `${file.name}: use a photo (JPG, PNG, WebP) or a PDF.`;
