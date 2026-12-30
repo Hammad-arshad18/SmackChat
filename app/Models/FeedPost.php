@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class FeedPost extends Model
 {
-    protected $fillable = ['workspace_id', 'user_id', 'author_name', 'body', 'mentions', 'client_id', 'comments_count', 'pinned_at', 'edited_at', 'deleted_at'];
+    protected $fillable = ['workspace_id', 'user_id', 'author_name', 'body', 'mentions', 'client_id', 'comments_count', 'pinned_at', 'edited_at', 'deleted_at', 'publish_at'];
 
     protected $hidden = ['body'];
 
@@ -28,6 +28,7 @@ class FeedPost extends Model
             'pinned_at' => 'datetime',
             'edited_at' => 'datetime',
             'deleted_at' => 'datetime',
+            'publish_at' => 'datetime',
         ];
     }
 
@@ -44,7 +45,7 @@ class FeedPost extends Model
      */
     public static function goneValues(): array
     {
-        return ['deleted_at' => now(), 'updated_at' => now(), 'body' => null, 'mentions' => null, 'pinned_at' => null, 'comments_count' => 0, 'client_id' => null];
+        return ['deleted_at' => now(), 'updated_at' => now(), 'body' => null, 'mentions' => null, 'pinned_at' => null, 'comments_count' => 0, 'client_id' => null, 'publish_at' => null];
     }
 
     /** What it says, as the editor made it, or null for a post that is only pictures and documents. */
@@ -61,10 +62,25 @@ class FeedPost extends Model
         return $document ? trim(RichText::plain($document)) : null;
     }
 
-    /** A deleted post stays for a while, as a mark for open pages. Nobody is shown it. */
+    /**
+     * A deleted post stays for a while, as a mark for open pages. Nobody is shown it, and nobody
+     * but its author one that still waits for its time.
+     */
     public function scopeShown(Builder $query): void
     {
-        $query->whereNull('deleted_at');
+        $query->whereNull('deleted_at')->whereNull('publish_at');
+    }
+
+    /** Written, and not on the feed before its time. */
+    public function scopeWaiting(Builder $query): void
+    {
+        $query->whereNull('deleted_at')->whereNotNull('publish_at');
+    }
+
+    /** Its time went by and it could not go out then. It waits for its author, not for the clock. */
+    public function missed(): bool
+    {
+        return $this->publish_at !== null && $this->publish_at->lt(now()->subMinutes((int) config('smackchat.feed.schedule_grace_minutes')));
     }
 
     public function ref(): string

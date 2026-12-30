@@ -82,6 +82,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **A company feed:** people post words, pictures and documents, and others react and comment. Pinned posts stay on top.
 - **A real editor:** headings, bold, lists, quotes, code, links, emoji and @mentions, with AI that drafts a post or improves the wording, from the company's own assistant or on the device.
 - **Made for looking:** pictures are shown together, documents are known by their colour, and everything opens inside the app.
+- **Post it later:** a post can be scheduled for a day and a time. Until then only its author sees it, and can change it, post it at once or take it back.
 - **The company decides:** everyone posts, or only chosen people for a feed of announcements. Comments and reactions can be turned off. Off until the company turns it on.
 
 ### HR management

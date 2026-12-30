@@ -94,12 +94,13 @@ class FeedFileController extends ApiController
         return response()->json(['attachment' => $this->presenter->file($file)], 201);
     }
 
-    /** A posted file is for everyone here. One that was not posted yet is only there for whoever uploaded it. */
+    /** A posted file is for everyone here. One that was not posted yet, or whose post waits for its time, is only there for whoever uploaded it. */
     private function file(Request $request, string $ref): FeedFile
     {
         $this->feed($request);
         $model = FeedFile::query()->with('post')->where('workspace_id', $this->workspace($request)->id)->find(OpaqueId::decode($ref) ?? 0);
-        $shown = $model?->post ? $model->post->deleted_at === null : $model?->user_id === $request->user()->id;
+        $post = $model?->post;
+        $shown = $post && $post->publish_at === null ? $post->deleted_at === null : ($post?->deleted_at === null && $model?->user_id === $request->user()->id);
         abort_unless($model && $shown, 404);
 
         return $model;

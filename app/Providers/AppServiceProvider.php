@@ -46,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
      */
     private function keepSpacesInPosts(): void
     {
-        $post = fn (Request $request) => $request->is('api/workspaces/*/feed/posts', 'api/workspaces/*/feed/posts/*') && is_array($request->input('document'));
+        $post = fn (Request $request) => $request->is('api/workspaces/*/feed/posts', 'api/workspaces/*/feed/posts/*', 'api/workspaces/*/feed/scheduled/*') && is_array($request->input('document'));
         TrimStrings::skipWhen($post);
         ConvertEmptyStringsToNull::skipWhen($post);
     }

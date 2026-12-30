@@ -60,6 +60,8 @@ class FeedController extends ApiController
             ...(isset($data['before']) ? [] : [
                 'pinned' => $this->presenter->posts($workspace, $viewer, $this->posts->pinned($workspace)),
                 'uploads' => ['direct' => $files->direct($workspace), 'types' => UploadRules::limits(UploadRules::FEED)],
+                // The viewer's own posts that wait for their time.
+                'scheduled' => $this->posts->waitingOf($workspace, $request->user())->count(),
             ]),
             'posts' => $this->presenter->posts($workspace, $viewer, $page->take($size)),
             'has_more' => $page->count() > $size,
@@ -85,6 +87,8 @@ class FeedController extends ApiController
 
         $changed = FeedPost::query()
             ->where('workspace_id', $workspace->id)
+            // One that waits for its time is nobody's news yet.
+            ->whereNull('publish_at')
             ->where('updated_at', '>=', $since->subSeconds(self::OVERLAP_SECONDS))
             ->orderByDesc('id')
             ->limit(self::MOST_CHANGES + 1)
@@ -121,12 +125,14 @@ class FeedController extends ApiController
             'files' => ['sometimes', 'array', 'max:'.$settings->max_files],
             'files.*' => ['required', 'string', 'distinct'],
             'client_id' => $this->clientIdRule(),
+            // Not now, but then. `FeedPosts` says whether the time will do.
+            'publish_at' => ['sometimes', 'nullable', 'date'],
         ], [
             'files.max' => 'A post takes '.$settings->max_files.' files at most.',
         ]);
 
         $ids = array_map(fn (string $ref) => OpaqueId::decode($ref) ?? 0, $data['files'] ?? []);
-        [$post, $replayed] = $this->posts->create($workspace, $request->user(), $data['document'] ?? null, $ids, $data['client_id'] ?? null);
+        [$post, $replayed] = $this->posts->create($workspace, $request->user(), $data['document'] ?? null, $ids, $data['client_id'] ?? null, isset($data['publish_at']) ? Carbon::parse($data['publish_at']) : null);
 
         return response()->json(['post' => $this->presenter->post($workspace, $this->membership($request), $post), 'replayed' => $replayed], $replayed ? 200 : 201);
     }
@@ -208,7 +214,7 @@ class FeedController extends ApiController
     {
         $this->feed($request);
         $data = $request->validate(['post_id' => ['required', 'integer', 'min:1']]);
-        $known = FeedPost::query()->where('workspace_id', $this->workspace($request)->id)->whereKey($data['post_id'])->exists();
+        $known = FeedPost::query()->where('workspace_id', $this->workspace($request)->id)->whereKey($data['post_id'])->whereNull('publish_at')->exists();
 
         if (! $known) {
             throw ValidationException::withMessages(['post_id' => 'That post is not on this feed.']);

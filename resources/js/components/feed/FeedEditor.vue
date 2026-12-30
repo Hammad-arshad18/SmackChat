@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Link from '@tiptap/extension-link';
 import Mention from '@tiptap/extension-mention';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -165,6 +165,12 @@ function written(words) {
     // With the mentions of people it names, as if the person had picked them.
     editor.value.commands.setContent(textToDocument(words, people.value), { emitUpdate: true });
 }
+async function toggleAi() {
+    aiOpen.value = !aiOpen.value;
+    await nextTick();
+    if (aiOpen.value) assistant.value?.focus();
+    else editor.value?.commands.focus();
+}
 function undoAi() {
     if (beforeAi) editor.value.commands.setContent(beforeAi, { emitUpdate: true });
     beforeAi = null;
@@ -198,12 +204,12 @@ defineExpose({
             <button type="button" :class="{ on: is('link') }" aria-label="Link" title="Link" aria-haspopup="dialog" @click="toggleLink"><i class="pi pi-link" aria-hidden="true" /></button>
             <button type="button" aria-label="Emoji" title="Emoji" aria-haspopup="dialog" @click="(event) => emojiPop.toggle(event)"><i class="pi pi-face-smile" aria-hidden="true" /></button>
             <button type="button" aria-label="Mention someone" title="Mention someone" @mousedown.prevent @click="run('insertContent', '@')"><i class="pi pi-at" aria-hidden="true" /></button>
-            <button v-if="assistant?.available" type="button" class="feed-editor-ai" :class="{ on: aiOpen }" :aria-expanded="aiOpen" @click="aiOpen = !aiOpen">
+            <button v-if="assistant?.available" type="button" class="feed-editor-ai" :class="{ on: aiOpen }" :aria-expanded="aiOpen" @click="toggleAi">
                 <i class="pi pi-sparkles" aria-hidden="true" /> AI
             </button>
         </div>
 
-        <FeedAi v-show="aiOpen" ref="assistant" :text="text" @write="written" @undo="undoAi" />
+        <FeedAi v-show="aiOpen" ref="assistant" :text="text" @write="written" @undo="undoAi" @close="toggleAi" />
 
         <Popover ref="emojiPop"><EmojiPicker @select="insertEmoji" /></Popover>
         <Popover ref="linkPop">

@@ -49,6 +49,9 @@ class FeedPresenter
                 'pinned_at' => $post->pinned_at?->toIso8601String(),
                 'created_at' => $post->created_at?->toIso8601String(),
                 'edited_at' => $post->edited_at?->toIso8601String(),
+                // Only its author gets a post that waits. `late`: its time went by and it was not posted.
+                'scheduled_for' => $post->publish_at?->toIso8601String(),
+                'late' => $post->missed(),
                 'files' => $this->filesOf($files->get($post->id) ?? collect()),
                 'reactions' => $this->reactions($reactions->get($post->id) ?? collect(), (int) $viewer->user_id),
                 'comments_count' => $post->comments_count,

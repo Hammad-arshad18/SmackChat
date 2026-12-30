@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
 import api, { errorText } from '@/api';
 import FeedEditor from '@/components/feed/FeedEditor.vue';
-import { documentKind, documentText, postBlock } from '@/lib/feed';
+import ScheduleTime from '@/components/feed/ScheduleTime.vue';
+import { documentKind, documentText, postBlock, scheduleLabel } from '@/lib/feed';
 import { sizeLabel } from '@/lib/files';
 import { discardFile, refusal, sendFile } from '@/lib/uploads';
 import { prepare } from '@/pictures';
@@ -28,11 +29,14 @@ const files = ref([]);
 const posting = ref(false);
 const dragging = ref(false);
 const chooser = ref(null);
+/** Not now but then: the moment the post goes out. Null posts it at once. */
+const when = ref(null);
+const whenPop = ref(null);
 let clientId = crypto.randomUUID();
 let key = 0;
 /** A post that failed and was changed since is another post: sent under the old name, the change would be lost. */
 let failedAs = '';
-const content = () => `${documentText(words.value)}|${files.value.map((item) => item.key).join(',')}`;
+const content = () => `${documentText(words.value)}|${files.value.map((item) => item.key).join(',')}|${when.value?.getTime() || ''}`;
 
 const most = computed(() => office.workspace.feed.max_files);
 const PICTURES = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
@@ -119,12 +123,19 @@ function take(item) {
 
 async function submit() {
     if (block.value || posting.value) return;
+    if (when.value && when.value <= new Date()) {
+        toast.add({ severity: 'warn', summary: 'That time has passed', detail: 'Choose another time, or post it now.', life: 5000 });
+
+        return;
+    }
 
     posting.value = true;
     if (failedAs && failedAs !== content()) clientId = crypto.randomUUID();
     failedAs = '';
     try {
-        await feed.publish({ document: words.value, files: files.value.map((item) => item.ref), client_id: clientId });
+        const post = await feed.publish({ document: words.value, files: files.value.map((item) => item.ref), client_id: clientId, ...(when.value ? { publish_at: when.value.toISOString() } : {}) });
+        if (post.scheduled_for) toast.add({ severity: 'success', summary: 'Scheduled', detail: `${scheduleLabel(post.scheduled_for)}. Only you see it until then.`, life: 4000 });
+        when.value = null;
         files.value.forEach((item) => item.preview && URL.revokeObjectURL(item.preview));
         files.value = [];
         words.value = null;
@@ -136,6 +147,11 @@ async function submit() {
     } finally {
         posting.value = false;
     }
+}
+
+function setTime(at) {
+    when.value = at;
+    whenPop.value?.hide();
 }
 
 function chosen(event) {
@@ -203,9 +219,20 @@ onBeforeUnmount(() => {
             <button type="button" class="feed-compose-add pictures" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-images" aria-hidden="true" /> Pictures</button>
             <button type="button" class="feed-compose-add papers" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-file" aria-hidden="true" /> Documents</button>
             <span class="feed-compose-hint" aria-live="polite">{{ files.length ? (block || `${files.length} of ${most}`) : '' }}</span>
-            <button type="button" class="feed-compose-post" :disabled="Boolean(block) || posting" @click="submit">
-                <i :class="posting ? 'pi pi-spin pi-spinner' : 'pi pi-arrow-up'" aria-hidden="true" /> Post
-            </button>
+            <span v-if="when" class="feed-compose-when">
+                <i class="pi pi-clock" aria-hidden="true" /> {{ scheduleLabel(when) }}
+                <button type="button" aria-label="Post it now instead" title="Post it now instead" :disabled="posting" @click="when = null"><i class="pi pi-times" aria-hidden="true" /></button>
+            </span>
+            <div class="feed-compose-send">
+                <button type="button" class="feed-compose-post" :disabled="Boolean(block) || posting" @click="submit">
+                    <i :class="posting ? 'pi pi-spin pi-spinner' : when ? 'pi pi-clock' : 'pi pi-arrow-up'" aria-hidden="true" /> {{ when ? 'Schedule' : 'Post' }}
+                </button>
+                <button type="button" class="feed-compose-later" :class="{ idle: Boolean(block) }" aria-label="Schedule for later" title="Schedule for later" aria-haspopup="dialog" :disabled="posting" @click="(event) => whenPop.toggle(event)">
+                    <i class="pi pi-chevron-down" aria-hidden="true" />
+                </button>
+            </div>
         </div>
+
+        <Popover ref="whenPop"><ScheduleTime :at="when" @pick="setTime" /></Popover>
     </section>
 </template>
