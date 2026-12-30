@@ -17495,12 +17495,13 @@ body:has(.call-dock) .tock-button.right {
     resize: none;
 }
 
-/* Under the field: a post is at the top of the page, and there is no room above it. */
+/* Drawn on the page and not in the post, which cuts off what reaches past its corners. MentionField says where. */
 .feed-mention-menu {
-    top: calc(100% + 4px);
+    position: fixed;
+    top: auto;
     bottom: auto;
-    left: 0;
-    max-width: min(100%, 320px);
+    min-width: 0;
+    z-index: 1300;
 }
 
 /* ---- A post. No outline: the shadow and the picture say where it ends. */
