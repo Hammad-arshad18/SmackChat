@@ -234,6 +234,12 @@ const actionItems = computed(() => {
             keywords: ['posts', 'pictures', 'photos', 'news', 'announcements', 'social'],
             command: run(() => go(`/w/${office.slug}/feed`)),
         }] : []),
+        ...(office.workspace?.recruitment?.enabled && (office.workspace.recruitment.sees || office.workspace.recruitment.mine) ? [{
+            label: 'Recruitment',
+            icon: 'pi pi-user-plus',
+            keywords: ['hiring', 'job opening', 'candidates', 'cv', 'resume', 'interview', 'vacancy'],
+            command: run(() => go(`/w/${office.slug}/recruitment`)),
+        }] : []),
         ...(office.workspace?.supplies?.enabled ? [{
             label: 'Supplies',
             icon: 'pi pi-shopping-bag',

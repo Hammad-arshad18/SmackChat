@@ -200,7 +200,7 @@ class CompanyStorageTest extends TestCase
 
         $disk = $this->connected();
         $this->getJson($this->url('storage'))
-            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 1, 'logo' => 1])
+            ->assertJsonPath('storage.waiting', ['chat' => 2, 'documents' => 1, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'candidates' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 1, 'logo' => 1])
             ->assertJsonPath('storage.files', 0);
 
         $this->artisan('smackchat:move-files --dry-run')->assertSuccessful();

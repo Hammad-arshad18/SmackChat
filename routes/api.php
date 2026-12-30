@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\CallController;
+use App\Http\Controllers\Api\CandidateController;
 use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ConnectorController;
 use App\Http\Controllers\Api\DepartureController;
@@ -24,7 +25,10 @@ use App\Http\Controllers\Api\FeedSettingsController;
 use App\Http\Controllers\Api\GatePassController;
 use App\Http\Controllers\Api\HrController;
 use App\Http\Controllers\Api\HrSettingsController;
+use App\Http\Controllers\Api\InterviewController;
 use App\Http\Controllers\Api\InvitationController;
+use App\Http\Controllers\Api\JobApplicationController;
+use App\Http\Controllers\Api\JobOpeningController;
 use App\Http\Controllers\Api\LeaveController;
 use App\Http\Controllers\Api\LeaveSettingsController;
 use App\Http\Controllers\Api\LetterController;
@@ -36,6 +40,7 @@ use App\Http\Controllers\Api\MobileServerController;
 use App\Http\Controllers\Api\MyPayController;
 use App\Http\Controllers\Api\NativePushController;
 use App\Http\Controllers\Api\NoticeController;
+use App\Http\Controllers\Api\OfferAnswerController;
 use App\Http\Controllers\Api\OfficeController;
 use App\Http\Controllers\Api\PayRequestsController;
 use App\Http\Controllers\Api\PayrollController;
@@ -46,6 +51,8 @@ use App\Http\Controllers\Api\PollController;
 use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\RealtimeController;
 use App\Http\Controllers\Api\RealtimeSettingsController;
+use App\Http\Controllers\Api\RecruitmentAssistController;
+use App\Http\Controllers\Api\RecruitmentSettingsController;
 use App\Http\Controllers\Api\ScheduleController;
 use App\Http\Controllers\Api\StorageSettingsController;
 use App\Http\Controllers\Api\SupplyRequestController;
@@ -61,6 +68,9 @@ Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->midd
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 Route::get('/invitations/{token}', [InvitationController::class, 'show']);
 Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept']);
+// A candidate answers an offer with the link from the email. They have no account, so the link is all there is.
+Route::get('/offers/{token}', [OfferAnswerController::class, 'show'])->middleware('throttle:login');
+Route::post('/offers/{token}', [OfferAnswerController::class, 'store'])->middleware('throttle:login');
 
 // Native app: same checks as the routes above, but a bearer token instead of
 // a cookie session. Registration starts at /register like the browser.
@@ -393,6 +403,47 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/supplies/{supply}/receive', [SupplyRequestController::class, 'receive'])->middleware('throttle:presence');
         Route::post('/supplies/{supply}/cancel', [SupplyRequestController::class, 'cancel'])->middleware('throttle:presence');
         Route::get('/supplies/{supply}/pdf', [SupplyRequestController::class, 'pdf'])->middleware('throttle:attachments');
+
+        Route::prefix('recruitment')->group(function () {
+            Route::get('/settings', [RecruitmentSettingsController::class, 'show']);
+            Route::put('/settings', [RecruitmentSettingsController::class, 'update'])->middleware('throttle:presence');
+            Route::get('/options', [JobOpeningController::class, 'options']);
+            Route::post('/assist', [RecruitmentAssistController::class, 'store'])->middleware('throttle:assistant');
+            Route::get('/openings', [JobOpeningController::class, 'index']);
+            Route::post('/openings', [JobOpeningController::class, 'store'])->middleware('throttle:presence');
+            Route::get('/openings/{opening}', [JobOpeningController::class, 'show']);
+            Route::put('/openings/{opening}', [JobOpeningController::class, 'update'])->middleware('throttle:presence');
+            Route::post('/openings/{opening}/status', [JobOpeningController::class, 'status'])->middleware('throttle:presence');
+            Route::delete('/openings/{opening}', [JobOpeningController::class, 'destroy'])->middleware('throttle:presence');
+            Route::get('/candidates', [CandidateController::class, 'index'])->middleware('throttle:search');
+            // Many CVs are dropped at once, and each is a candidate and a file.
+            Route::post('/candidates', [CandidateController::class, 'store'])->middleware('throttle:messages');
+            Route::get('/candidates/{candidate}', [CandidateController::class, 'show']);
+            Route::put('/candidates/{candidate}', [CandidateController::class, 'update'])->middleware('throttle:presence');
+            Route::delete('/candidates/{candidate}', [CandidateController::class, 'destroy'])->middleware('throttle:presence');
+            Route::post('/candidates/{candidate}/files', [CandidateController::class, 'storeFile'])->middleware('throttle:documents');
+            Route::get('/candidates/{candidate}/files/{file}', [CandidateController::class, 'file'])->middleware('throttle:attachments');
+            Route::delete('/candidates/{candidate}/files/{file}', [CandidateController::class, 'destroyFile'])->middleware('throttle:presence');
+            Route::post('/applications', [JobApplicationController::class, 'store'])->middleware('throttle:messages');
+            Route::post('/applications/bulk', [JobApplicationController::class, 'bulk'])->middleware('throttle:presence');
+            Route::get('/applications/{application}', [JobApplicationController::class, 'show']);
+            Route::post('/applications/{application}/move', [JobApplicationController::class, 'move'])->middleware('throttle:messages');
+            Route::post('/applications/{application}/end', [JobApplicationController::class, 'end'])->middleware('throttle:messages');
+            Route::post('/applications/{application}/restore', [JobApplicationController::class, 'restore'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/note', [JobApplicationController::class, 'note'])->middleware('throttle:messages');
+            Route::post('/applications/{application}/offer', [JobApplicationController::class, 'offer'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/offer/answer', [JobApplicationController::class, 'answer'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/offer/send', [JobApplicationController::class, 'sendOffer'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/hire', [JobApplicationController::class, 'hire'])->middleware('throttle:presence');
+            Route::post('/applications/{application}/screen', [JobApplicationController::class, 'screen'])->middleware('throttle:assistant');
+            Route::post('/applications/{application}/interviews', [InterviewController::class, 'store'])->middleware('throttle:presence');
+            Route::get('/interviews', [InterviewController::class, 'index']);
+            Route::get('/interviews/{interview}', [InterviewController::class, 'show']);
+            Route::put('/interviews/{interview}', [InterviewController::class, 'update'])->middleware('throttle:presence');
+            Route::post('/interviews/{interview}/cancel', [InterviewController::class, 'cancel'])->middleware('throttle:presence');
+            Route::post('/interviews/{interview}/feedback', [InterviewController::class, 'feedback'])->middleware('throttle:presence');
+            Route::get('/interviews/{interview}/ics', [InterviewController::class, 'ics'])->middleware('throttle:attachments');
+        });
 
         Route::get('/feed', [FeedController::class, 'index'])->middleware('throttle:feed');
         Route::get('/feed/changes', [FeedController::class, 'changes'])->middleware('throttle:feed');

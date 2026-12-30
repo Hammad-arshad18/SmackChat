@@ -42,6 +42,7 @@ const modules = computed(() => [
     { key: 'payroll', title: 'Payroll', needs: 'payroll.setup', icon: 'pi pi-wallet', help: 'Salaries, payslips, approval, advances, expenses and final settlements.', off: 'Nobody can open payroll or their payslips until it is on again.', setUpFirst: true },
     { key: 'assets', title: 'Assets', needs: 'assets.setup', icon: 'pi pi-box', help: 'What the company owns, who has it, and gate passes.', off: 'The page and everyone\'s items are hidden, and nobody is reminded of late gate passes.' },
     { key: 'supplies', title: 'Office supplies', needs: 'supplies.setup', icon: 'pi pi-shopping-bag', help: 'Requests that are approved, paid for, issued and printed.', off: 'The page is hidden for everyone, and nobody can ask or approve.' },
+    { key: 'recruitment', title: 'Recruitment', needs: 'recruitment.setup', icon: 'pi pi-user-plus', help: 'Job openings, candidates and their CVs, interviews, offers, and hiring someone into the company.', off: 'The pages are hidden for everyone, nobody is asked for interview feedback, and no candidate is deleted.' },
 ].filter((row) => office.can(row.needs)).map((row) => ({ ...row, on: Boolean(office.workspace[row.key]?.enabled) })));
 
 /** Not pay and not the office: what the company shares with itself. */
@@ -117,7 +118,7 @@ const lacks = (part) => {
         </template>
     </section>
     <section v-if="modules.length" class="panel settings-card">
-        <header class="settings-card-head"><div><h2>Pay and office</h2><p>Each works by itself.</p></div></header>
+        <header class="settings-card-head"><div><h2>Pay, office and hiring</h2><p>Each works by itself.</p></div></header>
         <div v-for="row in modules" :key="row.key" class="setting feature-row">
             <span class="stat-icon"><i :class="row.icon" aria-hidden="true" /></span>
             <div class="setting-copy"><label :for="`feature-${row.key}`">{{ row.title }}</label><small>{{ row.help }}</small></div>

@@ -9,6 +9,7 @@ use App\Models\PayAccount;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
+use App\Services\Recruitment\Hiring;
 use App\Support\RichText;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -91,6 +92,9 @@ class WorkspaceProvisioner
         PayAccount::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['left_on' => null]);
         EmployeeRecord::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['left_on' => null]);
         Departure::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)->update(['status' => Departure::RETURNED]);
+
+        // Someone a company hired through Recruitment: what was agreed goes into their record.
+        app(Hiring::class)->joined($workspace, $user);
 
         $publicChannels = $workspace->channels()->where('type', Channel::PUBLIC)->get();
 

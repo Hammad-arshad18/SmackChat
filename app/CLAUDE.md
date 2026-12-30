@@ -66,6 +66,10 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 `Services/Hr/`: `Overview` makes the dashboard, `Expiries` the list and the reminders, `Letters` the steps of a letter with `LetterText`, `LetterPdf` and `LetterWriter` (the company's own AI), `Departures` the steps of leaving, `People` who works here and who did, `HrNotices` the live event and the notices. `Concerns/HandlesHr` has what the controllers share: start each action with `allowed($request, HrSetting::…, Permissions::…)`. Read "HR management" in `Rules.md` first.
 
+## Recruitment
+
+`Services/Recruitment/`: `Recruitment` has openings, the pool of candidates, who sees what, and the lock every change runs in; `Applications` the stages, the offer and the history; `Offers` the email of an offer, its letter and the link the candidate answers with; `Interviews` the rounds and the feedback; `Hiring` the hire, the invite and what joining fills in; `CandidateMails` the emails; `CvScreener` asks the company's own AI about a CV; `RecruitmentWriter` asks it to help with the words of an opening or of an email, without who they are about; `RecruitmentPresenter` makes the JSON. `Concerns/HandlesRecruitment` has what the controllers share: start each action with `allowed($request, Permissions::RECRUITMENT_…)` or `on($request)`, and find rows with its `candidate`, `application` and `interviewOf`, which leave out the viewer's own candidacy. Read "Recruitment" in `Rules.md` first.
+
 ## Assistant
 
 `Services/Assistant/`: `AnswerWriter` is the loop, `Toolbox` the list of tools, `Lookups` reads through the controllers, `Suggestions` makes cards, and there is one class for each provider. No tool writes. Read "Assistant" in `Rules.md` before adding one. A controller method that `Lookups` calls must stay free of side effects.

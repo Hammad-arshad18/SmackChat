@@ -255,6 +255,51 @@ class PushPayloads
         ];
     }
 
+    /**
+     * That an interview is theirs, moved or off, or that someone gave feedback. Never the candidate, the job or a word of the feedback.
+     *
+     * @return array<string, mixed>
+     */
+    public static function recruitment(Workspace $workspace, string $what, int $interview, string $name): array
+    {
+        return [
+            'type' => 'recruitment',
+            'title' => $workspace->name,
+            'body' => match ($what) {
+                'asked' => $name.' asked you to interview a candidate',
+                'moved' => 'An interview you take part in has a new time',
+                'cancelled' => 'An interview you were to take part in was cancelled',
+                default => $name.' gave feedback on an interview',
+            },
+            'url' => '/w/'.$workspace->slug.'/recruitment?tab=interviews',
+            'tag' => self::recruitmentTag($interview),
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    /**
+     * That a candidate answered an offer from the email. Never who, for which job or what they said.
+     * `$candidate` is the token of the page it opens.
+     *
+     * @return array<string, mixed>
+     */
+    public static function offerAnswered(Workspace $workspace, int $application, string $candidate): array
+    {
+        return [
+            'type' => 'recruitment',
+            'title' => $workspace->name,
+            'body' => 'A candidate answered an offer',
+            'url' => '/w/'.$workspace->slug.'/recruitment/candidates/'.$candidate,
+            'tag' => 'smack-recruitment-offer-'.$application,
+            'workspace' => $workspace->slug,
+        ];
+    }
+
+    public static function recruitmentTag(int $interview): string
+    {
+        return 'smack-recruitment-'.$interview;
+    }
+
     public static function documentTag(string $tag): string
     {
         return 'smack-document-'.$tag;

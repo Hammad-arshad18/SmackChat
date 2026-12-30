@@ -79,6 +79,7 @@ const pageTitle = computed(() => {
     if (route.meta.supplies) return 'Supplies';
     if (route.meta.feed) return 'Feed';
     if (route.meta.hr) return 'HR';
+    if (route.meta.recruitment) return 'Recruitment';
     if (route.path.endsWith('/hours')) return 'Schedule';
     if (route.path.endsWith('/members')) return 'People';
     if (route.path.endsWith('/members/access')) return 'Access';
@@ -223,10 +224,10 @@ watch(() => route.params.slug, (slug, previous) => {
 
 /**
  * A page marked `managersOnly` in the router: owners and admins, also when a role changes while it is open. `ownerOnly`: the owner.
- * The assistant's page is there while an owner or admin has it turned on, and payroll, assets, supplies, HR and the feed while the company uses them.
+ * The assistant's page is there while an owner or admin has it turned on, and payroll, assets, supplies, HR, recruitment and the feed while the company uses them.
  */
 const offLimits = computed(() => Boolean(ready.value && office.workspace && office.slug === route.params.slug
-    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.feed && !office.workspace.feed?.enabled) || (route.meta.hr && !office.hrTabs.length) || (route.meta.assistant && !office.workspace.assistant?.enabled)
+    && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.feed && !office.workspace.feed?.enabled) || (route.meta.hr && !office.hrTabs.length) || (route.meta.recruitment && !(office.workspace.recruitment?.enabled && (office.workspace.recruitment.sees || office.workspace.recruitment.mine))) || (route.meta.assistant && !office.workspace.assistant?.enabled)
         || (route.meta.payroll && !office.workspace.payroll?.enabled) || (route.meta.needs && !office.can(route.meta.needs)))));
 
 /* An owner may have added this person to a workspace since the page loaded. */

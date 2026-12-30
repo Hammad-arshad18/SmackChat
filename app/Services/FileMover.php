@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AssetFile;
 use App\Models\Attachment;
+use App\Models\CandidateFile;
 use App\Models\EmployeeDocument;
 use App\Models\ExpenseClaim;
 use App\Models\FeedFile;
@@ -36,14 +37,14 @@ class FileMover
 
     public function __construct(private FileStore $store) {}
 
-    /** @return array{chat: int, documents: int, receipts: int, letterheads: int, assets: int, feed: int, feed_previews: int, photos: int, logo: int} */
+    /** @return array{chat: int, documents: int, receipts: int, letterheads: int, assets: int, candidates: int, feed: int, feed_previews: int, photos: int, logo: int} */
     public function waiting(Workspace $workspace): array
     {
         $bucket = $this->store->activeBucket($workspace);
 
         return $bucket
             ? array_map(fn (array $kind) => $kind['query']->count(), $this->kinds($workspace, $bucket))
-            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 0, 'logo' => 0];
+            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'candidates' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 0, 'logo' => 0];
     }
 
     /**
@@ -182,6 +183,7 @@ class FileMover
             + ExpenseClaim::query()->where('disk', $disk)->whereNotNull('path')->count()
             + PayslipDesign::query()->where('disk', $disk)->count()
             + AssetFile::query()->where('disk', $disk)->count()
+            + CandidateFile::query()->where('disk', $disk)->count()
             + FeedFile::query()->where('disk', $disk)->count()
             + FeedFile::query()->where('thumb_disk', $disk)->whereNotNull('thumb_path')->count()
             + User::query()->where('avatar_disk', $disk)->whereNotNull('avatar_path')->count()
@@ -290,6 +292,13 @@ class FileMover
                 'path' => 'path',
                 'type' => fn (AssetFile $file) => $file->mime(),
                 'to' => fn (AssetFile $file) => FileStore::newPath($file->folder(), $file->extension),
+            ],
+            'candidates' => [
+                'query' => CandidateFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'disk' => 'disk',
+                'path' => 'path',
+                'type' => fn (CandidateFile $file) => $file->mime(),
+                'to' => fn (CandidateFile $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'feed' => [
                 'query' => FeedFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),

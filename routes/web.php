@@ -19,6 +19,7 @@ Route::get('/robots.txt', function () {
         'Disallow: /api/',
         'Disallow: /sanctum/',
         'Disallow: /invite/',
+        'Disallow: /offer/',
         '',
         'Sitemap: '.$sitemap,
         '',

@@ -34,6 +34,11 @@ const router = createRouter({
             },
         },
         {
+            path: '/offer/:token',
+            component: () => import('@/views/OfferView.vue'),
+            meta: { title: 'Your job offer — SmackChat', description: 'Answer the job offer you were sent.', noindex: true },
+        },
+        {
             path: '/app',
             component: () => import('@/views/RedirectHome.vue'),
             meta: { auth: true, noindex: true, title: 'SmackChat' },
@@ -130,6 +135,21 @@ const router = createRouter({
                     path: 'supplies/:supply',
                     component: () => import('@/views/SupplyRequestView.vue'),
                     meta: { title: 'Supplies request — SmackChat', supplies: true },
+                },
+                {
+                    path: 'recruitment',
+                    component: () => import('@/views/RecruitmentView.vue'),
+                    meta: { title: 'Recruitment — SmackChat', recruitment: true },
+                },
+                {
+                    path: 'recruitment/openings/:opening',
+                    component: () => import('@/views/JobOpeningView.vue'),
+                    meta: { title: 'Job opening — SmackChat', recruitment: true, needs: 'recruitment.view' },
+                },
+                {
+                    path: 'recruitment/candidates/:candidate',
+                    component: () => import('@/views/CandidateView.vue'),
+                    meta: { title: 'Candidate — SmackChat', recruitment: true, needs: 'recruitment.view' },
                 },
                 {
                     path: 'hr',

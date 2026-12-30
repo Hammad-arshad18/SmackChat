@@ -1713,8 +1713,9 @@ export async function writeDraftLocally(
 /**
  * Write or change the text of a letter on the device. `task` says what to do and `wish` what HR asks for.
  * Names, figures and {places} are held back, so a small model cannot bend them.
+ * Recruitment writes with it too: `role` and `rules` then say what kind of text it is instead of a letter.
  */
-export async function writeLetterLocally({ name, body, task, wish, keep = [], places = [] }, { onDownloadProgress } = {}) {
+export async function writeLetterLocally({ name, body, task, wish, keep = [], places = [], role = '', rules = '' }, { onDownloadProgress } = {}) {
     await initAiCapabilities();
 
     const tokens = [];
@@ -1729,14 +1730,14 @@ export async function writeLetterLocally({ name, body, task, wish, keep = [], pl
     const guard = new RegExp([...escaped, '\\{[a-z_]+\\}', '\\p{N}{1,2} \\p{L}+ \\p{N}{4}', '[\\p{L}]*\\p{N}[\\p{L}\\p{N}]*(?:[.,/-]\\p{N}+)*'].join('|'), 'gu');
     const hold = (text) => String(text || '').replace(guard, stash);
     const system = [
-        'You write letters for the HR department of a company.',
+        role || 'You write letters for the HR department of a company.',
         'Keep placeholders like __SMACK_TOKEN_0__ exactly as written: they stand for names, dates and amounts.',
-        'Never invent a fact, a date or an amount. Where something is missing, write in [square brackets] what has to be added.',
-        'Write plain text with an empty line between paragraphs. No subject line, no date, no signature.',
+        rules || 'Never invent a fact, a date or an amount. Where something is missing, write in [square brackets] what has to be added.',
+        rules ? '' : 'Write plain text with an empty line between paragraphs. No subject line, no date, no signature.',
         places.length ? `Where the letter needs one of these details, write its place: ${places.map((place) => `{${place}}`).join(', ')}.` : '',
-        'Return ONLY the text of the letter.',
+        role ? 'Return ONLY the finished text.' : 'Return ONLY the text of the letter.',
     ].filter(Boolean).join(' ');
-    const user = [`Kind of letter: ${name || 'letter'}`, `Task: ${task}`, wish ? `What it should say: ${hold(wish)}` : '', body?.trim() ? `Text:\n${hold(body)}` : ''].filter(Boolean).join('\n\n');
+    const user = [`${role ? 'What it is' : 'Kind of letter'}: ${name || 'letter'}`, `Task: ${task}`, wish ? `What it should say: ${hold(wish)}` : '', body?.trim() ? `Text:\n${hold(body)}` : ''].filter(Boolean).join('\n\n');
 
     return executeTask({
         kind: 'letter',

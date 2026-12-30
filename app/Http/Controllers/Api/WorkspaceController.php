@@ -17,6 +17,7 @@ use App\Services\FileStore;
 use App\Services\Hr\HrStatus;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollStatus;
+use App\Services\Recruitment\Recruitment;
 use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\Permissions;
@@ -94,6 +95,7 @@ class WorkspaceController extends ApiController
                 'supplies' => app(SupplyRequests::class)->status($workspace, $this->membership($request)),
                 'hr' => app(HrStatus::class)->status($workspace),
                 'feed' => app(Feed::class)->status($workspace, $this->membership($request)),
+                'recruitment' => app(Recruitment::class)->status($workspace, $this->membership($request), $request->user()),
                 'uploads' => [
                     'direct' => app(ChatFiles::class)->direct($workspace),
                     'types' => UploadRules::limits(),
