@@ -44,14 +44,20 @@ const firstName = computed(() => auth.user.name.split(' ')[0]);
 const empty = computed(() => !assistant.messages.length && !loading.value);
 const usedUp = computed(() => assistant.leftToday === 0);
 const canSend = computed(() => Boolean(assistant.draft.trim()) && !loading.value && !assistant.writing && !assistant.writtenElsewhere && !usedUp.value);
+// What this company has turned on comes first of the extra ones. Six at most, so they stay on one screen.
 const ideas = computed(() => [
     { icon: 'pi pi-stopwatch', title: 'My hours this month', text: 'How many hours have I worked this month, and is there any overtime?' },
     { icon: 'pi pi-calendar-minus', title: 'Plan some leave', text: 'How many leave days do I have left, and who else is away soon?' },
+    office.workspace.payroll?.enabled && { icon: 'pi pi-wallet', title: 'My last payslip', text: 'What was my last payslip, and what came off it?' },
+    office.workspace.supplies?.enabled && { icon: 'pi pi-shopping-bag', title: 'Order supplies', text: 'I need some office supplies. What do people usually ask for?' },
+    office.workspace.assets?.enabled && office.workspace.assets.mine > 0 && { icon: 'pi pi-box', title: 'My items', text: 'Which items of the company do I have, and is anything out for repair?' },
+    office.hr('letters') && { icon: 'pi pi-file-edit', title: 'Ask for a letter', text: 'Which letters can I ask HR for, and how are my earlier requests doing?' },
+    office.approvals?.shown && { icon: 'pi pi-inbox', title: 'Waiting for me', text: 'What is waiting for my decision, and what have I been told that I have not read?' },
     office.can('attendance.view')
         ? { icon: 'pi pi-users', title: 'Who is in today', text: 'Who is in today, who is on leave, and who has not checked in?' }
         : { icon: 'pi pi-calendar', title: 'Next holidays', text: 'Which holidays are coming up, and which days is the office open this week?' },
     { icon: 'pi pi-send', title: 'Write a message', text: 'Help me write a short message to #general that I will be out this afternoon.' },
-]);
+].filter(Boolean).slice(0, 6));
 
 // An answer that another tab is waiting for, or that was being written when this page was reloaded.
 const poll = createPoll(() => assistant.refresh(), ({ hidden }) => (hidden || !assistant.writtenElsewhere ? null : 3000));
@@ -175,7 +181,7 @@ function toEnd() {
                 <div v-else-if="empty" class="assistant-welcome">
                     <TockMark :size="compact ? 52 : 68" />
                     <h1 class="display-title">{{ greeting() }}, {{ firstName }}.</h1>
-                    <p>I'm {{ ASSISTANT }}. Ask me about your hours, leave, people or schedule, or hand me a small job. You confirm every change before it happens.</p>
+                    <p>I'm {{ ASSISTANT }}. Ask me about your hours, leave, people, schedule and whatever else your company uses here, or hand me a small job. You confirm every change before it happens.</p>
                     <ul>
                         <li v-for="idea in ideas" :key="idea.title">
                             <button type="button" :disabled="Boolean(assistant.writing) || usedUp" @click="send(idea.text)">

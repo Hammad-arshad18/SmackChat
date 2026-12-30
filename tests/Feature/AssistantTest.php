@@ -23,14 +23,14 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Schema;
 use Tests\Support\ScriptedModel;
+use Tests\Support\WatchesTables;
 use Tests\TestCase;
 
 /** The company's AI assistant: who turns it on, what it may see, and that it changes nothing by itself. */
 class AssistantTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, WatchesTables;
 
     private const KEY = 'sk-test-verysecretverysecret-9911';
 
@@ -252,7 +252,7 @@ class AssistantTest extends TestCase
     {
         $this->turnOn();
         $everyone = [
-            'get_my_day', 'get_my_attendance', 'get_leave', 'find_people', 'get_my_employment', 'get_schedule', 'list_channels',
+            'get_my_day', 'get_my_attendance', 'get_leave', 'find_people', 'get_my_employment', 'get_schedule', 'list_channels', 'get_waiting_for_me',
             'suggest_punch', 'suggest_leave_request', 'suggest_leave_cancellation', 'suggest_status', 'suggest_message',
             'suggest_direct_message', 'suggest_channel', 'suggest_channel_topic',
         ];
@@ -293,7 +293,7 @@ class AssistantTest extends TestCase
         $leave = LeaveRequest::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->member->id, 'leave_type_id' => $type->id, 'start_date' => '2026-12-01', 'end_date' => '2026-12-01', 'status' => LeaveRequest::PENDING]);
         $calls = [
             'get_my_day' => [], 'get_my_attendance' => ['from' => '2026-11-01', 'to' => '2026-11-11'], 'get_leave' => [], 'find_people' => [],
-            'get_my_employment' => [], 'get_schedule' => [], 'list_channels' => [],
+            'get_my_employment' => [], 'get_schedule' => [], 'list_channels' => [], 'get_waiting_for_me' => [],
             'suggest_punch' => ['action' => 'check_in'],
             'suggest_leave_request' => ['leave_type_id' => $type->id, 'start_date' => '2026-11-16', 'end_date' => '2026-11-17'],
             'suggest_leave_cancellation' => ['request_id' => $leave->id],
@@ -361,7 +361,7 @@ class AssistantTest extends TestCase
         $period = ['from' => '2026-11-01', 'to' => '2026-11-11'];
         $told = '';
 
-        foreach (['get_my_day' => [], 'get_my_attendance' => $period, 'get_team_attendance' => $period, 'get_who_is_in' => [], 'get_leave' => [], 'find_people' => [], 'get_my_employment' => [], 'get_schedule' => [], 'list_channels' => []] as $tool => $input) {
+        foreach (['get_my_day' => [], 'get_my_attendance' => $period, 'get_team_attendance' => $period, 'get_who_is_in' => [], 'get_leave' => [], 'find_people' => [], 'get_my_employment' => [], 'get_schedule' => [], 'list_channels' => [], 'get_waiting_for_me' => []] as $tool => $input) {
             $this->model->calls($tool, $input);
             $this->ask($this->owner, 'Tell me');
             $this->assertStringNotContainsString('"error"', $this->model->lastResult(), $tool);
@@ -679,17 +679,6 @@ class AssistantTest extends TestCase
     // ---- helpers ---------------------------------------------------------------------------------
 
     /** Every table but the assistant's own and the framework's, as text. */
-    private function everythingElse(): string
-    {
-        $skip = ['assistant_', 'cache', 'sessions', 'migrations', 'jobs', 'job_batches', 'failed_jobs'];
-
-        return collect(Schema::getTables(Schema::getCurrentSchemaName()))
-            ->pluck('name')
-            ->reject(fn (string $table) => collect($skip)->contains(fn (string $start) => str_starts_with($table, $start)))
-            ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->get()])
-            ->toJson();
-    }
-
     private function join(string $name, string $role = WorkspaceMember::MEMBER): User
     {
         $user = User::factory()->create(['name' => $name]);

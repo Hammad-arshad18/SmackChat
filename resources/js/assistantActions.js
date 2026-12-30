@@ -17,9 +17,9 @@ async function openDirect(office, personId) {
     return data.slug;
 }
 
-/** The count in the menu, and a page about leave that is open. */
-async function refreshLeave(office) {
-    window.dispatchEvent(new CustomEvent('smack-leave'));
+/** The count in the menu, and a page of that part that is open. */
+async function refreshPart(office, event) {
+    window.dispatchEvent(new CustomEvent(event));
     await office.refreshMembers().catch(() => {});
 }
 
@@ -40,31 +40,31 @@ const RUNNERS = {
     },
     async suggest_leave_request(office, input) {
         await api.post(`/workspaces/${office.slug}/leave/requests`, input);
-        await refreshLeave(office);
+        await refreshPart(office, 'smack-leave');
 
         return 'Your request is sent.';
     },
     async suggest_leave_cancellation(office, input) {
         await api.post(`/workspaces/${office.slug}/leave/requests/${Number(input.request_id)}/cancel`);
-        await refreshLeave(office);
+        await refreshPart(office, 'smack-leave');
 
         return 'The leave is cancelled.';
     },
     async suggest_leave_decision(office, { request_id: id, ...decision }) {
         await api.post(`/workspaces/${office.slug}/leave/requests/${Number(id)}/decide`, decision);
-        await refreshLeave(office);
+        await refreshPart(office, 'smack-leave');
 
         return decision.approve ? 'The leave is approved. They have been told.' : 'The request is declined. They have been told.';
     },
     async suggest_leave_type(office, input) {
         await api.post(`/workspaces/${office.slug}/leave/types`, input);
-        await refreshLeave(office);
+        await refreshPart(office, 'smack-leave');
 
         return `${input.name} is ready. Everyone can ask for it now.`;
     },
     async suggest_leave_quota(office, { person_id: person, leave_type_id: type, ...quota }) {
         await api.put(`/workspaces/${office.slug}/members/${Number(person)}/leave-quotas/${Number(type)}`, quota);
-        await refreshLeave(office);
+        await refreshPart(office, 'smack-leave');
 
         return 'The quota is changed.';
     },
@@ -98,6 +98,42 @@ const RUNNERS = {
         await office.refreshChannels().catch(() => {});
 
         return 'The topic is changed.';
+    },
+    async suggest_loan_request(office, input) {
+        await api.post(`/workspaces/${office.slug}/payroll/loans`, input);
+        await refreshPart(office, 'smack-payroll');
+
+        return 'Your request is sent.';
+    },
+    async suggest_supplies_request(office, input) {
+        const { data } = await api.post(`/workspaces/${office.slug}/supplies`, input);
+        await refreshPart(office, 'smack-supplies');
+
+        return `${data.request.number} is sent to ${data.request.approver} for approval.`;
+    },
+    async suggest_supplies_received(office, input) {
+        await api.post(`/workspaces/${office.slug}/supplies/${encodeURIComponent(input.request)}/receive`);
+        await refreshPart(office, 'smack-supplies');
+
+        return 'Marked as received.';
+    },
+    async suggest_supplies_cancellation(office, input) {
+        await api.post(`/workspaces/${office.slug}/supplies/${encodeURIComponent(input.request)}/cancel`);
+        await refreshPart(office, 'smack-supplies');
+
+        return 'The request is cancelled.';
+    },
+    async suggest_asset_problem(office, input) {
+        await api.post(`/workspaces/${office.slug}/assets/${encodeURIComponent(input.asset)}/problem`, { problem: input.problem });
+        await refreshPart(office, 'smack-assets');
+
+        return 'The problem is reported.';
+    },
+    async suggest_letter_request(office, input) {
+        await api.post(`/workspaces/${office.slug}/hr/letters/ask`, input);
+        await refreshPart(office, 'smack-hr');
+
+        return 'HR has your request. You are told when it is ready.';
     },
 };
 

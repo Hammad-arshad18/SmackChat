@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseInline, parseMarkdown, safeHref } from './markdown.js';
+import { appPath, parseInline, parseMarkdown, safeHref } from './markdown.js';
 
 const words = (nodes) => nodes.map((node) => node.text ?? words(node.children)).join('');
 const types = (source) => parseMarkdown(source).map((block) => block.type);
@@ -58,4 +58,13 @@ test('half an answer does not break, nor take long', () => {
     parseMarkdown('|'.repeat(20000));
     parseMarkdown('- '.repeat(8000));
     assert.ok(performance.now() - start < 3000, 'too slow');
+});
+
+test('a link to a page of the app is a page, and nothing else that starts with a slash is', () => {
+    assert.deepEqual(parseInline('See [Leave](/w/northwind/leave?tab=mine).')[1], { type: 'page', path: '/w/northwind/leave?tab=mine', children: [{ type: 'text', text: 'Leave' }] });
+    assert.equal(appPath('/w/northwind'), '/w/northwind');
+    for (const bad of ['/w/a?call=12', '/w/a?call=12&decline=1', '/w/a/members?remove=v1.x', '/w/a/leave?tab=mine&call=1', '/api/me', '//w/a', '/w/a/../../api/logout', '/w/a/b#c', '/w/a/b?x=<y>', '/logout', '/w/A', '/w/a/b c', 'w/a/b', '/w/a\\b']) {
+        assert.equal(appPath(bad), null, bad);
+        assert.deepEqual(parseInline(`[x](${bad.replace(/ /g, '%20')})`).map((node) => node.type), ['text']);
+    }
 });

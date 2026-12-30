@@ -104,7 +104,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 ### AI
 
-- **Tock:** an optional assistant that uses the company's own Claude, ChatGPT or OpenCode key. It answers with what the person asking may see, and changes nothing until they confirm.
+- **Tock:** an optional assistant that uses the company's own Claude, ChatGPT or OpenCode key. It answers with what the person asking may see, including their own pay, items, supplies requests and HR letter requests where the company uses those, and changes nothing until they confirm.
 - **On-device AI:** rewrites, drafts and summarizes in the browser, without sending the text to the server.
 
 ## Screenshots
