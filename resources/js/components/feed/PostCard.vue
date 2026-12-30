@@ -130,7 +130,7 @@ async function toggleComments() {
         </form>
         <div v-else-if="post.document" class="feed-body"><MessageBody :node="post.document" /></div>
 
-        <PostFiles v-if="post.files.length" :files="post.files" :slug="office.slug" />
+        <PostFiles v-if="post.files.length" :files="post.files" :slug="office.slug" :post="post" />
 
         <div v-if="post.reactions.length || post.comments_count" class="feed-post-tally">
             <div class="feed-reactions">
