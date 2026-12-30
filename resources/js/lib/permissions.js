@@ -92,6 +92,24 @@ export const PERMISSION_GROUPS = [
         ],
     },
     {
+        label: 'Recruitment',
+        module: 'recruitment',
+        items: [
+            { key: 'recruitment.view', label: 'See openings and candidates', help: 'Every job opening, candidate, CV, interview and what the interviewers thought. Not what was offered. A colleague who only interviews needs nothing: they see the candidates they talk to.' },
+            { key: 'recruitment.manage', label: 'Recruit', help: 'Add openings and candidates, move them along, plan interviews, email candidates and let the AI read a CV. Hiring someone also takes “Invite people”.', needs: 'recruitment.view' },
+            { key: 'recruitment.setup', label: 'Set up recruitment', help: 'Turn it on or off, how long candidates are kept, and whether they are emailed.' },
+        ],
+    },
+    {
+        label: 'Offer amounts',
+        module: 'recruitment',
+        // Not part of being an admin: what someone is offered is what they will earn.
+        ownerGives: true,
+        items: [
+            { key: 'recruitment.offers', label: 'See and enter offer amounts', help: 'The salary in an offer to a candidate.', needs: 'recruitment.view' },
+        ],
+    },
+    {
         label: 'Feed',
         module: 'feed',
         items: [
@@ -141,7 +159,7 @@ export function togglePermission(chosen, key, on) {
 
 /** Sets to start from, for the jobs most companies have. They fill in the switches; nothing is stored under their name. */
 export const PRESETS = [
-    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'employees.approve', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup', 'feed.post', 'feed.moderate'] },
+    { value: 'hr', label: 'HR', keys: ['attendance.view', 'attendance.export', 'attendance.correct', 'leave.manage', 'schedule.manage', 'people.invite', 'employees.view', 'employees.edit', 'employees.documents', 'employees.approve', 'hr.dashboard', 'hr.letters', 'hr.offboarding', 'hr.setup', 'recruitment.view', 'recruitment.manage', 'recruitment.setup', 'feed.post', 'feed.moderate'] },
     { value: 'accountant', label: 'Accountant', keys: ['attendance.view', 'attendance.export', 'payroll.view', 'payroll.manage', 'payroll.export', 'payroll.requests', 'assets.view', 'assets.prices', 'supplies.view', 'supplies.pay'] },
     { value: 'storekeeper', label: 'Storekeeper', keys: ['assets.view', 'assets.manage', 'assets.assign', 'assets.passes', 'supplies.view', 'supplies.issue'] },
     { value: 'security', label: 'Security desk', keys: ['assets.view'] },

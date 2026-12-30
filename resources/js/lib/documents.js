@@ -12,6 +12,7 @@ export const DOCUMENT_CATEGORIES = [
     option('termination', 'Termination letter'),
     option('visa_cancellation', 'Visa cancellation'),
     option('settlement', 'Final settlement'),
+    option('cv', 'CV'),
     option('other', 'Other'),
 ];
 

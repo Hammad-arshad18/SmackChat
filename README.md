@@ -77,6 +77,13 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Digital approval:** the owner, or whoever the owner chooses, approves; their name, the time and a verification code sign the form.
 - **Until it is there:** the money released, in numbers and words, the items issued, and received. Prints as one form at any step. Off until the company turns it on.
 
+### Recruitment
+
+- **Job openings and candidates:** staff add the people who applied, from LinkedIn or anywhere, one CV or a batch at a time. One profile for each person, with an application for each opening.
+- **Shortlist, interview, offer:** move candidates through the stages, plan interviews with colleagues who then say what they thought, and email the candidate the time with a calendar file.
+- **A hire becomes an employee:** hiring sends the invite; when they accept, the job title, department, first day and their CV are in their employee record.
+- **Careful with people's data:** interviewers see only the candidates they talk to, nobody sees their own candidacy, and people who were not hired are deleted after the time the company chose. CVs are files the server can read, not end to end encrypted. When a recruiter asks Tock to read a CV, its text goes to the company's AI provider without the name and contacts. Off until the company turns it on.
+
 ### Feed
 
 - **A company feed:** people post words, pictures and documents, and others react and comment. Pinned posts stay on top.

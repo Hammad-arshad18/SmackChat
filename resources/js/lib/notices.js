@@ -6,6 +6,7 @@ const KINDS = {
     asset: { label: 'Assets', icon: 'pi pi-box' },
     supplies: { label: 'Supplies', icon: 'pi pi-shopping-bag' },
     hr: { label: 'HR', icon: 'pi pi-briefcase' },
+    recruitment: { label: 'Recruitment', icon: 'pi pi-user-plus' },
     document: { label: 'Documents', icon: 'pi pi-id-card' },
     feed: { label: 'Feed', icon: 'pi pi-images' },
 };

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Mail\InvitationMail;
 use App\Mail\PasswordResetByWorkspaceMail;
 use App\Models\Asset;
 use App\Models\AssistantSetting;
@@ -25,10 +24,13 @@ use App\Services\Feed\Feed;
 use App\Services\FileMover;
 use App\Services\Hr\HrStatus;
 use App\Services\Hr\Letters;
+use App\Services\Invitations;
 use App\Services\LeaveCalendar;
 use App\Services\LeaveService;
 use App\Services\Notices;
 use App\Services\Payroll\PayrollStatus;
+use App\Services\Recruitment\Hiring;
+use App\Services\Recruitment\Recruitment;
 use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
@@ -106,6 +108,7 @@ class MemberController extends ApiController
             'supplies' => $supplies->status($workspace, $viewer),
             'hr' => app(HrStatus::class)->status($workspace),
             'feed' => app(Feed::class)->status($workspace, $viewer),
+            'recruitment' => app(Recruitment::class)->status($workspace, $viewer, $request->user()),
             'leave_to_decide' => $leaveToDecide,
             'approvals' => $approvals->status($workspace, $viewer, $request->user(), $leaveToDecide, $payrollStatus),
             // The bell: a tab without live events finds out here.
@@ -115,7 +118,7 @@ class MemberController extends ApiController
         ]);
     }
 
-    public function invite(Request $request, AuditLogger $audit)
+    public function invite(Request $request, AuditLogger $audit, Invitations $invitations)
     {
         $this->requirePermission($request, Permissions::PEOPLE_INVITE);
         $workspace = $this->workspace($request);
@@ -133,40 +136,17 @@ class MemberController extends ApiController
             return response()->json(['message' => 'That person is already in this workspace.'], 422);
         }
 
-        $pending = $workspace->invitations()
-            ->whereRaw('lower(email) = ?', [$email])
-            ->whereNull('accepted_at')
-            ->where('expires_at', '>', now())
-            ->exists();
-
-        if ($pending) {
+        if ($invitations->pending($workspace, $email)) {
             return response()->json(['message' => 'An invite is already waiting for that email.'], 422);
         }
 
-        $invitation = $workspace->invitations()->create([
-            'email' => $email,
-            'role' => $data['role'],
-            'token' => Str::random(48),
-            'invited_by' => $request->user()->id,
-            'expires_at' => now()->addDays(14),
-        ]);
-
-        $url = rtrim((string) config('app.url'), '/').'/invite/'.$invitation->token;
+        $invitation = $invitations->send($workspace, $email, $data['role'], $request->user());
+        $url = $invitations->url($invitation);
 
         $audit->record('member.invited', $workspace, $request->user(), [
             'email' => $invitation->email,
             'role' => $invitation->role,
         ], $invitation, $request);
-
-        $inviterName = $request->user()->name;
-
-        defer(function () use ($inviterName, $invitation, $url) {
-            try {
-                Mail::to($invitation->email)->send(new InvitationMail($invitation, $inviterName, $url));
-            } catch (\Throwable $exception) {
-                report($exception);
-            }
-        });
 
         return response()->json([
             'invitation' => [
@@ -374,7 +354,7 @@ class MemberController extends ApiController
         ]);
     }
 
-    public function revokeInvitation(Request $request, string $workspace, Invitation $invitation, AuditLogger $audit)
+    public function revokeInvitation(Request $request, string $workspace, Invitation $invitation, AuditLogger $audit, Hiring $hiring)
     {
         $this->requirePermission($request, Permissions::PEOPLE_INVITE);
         abort_unless($invitation->workspace_id === $this->workspace($request)->id, 404);
@@ -382,6 +362,8 @@ class MemberController extends ApiController
         $audit->record('invitation.revoked', $this->workspace($request), $request->user(), [
             'email' => $invitation->email,
         ], $invitation, $request);
+        // The invite of a hire: the candidate has the offer again.
+        $hiring->inviteRevoked($this->workspace($request), $invitation, $request->user());
         $invitation->delete();
 
         return response()->json(['ok' => true]);
@@ -516,6 +498,7 @@ class MemberController extends ApiController
             $supplies->personLeft($workspaceModel, $user);
             $letters->personLeft($workspaceModel, $user);
             $documents->personLeft($workspaceModel, $user);
+            app(Recruitment::class)->personLeft($workspaceModel, $user);
             // Their machine punches stay with the company, but no longer make days here.
             $onMachine = $machine->personLeft($workspaceModel, $user, $request->user(), $block);
             // What they earned stays with the company, and a final settlement can still be made.

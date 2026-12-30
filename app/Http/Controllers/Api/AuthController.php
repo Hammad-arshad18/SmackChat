@@ -15,6 +15,7 @@ use App\Models\AttachmentUpload;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceIdentity;
 use App\Models\AttendancePunch;
+use App\Models\CandidateFile;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeRecord;
 use App\Models\ExpenseClaim;
@@ -42,6 +43,7 @@ use App\Services\Feed\FeedPosts;
 use App\Services\FileStore;
 use App\Services\OfficePresence;
 use App\Services\Payroll\PayrollExport;
+use App\Services\Recruitment\Recruitment;
 use App\Services\Supplies\SupplyRequests;
 use App\Services\WorkspaceProvisioner;
 use App\Support\OpaqueId;
@@ -427,7 +429,7 @@ class AuthController extends ApiController
      * Delete the account. Workspaces where this person is the only member go
      * with it; workspaces they share must be handed over first.
      */
-    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies, FeedPosts $feed, FeedNotices $feedNotices, EmployeeDocuments $employeeDocuments)
+    public function destroy(Request $request, AuditLogger $audit, FileStore $store, BiotimeCommands $machine, SupplyRequests $supplies, FeedPosts $feed, FeedNotices $feedNotices, EmployeeDocuments $employeeDocuments, Recruitment $recruitment)
     {
         $data = $request->validate(['password' => ['required', 'string']]);
         $user = $request->user();
@@ -469,15 +471,18 @@ class AuthController extends ApiController
             ->concat($documents)
             ->concat($receipts)
             ->concat(AssetFile::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
+            ->concat(CandidateFile::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
             ->concat(PayslipDesign::query()->whereIn('workspace_id', $ownedAlone->modelKeys())->get(['disk', 'path']))
             ->map(fn ($file) => [$file->disk, $file->path])
             ->concat($ownedAlone->where('logo_path', '!=', null)->map(fn (Workspace $workspace) => [$workspace->logo_disk, $workspace->logo_path]))
             ->when($user->avatar_path, fn ($files) => $files->push([$user->avatar_disk ?: FileStore::LOCAL, $user->avatar_path]))
             ->all();
 
-        $feeds = DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies, $feed, $employeeDocuments): array {
+        $feeds = DB::transaction(function () use ($user, $ownedAlone, $files, $store, $machine, $supplies, $feed, $employeeDocuments, $recruitment): array {
             // Documents of theirs that waited for approval go with the rest.
             $employeeDocuments->accountGoing($user);
+            // What companies kept about them as a candidate, the files included.
+            $recruitment->accountGoing($user);
             // There may be thousands, more than one request can delete. What it does not get to goes at night,
             // and the keys of the company's bucket are kept until then.
             $store->rememberToDelete($files);
@@ -493,6 +498,7 @@ class AuthController extends ApiController
             foreach ($user->allWorkspaces()->get() as $workspace) {
                 $machine->personLeft($workspace, $user, $user);
                 $supplies->personLeft($workspace, $user);
+                $recruitment->personLeft($workspace, $user);
             }
 
             $user->tokens()->delete();

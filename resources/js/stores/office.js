@@ -23,6 +23,7 @@ let payrollTimer = null;
 let assetTimer = null;
 let supplyTimer = null;
 let hrTimer = null;
+let recruitmentTimer = null;
 let feedTimer = null;
 let polls = [];
 
@@ -120,6 +121,13 @@ function queueSupplyRefresh(store) {
     queueMemberRefresh(store);
     clearTimeout(supplyTimer);
     supplyTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-supplies')), 300 + Math.random() * 1200);
+}
+
+/** The same for recruitment. */
+function queueRecruitmentRefresh(store) {
+    queueMemberRefresh(store);
+    clearTimeout(recruitmentTimer);
+    recruitmentTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('smack-recruitment')), 300 + Math.random() * 1200);
 }
 
 /** The same for HR management. */
@@ -378,6 +386,9 @@ export const useOfficeStore = defineStore('office', {
             if (event === 'hr.changed') {
                 queueHrRefresh(this);
             }
+            if (event === 'recruitment.changed') {
+                queueRecruitmentRefresh(this);
+            }
             if (event === 'feed.posted' || event === 'feed.changed') {
                 queueFeedRefresh(this, event === 'feed.posted');
             }
@@ -426,6 +437,9 @@ export const useOfficeStore = defineStore('office', {
             }
             if (this.workspace && JSON.stringify(this.workspace.supplies) !== JSON.stringify(data.supplies)) {
                 this.workspace = { ...this.workspace, supplies: data.supplies };
+            }
+            if (this.workspace && JSON.stringify(this.workspace.recruitment) !== JSON.stringify(data.recruitment)) {
+                this.workspace = { ...this.workspace, recruitment: data.recruitment };
             }
             if (this.workspace && JSON.stringify(this.workspace.hr) !== JSON.stringify(data.hr)) {
                 this.workspace = { ...this.workspace, hr: data.hr };
@@ -513,7 +527,7 @@ export const useOfficeStore = defineStore('office', {
         },
         reset() {
             stopPolls();
-            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer, supplyTimer, hrTimer, feedTimer].forEach((timer) => clearTimeout(timer));
+            [channelRefreshTimer, memberRefreshTimer, keyShareTimer, floorTimer, leaveTimer, payrollTimer, assetTimer, supplyTimer, hrTimer, recruitmentTimer, feedTimer].forEach((timer) => clearTimeout(timer));
             floorTimer = null;
             feedTimer = null;
             useFeedStore().reset();

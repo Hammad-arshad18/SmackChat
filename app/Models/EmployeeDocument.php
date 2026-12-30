@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** A file kept with an employee's record, where FileStore keeps it. Like chat attachments, the server can read it. */
 class EmployeeDocument extends Model
 {
-    public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'resignation', 'termination', 'visa_cancellation', 'settlement', 'other'];
+    public const CATEGORIES = ['contract', 'national_id', 'passport', 'visa', 'certificate', 'medical', 'resignation', 'termination', 'visa_cancellation', 'settlement', 'cv', 'other'];
 
     /** Not part of the record yet: someone who may approve documents has to look at it first. */
     public const WAITING = 'waiting';
