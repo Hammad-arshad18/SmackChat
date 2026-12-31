@@ -69,6 +69,8 @@ watch(() => props.file.ref, () => { if (src.value) load(); });
 <style scoped>
 .feed-picture {
     display: grid;
+    /* The frame is the size, not the picture: a tall one would push its row out of it and be cut at the foot. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;

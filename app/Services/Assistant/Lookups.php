@@ -115,7 +115,7 @@ class Lookups
 
         return [
             'types' => $answer['types'],
-            'my_balances_in_days' => collect($answer['balances'])->map(fn (array $balance) => collect($balance)->only(['type_id', 'name', 'quota', 'carried', 'used', 'pending', 'remaining'])),
+            'my_balances_in_days' => collect($answer['balances'])->map(fn (array $balance) => collect($balance)->only(['type_id', 'name', 'quota', 'carried', 'used', 'taken', 'upcoming', 'pending', 'remaining'])),
             'my_requests' => collect($answer['mine'])->map(fn (array $item) => collect($item)->only(['id', 'type', 'start_date', 'end_date', 'half', 'status', 'paid_days', 'unpaid_days', 'can_cancel'])),
             'my_approver' => $answer['approver']['name'] ?? null,
             'requests_waiting_for_my_decision' => count($answer['to_decide']),

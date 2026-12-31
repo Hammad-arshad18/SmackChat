@@ -10,7 +10,6 @@ import {
     applyToneHint,
     decideAgentSteps,
     describeAgentPlan,
-    replyBrief,
     resolveOpenTarget,
     routeAgentSteps,
     saveAgentFollowup,
@@ -28,6 +27,7 @@ import {
     summarizeMessagesLocally,
     writeDraftLocally,
 } from '@/ai';
+import { factsAbout, knownNames } from '@/aiFacts';
 import { searchMessages } from '@/e2e';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -391,11 +391,15 @@ async function performGiven(steps, token) {
 
 async function execute(plan, token, markDrafted) {
     if (plan.action === 'draft' || plan.action === 'reply') {
-        const instruction = plan.action === 'reply'
-            ? replyBrief(plan.brief, props.messages)
-            : plan.brief;
         markDrafted();
-        const result = await writeDraftLocally(instruction, { tone: plan.tone || 'neutral', length: 'short' }, {
+        const result = await writeDraftLocally(plan.brief, {
+            tone: plan.tone || 'neutral',
+            reply: plan.action === 'reply',
+            // Also a new message is written knowing what was said last.
+            messages: plan.action === 'reply' ? props.messages : props.messages.slice(-4),
+            about: await factsAbout(plan.brief, { channelSlug: plan.channelSlug || props.channelSlug }),
+            names: knownNames(),
+        }, {
             onChunk: (chunk) => {
                 if (token === runToken && props.setDraft) {
                     props.setDraft(chunk);
@@ -407,7 +411,7 @@ async function execute(plan, token, markDrafted) {
             return;
         }
 
-        const text = result || instruction;
+        const text = result || plan.brief;
 
         if (props.setDraft) {
             props.setDraft(text);
@@ -439,6 +443,7 @@ async function execute(plan, token, markDrafted) {
             tone: plan.tone === 'formal' ? 'more-formal' : plan.tone === 'casual' ? 'more-casual' : 'as-is',
             length: plan.length === 'shorter' ? 'shorter' : 'as-is',
             action: plan.mode === 'fix-grammar' ? 'fix-grammar' : 'rewrite',
+            names: knownNames(),
         }, {
             onChunk: (chunk) => {
                 if (token === runToken) {
@@ -465,10 +470,8 @@ async function execute(plan, token, markDrafted) {
     }
 
     if (plan.action === 'summarize') {
-        const summary = await summarizeMessagesLocally(props.messages.map((message) => ({
-            text: message.text,
-            user: { name: message.name },
-        })));
+        let quoted = false;
+        const summary = await summarizeMessagesLocally(props.messages, {}, { onRead: (read) => { quoted = read.quoted; } });
 
         if (token !== runToken) {
             return;
@@ -476,8 +479,8 @@ async function execute(plan, token, markDrafted) {
 
         outcome.value = {
             kicker: 'Summary',
-            body: summary || 'There is nothing to summarize yet.',
-            note: 'Generated on this device.',
+            body: summary.replaceAll('**', '') || 'There is nothing to summarize yet.',
+            note: quoted ? 'The messages that matter most, as they were written.' : 'Made on this device.',
         };
         return;
     }

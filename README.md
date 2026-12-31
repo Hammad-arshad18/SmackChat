@@ -47,7 +47,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Office presence:** optionally require an approved network, a location, or both.
 - **Attendance machines:** import punches from BioTime 8.5 through the separate SmackChat Connector for Windows.
 - **Reports:** monthly overview, team summary and Excel export.
-- **Leave:** yearly quotas, half days, carry-over, approvals and a view of who is away.
+- **Leave:** yearly quotas, half days, carry-over, approvals and a view of who is away. Everyone follows their own requests from asked for to used.
 
 ### Payroll
 

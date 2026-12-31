@@ -61,6 +61,31 @@ class AttendanceLedgerTest extends TestCase
             ->assertJsonPath('rows.0.user_id', $this->bilal->id);
     }
 
+    public function test_a_month_says_which_days_are_off_a_holiday_short_or_missed(): void
+    {
+        $this->travelTo('2026-11-12 06:00:00');
+        WorkspaceMember::query()->update(['created_at' => '2026-11-03 06:00:00']);
+        Holiday::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Founders day', 'observed_on' => '2026-11-05']);
+        $this->day($this->amal, '2026-11-04', 470);
+        $this->day($this->amal, '2026-11-05', 120, ['holiday_name' => 'Founders day']);
+        $this->day($this->amal, '2026-11-07', 60);
+        $this->day($this->amal, '2026-11-09', 300);
+        $this->day($this->amal, '2026-11-10', 0, ['missing_checkout' => true]);
+        $this->day($this->amal, '2026-11-12', 60, ['status' => 'open']);
+        $this->leave($this->amal, '2026-11-11');
+
+        $month = $this->read("attendance?month=2026-11&user_id={$this->amal->id}")->assertJsonCount(30, 'calendar')->json();
+        // Ten minutes are no short day, and nothing is missing on a day off, a holiday, or before the day is over.
+        $this->assertSame(['2026-11-04' => 0, '2026-11-05' => 0, '2026-11-07' => 0, '2026-11-09' => 180, '2026-11-10' => 0, '2026-11-12' => 0], array_column($month['rows'], 'short_minutes', 'work_date'));
+        $this->assertSame(['date' => '2026-11-05', 'working' => false, 'holiday' => 'Founders day', 'minutes' => 480], $month['calendar'][4]);
+        $this->assertSame([false, null], [$month['calendar'][6]['working'], $month['calendar'][6]['holiday']]);
+        // Not the 2nd, before they joined, nor the 11th, on leave, nor what is still to come.
+        $this->assertEquals(['2026-11-03' => 1, '2026-11-06' => 1], $month['absent']);
+
+        $summary = $this->read('attendance/summary?month=2026-11')->assertJsonCount(30, 'calendar')->json();
+        $this->assertSame(['2026-11-09' => 1], array_filter(array_column($summary['dates'], 'short', 'date')));
+    }
+
     public function test_the_ledger_comes_a_page_at_a_time(): void
     {
         foreach (range(1, 24) as $date) {
@@ -130,7 +155,7 @@ class AttendanceLedgerTest extends TestCase
         // A Saturday: all of it is overtime, and it does not count for an average day.
         $this->assertSame([2, 540, 60], [$people['bilal']['days'], $people['bilal']['worked'], $people['bilal']['overtime']]);
         $this->assertSame([0, 1], [$people['Owner']['days'], $people['Owner']['leave']]);
-        $this->assertSame(['date' => '2026-11-02', 'people' => 2, 'worked' => 1020], $summary['dates'][0]);
+        $this->assertSame(['date' => '2026-11-02', 'people' => 2, 'worked' => 1020, 'short' => 0], $summary['dates'][0]);
         $this->assertSame(['worked' => 1500, 'overtime' => 120, 'breaks' => 0, 'leave' => 1, 'dates' => 3, 'average' => 480], $summary['totals']);
         $this->assertSame('2026-11-04', $summary['leave'][0]['date']);
 

@@ -5,6 +5,7 @@ import api, { errorText } from '@/api';
 import FeedText from '@/components/feed/FeedText.vue';
 import MentionField from '@/components/feed/MentionField.vue';
 import { mentionsIn } from '@/lib/feed';
+import { useAuthStore } from '@/stores/auth';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
 import { formatFullDay, timeAgo } from '@/time';
@@ -15,6 +16,7 @@ const props = defineProps({
     post: { type: Object, required: true },
 });
 
+const auth = useAuthStore();
 const office = useOfficeStore();
 const feed = useFeedStore();
 const toast = useToast();
@@ -130,6 +132,7 @@ defineExpose({ focus: () => field.value?.focus() });
             <p v-else-if="!office.workspace.feed.comments" class="line muted">Nobody commented.</p>
         </template>
         <form v-if="office.workspace.feed.comments" @submit.prevent="send">
+            <PersonAvatar :person="auth.user" />
             <MentionField
                 ref="field"
                 v-model="text"
@@ -152,7 +155,8 @@ defineExpose({ focus: () => field.value?.focus() });
 .comments {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    border-top: 1px solid var(--line);
+    padding-top: 6px;
+    border-top: 1px solid var(--line-soft);
 }
 
 .line {
@@ -172,13 +176,15 @@ li {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line-soft);
+    padding: 5px 0;
 }
 
+/* As wide as what was written. */
 li > div {
-    flex: 1;
     min-width: 0;
+    padding: 8px 13px 9px;
+    border-radius: 4px 16px 16px 16px;
+    background: var(--surface-2);
 }
 
 li .p-avatar.p-component { margin-top: 2px; }
@@ -202,8 +208,9 @@ form {
     display: flex;
     align-items: flex-end;
     gap: 8px;
-    padding-top: 12px;
+    padding: 10px 0 4px;
 }
 
+form > .p-avatar.p-component { margin-bottom: 3px; }
 form .p-button { flex: none; }
 </style>

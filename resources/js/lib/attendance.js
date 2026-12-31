@@ -4,12 +4,39 @@
 export function dayState(row) {
     if (row.needs_review) return { label: 'Needs review', tone: 'warn' };
     if (row.missing_checkout) return { label: 'No check-out', tone: 'danger' };
-    if (row.status === 'completed') return row.provisional ? { label: 'Out', tone: 'off' } : { label: 'Complete', tone: 'in' };
+    if (row.status === 'completed' && row.provisional) return { label: 'Out', tone: 'off' };
+    if (row.status === 'completed') return row.short_minutes ? { label: 'Short day', tone: 'warn' } : { label: 'Complete', tone: 'in' };
     if (row.status === 'on_break') return { label: 'On break', tone: 'warn' };
     if (row.status === 'open') return { label: 'Open', tone: 'in' };
 
     return { label: 'Not started', tone: 'off' };
 }
+
+/**
+ * What a date of the month is, for its colour. `day` is the office's: `{ working, holiday }`. `row` is what was
+ * recorded, `leave` an approved leave, `absent` a working day that went by without either.
+ * A date that was worked is about the hours, unless nobody had to work: then it stays what it is.
+ */
+export function dayKind({ row = null, leave = null, day = null, absent = false }) {
+    if (day?.holiday) return 'holiday';
+    if (day && !day.working) return 'off';
+    if (leave && !leave.half) return 'leave';
+    if (['open', 'on_break'].includes(row?.status)) return 'live';
+    if (row?.missing_checkout) return 'unclear';
+    if (row?.short_minutes) return 'short';
+    if (row) return 'worked';
+
+    return absent ? 'absent' : leave ? 'leave' : 'empty';
+}
+
+/** What the colours of a month mean, in the order of its legend. Everything else has none. */
+export const DAY_KINDS = {
+    short: 'Less than a full day',
+    absent: 'No hours',
+    leave: 'Leave',
+    holiday: 'Holiday',
+    off: 'Day off',
+};
 
 const PUNCHES = {
     check_in: 'Checked in',

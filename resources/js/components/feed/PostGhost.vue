@@ -4,7 +4,7 @@
 
 <template>
     <div class="ghost" aria-hidden="true">
-        <Skeleton class="face" width="34px" height="34px" border-radius="50%" />
+        <Skeleton class="face" width="40px" height="40px" border-radius="36%" />
         <div><Skeleton width="34%" height="13px" /><Skeleton width="92%" height="13px" /><Skeleton width="70%" height="13px" /></div>
     </div>
 </template>
@@ -13,9 +13,10 @@
 .ghost {
     display: flex;
     gap: 12px;
-    padding: 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+    padding: 20px;
+    border-radius: var(--radius-lg);
+    background: var(--canvas);
+    box-shadow: var(--sheet);
 }
 
 .face.p-skeleton.p-component { flex: none; }

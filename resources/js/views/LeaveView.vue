@@ -10,14 +10,16 @@ import LeaveRequestDialog from '@/components/LeaveRequestDialog.vue';
 import AwayLine from '@/components/leave/AwayLine.vue';
 import LeaveBalances from '@/components/leave/LeaveBalances.vue';
 import LeavePeek from '@/components/leave/LeavePeek.vue';
+import OwnRequests from '@/components/leave/OwnRequests.vue';
 import UiBar from '@/components/ui/UiBar.vue';
 import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import UiPick from '@/components/ui/UiPick.vue';
 import UiSearch from '@/components/ui/UiSearch.vue';
 import UiSplit from '@/components/ui/UiSplit.vue';
 import UiState from '@/components/ui/UiState.vue';
 import UiStepper from '@/components/ui/UiStepper.vue';
-import { LEAVE_STATUS, LEAVE_TONES, leaveDates, payLabel } from '@/lib/leave';
+import { isOver, LEAVE_STATUS, LEAVE_TONES, leaveDates, payLabel } from '@/lib/leave';
 import { createPoll } from '@/lib/poll';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -47,15 +49,24 @@ const today = computed(() => isoDateInZone(office.workspace.timezone));
 
 /** The owner and admins have everyone's requests, an approver those of the people they decide for. */
 const decides = ref(office.manages);
-const tab = computed(() => (decides.value && route.query.tab === 'requests' ? 'requests' : 'mine'));
+const tab = computed(() => (route.query.tab === 'yours' || (decides.value && route.query.tab === 'requests') ? route.query.tab : 'mine'));
 const tabs = computed(() => [
     { value: 'mine', label: 'Your leave' },
-    { value: 'requests', label: office.manages ? 'Everyone’s requests' : 'Requests you decide on', count: data.value?.all.length },
+    { value: 'yours', label: 'Your requests', count: data.value?.mine.length },
+    ...(decides.value ? [{ value: 'requests', label: office.manages ? 'Everyone’s requests' : 'Requests you decide on', count: data.value?.all.length }] : []),
 ]);
+
+/** Your own that something still happens to: not decided, still to come, or going on. The next one first. */
+const ahead = computed(() => (data.value?.mine || []).filter((row) => !isOver(row, today.value)).toReversed());
+const approver = computed(() => (data.value?.approver && data.value.approver.id !== auth.user.id ? data.value.approver.name : ''));
+const own = ref('all');
+const ownListed = computed(() => (data.value?.mine || []).filter((row) => own.value === 'all' || row.status === own.value));
+/** Days of next year are counted in next year, so this year's table does not have them. */
+const nextYear = computed(() => year.value === thisYear && (data.value?.mine || []).some((row) => ['pending', 'approved'].includes(row.status) && Number(row.end_date.slice(0, 4)) > thisYear));
 
 /** The request that is open beside the list. A request has no ref, so it is not in the address. */
 const openId = ref(null);
-const opened = computed(() => (data.value?.[tab.value === 'mine' ? 'mine' : 'all'] || []).find((row) => row.id === openId.value) || null);
+const opened = computed(() => (data.value?.[tab.value === 'requests' ? 'all' : 'mine'] || []).find((row) => row.id === openId.value) || null);
 const rowClass = (row) => ({ 'is-open': row.id === openId.value });
 const pay = (row) => (row.status === 'approved' ? payLabel(row.paid_days, row.unpaid_days).replace(/^h/, 'H') : '');
 
@@ -136,7 +147,7 @@ function cancel(row) {
 <template>
     <UiSplit>
         <UiBar>
-            <UiSegment v-if="decides" :model-value="tab" :options="tabs" aria-label="Whose leave" @update:model-value="showTab" />
+            <UiSegment :model-value="tab" :options="tabs" aria-label="Whose leave" @update:model-value="showTab" />
             <template #end>
                 <UiStepper :label="String(year)" what="year" @step="(way) => { if (way < 0 || year <= thisYear) year += way; }" @now="year = thisYear" />
                 <Button label="Ask for leave" icon="pi pi-plus" :disabled="!data?.types.length" @click="asking = true" />
@@ -157,21 +168,16 @@ function cancel(row) {
                 <template v-else>The owner or an admin adds them in Settings.</template>
             </UiEmpty>
 
+            <div v-if="nextYear" class="part next"><UiNotice icon="pi pi-calendar">You have leave in {{ thisYear + 1 }}. Its days count in that year. <button type="button" class="text-link" @click="year = thisYear + 1">Show {{ thisYear + 1 }}</button></UiNotice></div>
+
             <section class="block" aria-labelledby="mine-title">
                 <header>
-                    <h2 id="mine-title" class="section-title">Your requests</h2>
-                    <p v-if="data.approver" class="muted">{{ data.approver.id === auth.user.id ? 'You decide on your own' : `${data.approver.name} decides` }}</p>
+                    <h2 id="mine-title" class="section-title">Asked for and coming up</h2>
+                    <p v-if="data.approver" class="muted">{{ approver ? `${approver} decides` : 'You decide on your own' }}</p>
+                    <button v-if="data.mine.length" type="button" class="text-link all" @click="showTab('yours')">All your requests</button>
                 </header>
-                <div v-if="data.mine.length" class="table-wrap">
-                    <DataTable :value="data.mine" data-key="id" class="opens" :row-class="rowClass" @row-click="openId = $event.data.id">
-                        <Column header="Dates"><template #body="{ data: row }"><button type="button" class="who" :aria-label="`${row.type}, ${leaveDates(row.start_date, row.end_date, row.half)}`" @click.stop="openId = row.id"><span class="two-lines"><strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}</strong><small class="narrow">{{ row.type }}</small></span></button></template></Column>
-                        <Column field="type" header="Type" class="roomy" header-class="roomy" />
-                        <Column header="Pay" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ pay(row) }}</template></Column>
-                        <Column header="Status"><template #body="{ data: row }"><UiState :tone="LEAVE_TONES[row.status]">{{ LEAVE_STATUS[row.status].label }}</UiState></template></Column>
-                        <Column header="" class="num roomy" header-class="roomy"><template #body="{ data: row }"><Button v-if="row.can_cancel" :aria-label="`${row.status === 'pending' ? 'Withdraw' : 'Cancel'} ${leaveDates(row.start_date, row.end_date, row.half)}`" :label="row.status === 'pending' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" @click.stop="cancel(row)" /></template></Column>
-                    </DataTable>
-                </div>
-                <UiEmpty v-else icon="pi pi-calendar">You have not asked for leave in {{ year }}.</UiEmpty>
+                <OwnRequests v-if="ahead.length" :rows="ahead" :today="today" :approver="approver" :open-id="openId" @open="(id) => openId = id" @cancel="cancel" />
+                <UiEmpty v-else icon="pi pi-calendar">Nothing is waiting for a decision or still to come.</UiEmpty>
             </section>
 
             <section class="block" aria-labelledby="away-title">
@@ -179,6 +185,17 @@ function cancel(row) {
                 <div v-if="away.length" class="lines"><AwayLine :rows="away" :person-of="person" :today="today" /></div>
                 <UiEmpty v-else icon="pi pi-users">Nobody has leave coming up.</UiEmpty>
             </section>
+        </template>
+
+        <template v-else-if="tab === 'yours'">
+            <UiBar v-if="data.mine.length > 1">
+                <UiPick v-model="own" label="Status" :options="statuses" none="all" />
+                <span class="count-note">{{ ownListed.length }} {{ ownListed.length === 1 ? 'request' : 'requests' }}</span>
+            </UiBar>
+            <OwnRequests v-if="ownListed.length" :rows="ownListed" :today="today" :approver="approver" :open-id="openId" @open="(id) => openId = id" @cancel="cancel" />
+            <UiEmpty v-else kind="state" icon="pi pi-calendar" :title="data.mine.length ? 'No requests with this status' : `You have not asked for leave in ${year}`">
+                <template #action><Button v-if="!data.mine.length && data.types.length" label="Ask for leave" severity="secondary" @click="asking = true" /></template>
+            </UiEmpty>
         </template>
 
         <template v-else>
@@ -204,7 +221,7 @@ function cancel(row) {
         </template>
 
         <template v-if="opened" #peek>
-            <LeavePeek :key="opened.id" :request="opened" :mine="tab === 'mine'" @close="openId = null" @review="deciding = opened" @cancel="cancel(opened)" />
+            <LeavePeek :key="opened.id" :request="opened" :mine="tab !== 'requests'" :today="today" :approver="approver" @close="openId = null" @review="deciding = opened" @cancel="cancel(opened)" />
         </template>
     </UiSplit>
 
@@ -215,6 +232,7 @@ function cancel(row) {
 <style scoped>
 .part { padding: 0 var(--edge) 14px; }
 
+.next { padding: 14px var(--edge) 0; }
 .block { margin-top: 28px; }
 
 .block > header {
@@ -223,6 +241,8 @@ function cancel(row) {
     gap: 12px;
     padding: 0 var(--edge) 10px;
 }
+
+.all { margin-left: auto; }
 
 .block > .empty-mini { padding-inline: var(--edge); border-top: 1px solid var(--line); }
 
@@ -234,6 +254,9 @@ function cancel(row) {
 .narrow { display: none; }
 
 @media (max-width: 700px) {
+    /* Who decides is under each request, too. */
+    .block > header:has(.all) .muted { display: none; }
+    .all { white-space: nowrap; }
     :deep(.roomy) { display: none; }
     .who:has(.two-lines) { min-width: 132px; }
     .narrow { display: block; }

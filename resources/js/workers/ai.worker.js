@@ -13,6 +13,8 @@
  * worker is the only way to give the memory back.
  */
 
+import { isBroken } from '../lib/aiText.js';
+
 const FALLBACK_MODEL = {
     id: 'onnx-community/SmolLM2-360M-Instruct-ONNX',
     label: 'SmolLM2 360M',
@@ -110,20 +112,18 @@ async function webgpuDtype() {
 }
 
 /**
- * Compile the WebGPU shaders and kernels with a one-token run so the user's first
- * real summary or draft does not pay the compilation cost.
+ * Compiles the WebGPU shaders with a few words, so the first real answer does not wait for it, and looks at what
+ * came out: on some graphics chips a model loads and then writes one character over and over.
  */
-async function warmUp(pipeline) {
-    try {
-        await pipeline(
-            [
-                { role: 'system', content: 'Reply with OK.' },
-                { role: 'user', content: 'ping' },
-            ],
-            { max_new_tokens: 1, do_sample: false },
-        );
-    } catch {
-        /* warm-up is best effort */
+async function tryOut(pipeline) {
+    const output = await pipeline(
+        [{ role: 'user', content: 'Say in one sentence what a calendar is for.' }],
+        { max_new_tokens: 14, do_sample: false },
+    );
+    const text = String(output?.[0]?.generated_text?.at?.(-1)?.content || '');
+
+    if (isBroken(text)) {
+        throw new Error('This model does not work on the graphics chip of this device.');
     }
 }
 
@@ -171,14 +171,14 @@ async function buildPipeline() {
         statusText: `Loading ${active.modelLabel} on this device…`,
     });
 
-    activePipeline = await transformers.pipeline('text-generation', active.modelId, options);
-
-    post({ type: 'download-complete' });
+    const pipeline = await transformers.pipeline('text-generation', active.modelId, options);
 
     if (active.device === 'webgpu') {
-        // Fire and forget: generation calls queue behind it, but the badge turns ready now.
-        warmUp(activePipeline);
+        await tryOut(pipeline);
     }
+
+    activePipeline = pipeline;
+    post({ type: 'download-complete' });
 
     return activePipeline;
 }
@@ -204,7 +204,7 @@ async function disposePipeline() {
 function clampTokens(value) {
     const tokens = Number(value) || 220;
 
-    return Math.max(32, Math.min(512, Math.round(tokens)));
+    return Math.max(32, Math.min(900, Math.round(tokens)));
 }
 
 async function generate({ requestId, messages, maxNewTokens, maxChars }) {
@@ -215,7 +215,8 @@ async function generate({ requestId, messages, maxNewTokens, maxChars }) {
         const content = String(message?.content ?? '');
         const bounded = content.length > cap ? content.slice(content.length - cap) : content;
 
-        return { role: message?.role === 'system' ? 'system' : 'user', content: bounded };
+        // Examples are turns of the model itself: as words of the person it would answer them.
+        return { role: ['system', 'assistant'].includes(message?.role) ? message.role : 'user', content: bounded };
     });
 
     let streamed = '';
@@ -235,6 +236,10 @@ async function generate({ requestId, messages, maxNewTokens, maxChars }) {
     const output = await pipeline(trimmed, {
         max_new_tokens: clampTokens(maxNewTokens),
         do_sample: false,
+        // Small models fall into repeating a line. More than this and they avoid the names they were given.
+        repetition_penalty: 1.05,
+        // Of a model that can think first: the answer at once.
+        tokenizer_encode_kwargs: { enable_thinking: false },
         streamer,
     });
 

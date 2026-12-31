@@ -74,7 +74,7 @@ const axis = computed(() => axisOf({ start: clockMinutes(props.today?.work_start
                 </div>
                 <div v-if="leave" class="figure">
                     <span>{{ leave.name }} left</span>
-                    <strong>{{ leftLabel(leave).replace(/ left$/, '') }}<small v-if="leave.pending">, {{ leave.pending }} waiting</small></strong>
+                    <strong>{{ leftLabel(leave).replace(/ left$/, '') }}<small v-if="leave.pending">, {{ leave.pending }} pending</small></strong>
                     <UiTicks v-if="leave.remaining > 0" :amount="leave.remaining" :whole="leave.quota + leave.carried" :most="24" />
                 </div>
             </div>

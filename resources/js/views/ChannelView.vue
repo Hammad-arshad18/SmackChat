@@ -96,6 +96,8 @@ const arriving = ref(new Set());
 const channelSummary = ref('');
 const channelSummaryOpen = ref(true);
 const channelSummaryBusy = ref(false);
+/** How many messages it is of, and whether it quotes them. */
+const channelSummaryRead = ref(null);
 const threadSummary = ref('');
 const threadSummaryOpen = ref(true);
 const threadSummaryBusy = ref(false);
@@ -196,10 +198,8 @@ const channelAiMessages = computed(() => messages.value
     .slice(-60)
     .filter((item) => messagePlainForAi(item))
     .slice(-30)
-    .map((item) => ({
-        name: item.user?.name || (item.system_type ? 'System' : 'Someone'),
-        text: messagePlainForAi(item),
-    })));
+    .filter((item) => !item.system_type)
+    .map((item) => ({ name: item.user?.name || 'Someone', text: messagePlainForAi(item) })));
 const threadContextMessages = computed(() => threadAiMessages.value.slice(-30).map((item) => ({
     name: item.user?.name || (item.system_type ? 'System' : 'Someone'),
     text: item.text,
@@ -605,6 +605,16 @@ watch(threadFingerprint, (fingerprint, previous) => {
     }
 });
 
+/** When a message was written, for the AI to read. */
+const summaryTime = (message) => (message.created_at ? new Intl.DateTimeFormat('en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(message.created_at)) : '');
+/** Says what the summary is of, so nobody takes it for the whole conversation. */
+const channelSummaryNote = computed(() => {
+    const read = channelSummaryRead.value;
+    if (!read) return '';
+
+    return `${read.quoted ? 'The messages that matter most, as they were written' : 'Made on this device'}, from ${read.messages === 1 ? '1 message' : `the last ${read.messages} messages`}. Not sent anywhere.`;
+});
+
 async function summarizeChannel() {
     if (channelSummaryBusy.value) {
         return;
@@ -640,8 +650,9 @@ async function summarizeChannel() {
 
         const result = await summarizeMessagesLocally(
             payload,
-            { type: 'key-points', length: 'short' },
+            { when: summaryTime },
             {
+                onRead: (read) => { channelSummaryRead.value = read; },
                 onChunk: (chunk) => {
                     if (token === channelSummaryRun) {
                         channelSummary.value = chunk;
@@ -712,7 +723,7 @@ async function summarizeThread({ force = false } = {}) {
     try {
         const result = await summarizeMessagesLocally(
             threadAiMessages.value,
-            { type: 'key-points', length: 'short' },
+            { when: summaryTime },
             {
                 onChunk: (chunk) => {
                     if (token === threadSummaryRun) {
@@ -1330,7 +1341,8 @@ onBeforeUnmount(() => {
                             v-if="channelSummaryBusy || channelSummary"
                             v-model:open="channelSummaryOpen"
                             title="What was said lately"
-                            :html="formatAiMarkdown(channelSummary)"
+                            :note="channelSummaryNote"
+                            :html="channelSummary ? formatAiMarkdown(channelSummary) : ''"
                             :busy="channelSummaryBusy"
                             waiting="Reading the last messages."
                             @close="dismissChannelSummary"
@@ -1459,7 +1471,7 @@ onBeforeUnmount(() => {
                         class="thread-summary"
                         title="This thread in short"
                         :note="threadSummary && !threadSummaryBusy ? `${threadSummaryFromCache ? 'Saved on this device' : 'Just made'}. It stays until a new reply.` : ''"
-                        :html="formatAiMarkdown(threadSummary)"
+                        :html="threadSummary ? formatAiMarkdown(threadSummary) : ''"
                         :busy="threadSummaryBusy"
                         waiting="Reading the replies."
                         :can-refresh="Boolean(threadSummary) && !threadSummaryBusy"

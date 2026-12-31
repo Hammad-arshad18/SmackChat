@@ -15,7 +15,7 @@ import UiPeek from '@/components/ui/UiPeek.vue';
 import UiState from '@/components/ui/UiState.vue';
 import { dayState, nextDate, officeClock, officeMoment, punchLabel } from '@/lib/attendance';
 import { useOfficeStore } from '@/stores/office';
-import { formatClock, formatFullDay, isoDateInZone } from '@/time';
+import { formatClock, formatFullDay, isoDateInZone, minutesLabel } from '@/time';
 
 const props = defineProps({
     date: { type: String, required: true },
@@ -25,6 +25,9 @@ const props = defineProps({
     name: { type: String, default: '' },
     // { type, half, pay } on a day without a row.
     leave: { type: Object, default: null },
+    // What the date is (dayKind) and what it is for the office. Only where the month of it is loaded.
+    kind: { type: String, default: '' },
+    officeDay: { type: Object, default: null },
     loading: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close', 'changed']);
@@ -124,6 +127,7 @@ const facts = computed(() => {
         { label: 'Out', value: row.check_out_at ? formatClock(row.check_out_at) : row.missing_checkout ? 'No check-out' : 'Still open' },
         { label: 'Breaks', value: row.break_label },
         { label: 'Overtime', value: row.overtime_label || '0m' },
+        row.short_minutes && { label: 'Less than a full day', value: minutesLabel(row.short_minutes) },
         off.value && { label: 'Leave', value: `${off.value.type}${off.value.half ? `, ${off.value.half}` : ''} (${off.value.pay})` },
         { label: 'Holiday', value: row.holiday_name },
         row.non_working_day && { label: 'Day', value: 'Off day' },
@@ -195,7 +199,8 @@ const facts = computed(() => {
 
         <template v-else-if="!loading">
             <section v-if="off" class="peek-part"><UiFacts :items="[{ label: 'Leave', value: off.type }, { label: 'How much', value: off.half ? `The ${off.half}` : 'The whole day' }, { label: 'Pay', value: off.pay }]" /></section>
-            <UiEmpty v-else icon="pi pi-clock">No hours on this day.</UiEmpty>
+            <section v-else-if="officeDay && !officeDay.working" class="peek-part"><UiFacts :items="[{ label: officeDay.holiday ? 'Holiday' : 'Day', value: officeDay.holiday || 'Day off' }]" /></section>
+            <UiEmpty v-else icon="pi pi-clock">{{ kind === 'absent' ? 'A working day without hours or leave.' : 'No hours on this day.' }}</UiEmpty>
         </template>
     </UiPeek>
 </template>

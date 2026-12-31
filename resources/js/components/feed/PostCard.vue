@@ -7,6 +7,8 @@ import FeedEditor from '@/components/feed/FeedEditor.vue';
 import MessageBody from '@/components/MessageBody.vue';
 import PostComments from '@/components/feed/PostComments.vue';
 import PostFiles from '@/components/feed/PostFiles.vue';
+import UiFaces from '@/components/ui/UiFaces.vue';
+import { isLong, isShort, reactedBy } from '@/lib/feed';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
 import { formatFullDay, timeAgo } from '@/time';
@@ -17,6 +19,8 @@ const props = defineProps({
     post: { type: Object, required: true },
     /** Opened by a link to it: its comments are there from the start. */
     open: { type: Boolean, default: false },
+    /** Under its line among the pinned posts: a part of that sheet, not one of its own. */
+    inside: { type: Boolean, default: false },
 });
 /** `pick` asks the page for its emoji picker, which all cards share. */
 const emit = defineEmits(['pick']);
@@ -40,6 +44,12 @@ const LIKE = '👍';
 const likes = computed(() => props.post.reactions.find((reaction) => reaction.emoji === LIKE));
 const liked = computed(() => Boolean(likes.value?.mine));
 const others = computed(() => props.post.reactions.filter((reaction) => reaction.emoji !== LIKE));
+/** A long text is folded in the feed. Opened by itself, or while it is edited, it is whole. */
+const unfolded = ref(false);
+const folded = computed(() => !props.open && !unfolded.value && isLong(props.post));
+const short = computed(() => isShort(props.post));
+/** The people behind the reactions, as far as they are still here. */
+const fans = computed(() => reactedBy(props.post.reactions).map((id) => office.members.find((person) => person.id === id)).filter(Boolean));
 const role = computed(() => office.members.find((person) => person.id === props.post.author.id)?.title || '');
 const countLabel = computed(() => (props.post.comments_count === 1 ? '1 comment' : `${props.post.comments_count} comments`));
 /** Everyone who gave it, for a pointer that rests on it and for a screen reader. */
@@ -107,17 +117,14 @@ async function toggleComments() {
 </script>
 
 <template>
-    <article class="post" :aria-label="`Post of ${post.author.name}`">
+    <article class="post" :class="{ inside }" :aria-label="`Post of ${post.author.name}`">
         <header>
             <PersonAvatar :person="post.author" class="face" />
             <div class="author">
-                <p>
-                    <strong>{{ post.author.name }}</strong>
-                    <time :datetime="post.created_at" :title="formatFullDay(post.created_at)">{{ timeAgo(post.created_at) }}<template v-if="post.edited_at">, edited</template></time>
-                </p>
-                <small v-if="role">{{ role }}</small>
+                <strong>{{ post.author.name }}</strong>
+                <small><template v-if="role">{{ role }}, </template><time :datetime="post.created_at" :title="formatFullDay(post.created_at)">{{ timeAgo(post.created_at) }}</time><template v-if="post.edited_at">, edited</template></small>
             </div>
-            <span v-if="post.pinned_at" class="pin"><i class="pi pi-thumbtack" aria-hidden="true" /> Pinned</span>
+            <span v-if="post.pinned_at && !inside" class="pin"><i class="pi pi-thumbtack" aria-hidden="true" /> Pinned</span>
             <button type="button" class="icon-btn" aria-label="More about this post" aria-haspopup="true" @click="(event) => menu.toggle(event)"><i class="pi pi-ellipsis-h" aria-hidden="true" /></button>
             <Menu ref="menu" :model="actions" popup />
         </header>
@@ -129,9 +136,12 @@ async function toggleComments() {
                 <Button label="Save" type="submit" :loading="busy" />
             </div>
         </form>
-        <div v-else-if="post.document" class="feed-body"><MessageBody :node="post.document" /></div>
+        <div v-else-if="post.document" class="words">
+            <div class="feed-body" :class="{ short, folded }"><MessageBody :node="post.document" /></div>
+            <button v-if="folded" type="button" class="text-link" @click="unfolded = true">Show all of it</button>
+        </div>
 
-        <PostFiles v-if="post.files.length" :files="post.files" :slug="office.slug" :post="post" />
+        <PostFiles v-if="post.files.length" :files="post.files" :slug="office.slug" :post="post" wide />
 
         <footer v-if="settings.reactions || settings.comments || post.reactions.length || post.comments_count">
             <button
@@ -161,8 +171,11 @@ async function toggleComments() {
             >
                 <span aria-hidden="true">{{ reaction.emoji }}</span> {{ reaction.count }}
             </button>
-            <button v-if="settings.reactions" type="button" class="chip" aria-label="React" title="React" aria-haspopup="dialog" @click="(event) => emit('pick', event, post)"><i class="pi pi-face-smile" aria-hidden="true" /></button>
-            <button v-if="settings.comments || post.comments_count" type="button" class="text-link" :aria-expanded="showComments" @click="toggleComments">{{ post.comments_count ? countLabel : 'Comment' }}</button>
+            <button v-if="settings.reactions" type="button" class="chip add" aria-label="React with another emoji" title="React with another emoji" aria-haspopup="dialog" @click="(event) => emit('pick', event, post)"><i class="pi pi-face-smile" aria-hidden="true" /></button>
+            <span class="end">
+                <UiFaces v-if="fans.length > 1" :people="fans" :most="3" />
+                <button v-if="settings.comments || post.comments_count" type="button" class="chip" :class="{ on: showComments }" :aria-expanded="showComments" @click="toggleComments"><i class="pi pi-comment" aria-hidden="true" /> {{ post.comments_count ? countLabel : 'Comment' }}</button>
+            </span>
         </footer>
 
         <PostComments v-if="showComments" ref="comments" :post="post" />
@@ -171,13 +184,21 @@ async function toggleComments() {
 
 <style scoped>
 .post {
+    --pad: 20px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 14px 16px 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+    gap: 14px;
+    overflow: hidden;
+    padding: 18px var(--pad) 14px;
+    border-radius: var(--radius-lg);
+    background: var(--canvas);
+    box-shadow: var(--sheet);
+}
+
+.post.inside {
+    padding-top: 4px;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 header {
@@ -188,85 +209,117 @@ header {
 }
 
 .face.p-avatar.p-component {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
 }
 
 .author {
+    display: grid;
     flex: 1;
+    gap: 1px;
     min-width: 0;
-}
-
-.author p {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 8px;
 }
 
 .author strong {
     color: var(--ink);
+    font-size: var(--type-md);
+    font-weight: 600;
+    letter-spacing: -0.01em;
     overflow-wrap: anywhere;
 }
 
-.author :is(time, small) { color: var(--muted); }
+.author small { color: var(--muted); font-size: var(--type-sm); }
 
 .pin {
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: 5px;
-    color: var(--muted);
+    color: var(--primary);
     font-size: var(--type-sm);
+    font-weight: 500;
 }
 
 .pin .pi { font-size: 14px; }
+
+.words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 8px;
+}
+
+.words > .feed-body { width: 100%; font-size: 15px; line-height: 1.55; }
+
+/* Only said: the words are the post. */
+.words > .short {
+    padding-block: 2px;
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 450;
+    letter-spacing: -0.02em;
+    line-height: 1.38;
+    text-wrap: pretty;
+}
+
+.folded {
+    max-height: 15.5em;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 70%, transparent);
+}
 
 footer {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    margin-inline: -4px;
+}
+
+.end {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
 }
 
 .chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
-    padding: 0 9px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
+    height: 32px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--surface-2);
+    color: var(--muted-strong);
+    font: inherit;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
-    transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
+    transition: background var(--motion-fast) ease, color var(--motion-fast) ease, scale var(--motion-base) var(--curve-spring);
 }
 
-.chip .pi {
-    color: var(--muted);
-    font-size: 15px;
-}
-
+.chip .pi { color: inherit; font-size: 15px; }
 .chip:hover:not(:disabled) { background: var(--hover-strong); }
+.chip:active:not(:disabled) { scale: 0.95; }
 .chip:disabled { cursor: default; }
+.chip.add { padding: 0 9px; }
 
 .chip.on {
-    border-color: var(--primary);
     background: var(--primary-soft);
     color: var(--primary);
 }
 
-.chip.on .pi { color: inherit; }
-
-footer > .text-link {
-    height: 28px;
-    margin-left: 8px;
+@container post (max-width: 560px) {
+    .post { --pad: 16px; padding-top: 16px; }
+    .words > .short { font-size: 18px; }
+    .end :deep(.faces) { display: none; }
 }
 
 @media (pointer: coarse) {
-    .chip,
-    footer > .text-link { height: 38px; padding: 0 12px; }
+    .chip { height: 38px; border-radius: 19px; }
 }
+
+.reduce-motion .chip { transition: none; }
 </style>

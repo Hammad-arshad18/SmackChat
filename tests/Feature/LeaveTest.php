@@ -65,6 +65,40 @@ class LeaveTest extends TestCase
         $this->assertBalance(['used' => 3, 'pending' => 0, 'remaining' => 17]);
     }
 
+    public function test_approved_days_wait_until_they_have_been_and_are_then_used(): void
+    {
+        $type = $this->type(['quota_days' => 20]);
+        $id = $this->ask($type, '2027-03-04', '2027-03-09')->assertCreated()->assertJsonPath('request.days', 4)->json('request.id');
+        $this->assertBalance(['taken' => 0, 'upcoming' => 0, 'pending' => 4, 'remaining' => 20]);
+
+        // Approved: off the balance at once, and still to come.
+        $this->approve($id)->assertOk()->assertJsonPath('request.days', 4)->assertJsonPath('request.taken_days', 0);
+        $this->assertBalance(['taken' => 0, 'upcoming' => 4, 'used' => 4, 'pending' => 0, 'remaining' => 16]);
+
+        // Friday, the second day of it. Today counts as used.
+        $this->travelTo(Carbon::parse('2027-03-05 10:00', 'Asia/Dubai')->utc());
+        $this->assertBalance(['taken' => 2, 'upcoming' => 2, 'used' => 4, 'remaining' => 16]);
+        $this->actingAs($this->worker)->getJson($this->url('leave'))->assertJsonPath('mine.0.taken_days', 2);
+
+        $this->travelTo(Carbon::parse('2027-03-10 10:00', 'Asia/Dubai')->utc());
+        $this->assertBalance(['taken' => 4, 'upcoming' => 0, 'used' => 4, 'remaining' => 16]);
+    }
+
+    public function test_people_find_their_leave_of_next_year_among_their_requests(): void
+    {
+        $type = $this->type();
+        $this->travelTo(Carbon::parse('2027-12-30 10:00', 'Asia/Dubai')->utc());
+        $id = $this->ask($type, '2028-01-10', '2028-01-12')->assertCreated()->json('request.id');
+
+        $this->actingAs($this->worker)->getJson($this->url('leave'))->assertOk()
+            ->assertJsonPath('mine.0.id', $id)
+            ->assertJsonPath('mine.0.status', 'pending')
+            // Its days belong to the year they are in.
+            ->assertJsonPath('balances.0.pending', 0);
+        $this->actingAs($this->worker)->getJson($this->url('leave?year=2028'))->assertJsonPath('mine.0.id', $id)->assertJsonPath('balances.0.pending', 3);
+        $this->actingAs($this->lead)->getJson($this->url('leave'))->assertJsonCount(0, 'mine');
+    }
+
     public function test_a_calendar_type_counts_every_day(): void
     {
         $id = $this->ask($this->type(['counting' => 'calendar']), '2027-03-04', '2027-03-09')->assertCreated()->json('request.id');

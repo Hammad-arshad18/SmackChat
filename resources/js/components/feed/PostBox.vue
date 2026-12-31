@@ -9,6 +9,7 @@ import { documentText, postBlock, scheduleLabel } from '@/lib/feed';
 import { sizeLabel } from '@/lib/files';
 import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
 import { prepare } from '@/pictures';
+import { useAuthStore } from '@/stores/auth';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -20,6 +21,7 @@ import { useToast } from '@/toast';
 const SUPPORTED = 'The feed takes pictures, PDFs, Word, Excel and PowerPoint documents, and text and CSV files.';
 const AT_ONCE = 2;
 
+const auth = useAuthStore();
 const office = useOfficeStore();
 const feed = useFeedStore();
 const toast = useToast();
@@ -212,13 +214,15 @@ onMounted(() => window.addEventListener('pagehide', leave));
 
 <template>
     <section
+        class="make"
         aria-label="Make a post"
         @dragover.prevent="dragging = true"
         @dragleave.self="dragging = false"
         @drop="dropped"
         @paste="pasted"
     >
-        <FeedEditor v-model="words" class="box" :class="{ dragging }" label="Your post" placeholder="Write a post" @files="add">
+        <PersonAvatar :person="auth.user" class="me" />
+        <FeedEditor v-model="words" class="box" :class="{ dragging }" label="Your post" placeholder="What should everyone know?" @files="add">
             <ul v-if="files.length" class="files">
                 <li v-for="item in files" :key="item.key" :class="item.status">
                     <img v-if="item.preview" :src="item.preview" alt="">
@@ -240,8 +244,8 @@ onMounted(() => window.addEventListener('pagehide', leave));
 
             <template #start>
                 <input ref="chooser" type="file" class="sr-only" multiple :accept="accept" tabindex="-1" aria-hidden="true" @change="chosen">
-                <button type="button" class="icon-btn" aria-label="Add pictures" v-tooltip.bottom="'Pictures'" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-image" aria-hidden="true" /></button>
-                <button type="button" class="icon-btn" aria-label="Add documents" v-tooltip.bottom="'Documents'" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-paperclip" aria-hidden="true" /></button>
+                <button type="button" class="icon-btn add" title="Pictures" aria-label="Add pictures" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-image" aria-hidden="true" /><span>Pictures</span></button>
+                <button type="button" class="icon-btn add" title="Documents" aria-label="Add documents" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-paperclip" aria-hidden="true" /><span>Documents</span></button>
             </template>
             <template #end>
                 <div class="send">
@@ -256,14 +260,46 @@ onMounted(() => window.addEventListener('pagehide', leave));
 </template>
 
 <style scoped>
+.make { position: relative; }
+
+.me.p-avatar.p-component {
+    position: absolute;
+    top: 16px;
+    left: 20px;
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+}
+
+.box {
+    border-color: transparent;
+    border-radius: var(--radius-lg);
+    background: var(--canvas);
+    box-shadow: var(--sheet);
+}
+
 .box.dragging { border: 1px dashed var(--primary); }
+
+.box :deep(.words .ProseMirror) {
+    min-height: 68px;
+    padding: 25px 20px 8px 72px;
+    font-size: 15px;
+}
+
+.box.active :deep(.words .ProseMirror) { min-height: 112px; }
+.box :deep(.row) { padding: 8px 12px 12px; }
+
+/* With their names until someone writes. Then the tools need the room. */
+.icon-btn.add { display: inline-flex; align-items: center; justify-content: center; width: auto; gap: 7px; padding: 0 11px; font-weight: 500; }
+.box.active .icon-btn.add { width: 30px; padding: 0; }
+.box.active .icon-btn.add span { display: none; }
 
 .files {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
     gap: 8px;
     margin: 0;
-    padding: 6px 14px;
+    padding: 6px 20px;
     list-style: none;
 }
 
@@ -304,7 +340,7 @@ onMounted(() => window.addEventListener('pagehide', leave));
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 12px;
-    padding: 4px 14px;
+    padding: 4px 20px;
     color: var(--muted);
 }
 
@@ -340,7 +376,13 @@ onMounted(() => window.addEventListener('pagehide', leave));
     cursor: default;
 }
 
+@container post (max-width: 560px) {
+    .me.p-avatar.p-component { left: 16px; }
+    .box :deep(.words .ProseMirror) { padding: 24px 16px 8px 66px; font-size: 16px; }
+}
+
 @media (pointer: coarse) {
+    .box.active .icon-btn.add { width: 38px; }
     .send > .p-button.p-component:last-child { width: 36px; }
 }
 </style>

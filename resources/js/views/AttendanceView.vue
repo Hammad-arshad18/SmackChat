@@ -15,9 +15,10 @@ import UiSplit from '@/components/ui/UiSplit.vue';
 import UiStat from '@/components/ui/UiStat.vue';
 import UiStats from '@/components/ui/UiStats.vue';
 import UiStepper from '@/components/ui/UiStepper.vue';
+import { dayKind } from '@/lib/attendance';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { averageWorkdayMinutes, currentMonth, formatFullDay, formatMonth, isoDate, isoDateInZone, minutesLabel, shiftMonth, wallClockLabel } from '@/time';
+import { averageWorkdayMinutes, currentMonth, formatFullDay, formatMonth, isoDateInZone, minutesLabel, shiftMonth, wallClockLabel } from '@/time';
 
 const route = useRoute();
 const router = useRouter();
@@ -34,6 +35,9 @@ const scope = ref(auth.user.id);
 const rows = ref([]);
 /** Approved leave days of the month. They have no row of their own unless someone worked. */
 const leave = ref([]);
+/** What each date of the month is for the office, and the working days this person missed (`{ date: how much }`). */
+const officeDays = ref([]);
+const absent = ref({});
 /** The whole team's month, added up by the server. Only asked for when it is shown. */
 const team = ref(null);
 /** People who left and still have days here. */
@@ -66,7 +70,7 @@ const people = computed(() => (manager.value ? [...office.members, ...former.val
 const everyone = computed(() => scope.value === EVERYONE);
 const scopeOptions = computed(() => [{ id: EVERYONE, name: 'Everyone' }, ...people.value]);
 const today = computed(() => isoDateInZone(office.workspace.timezone));
-const fullDay = computed(() => office.workspace.standard_day_minutes || 480);
+const fullDay = computed(() => office.workspace.standard_officeDayminutes || 480);
 const minutesOf = (row) => row.counted_minutes ?? row.work_minutes ?? 0;
 const sum = (list, value) => list.reduce((total, entry) => total + value(entry), 0);
 
@@ -114,6 +118,19 @@ const scopeLeave = computed(() => (everyone.value ? team.value?.leave || [] : le
 
 const nameFor = (id) => people.value.find((person) => person.id === id)?.name || 'Former teammate';
 
+/** The word in a day that is not an ordinary one. */
+function dayLabel(kind, { row, off, day }) {
+    if (row?.needs_review) return 'Needs review';
+    if (kind === 'holiday') return day.holiday;
+    if (kind === 'off') return 'Day off';
+    if (kind === 'leave') return off.type;
+    if (kind === 'unclear') return 'No check-out';
+    if (kind === 'absent') return 'No hours';
+    if (kind === 'short') return `${minutesLabel(row.short_minutes)} short`;
+
+    return off ? `${off.type}, ${off.half}` : '';
+}
+
 /** One person: the type and the pay. Everyone: who. */
 function leaveText(offs) {
     if (!offs.length) return '';
@@ -136,20 +153,28 @@ const calendar = computed(() => {
         const total = everyone.value ? team.value?.dates.find((entry) => entry.date === date) : null;
         const offs = scopeLeave.value.filter((off) => off.date === date);
         const minutes = row ? minutesOf(row) : total?.worked || 0;
+        const officeDay = officeDays.value.find((entry) => entry.date === date) || null;
+        const off = everyone.value ? null : offs[0] || null;
+        const kind = dayKind({ row, leave: off, day: officeDay, absent: Boolean(absent.value[date]) });
+        const short = total?.short || 0;
+        const label = dayLabel(kind, { row, off, day: officeDay }) || (short ? `${short} short` : '');
         const hours = total?.people ? `${total.people} ${total.people === 1 ? 'person' : 'people'}, ${minutesLabel(minutes)}` : minutes ? minutesLabel(minutes) : '';
         cells.push({
             date,
             day,
             minutes,
+            kind,
+            label,
+            full: officeDay?.minutes,
+            // Of one person the server says it: half a day of leave makes a full day shorter.
+            overtime: row ? row.overtime_minutes || 0 : undefined,
             row,
-            // Everyone's month is about hours; a single person's shows their days off.
-            leave: !everyone.value && offs.length ? { label: offs[0].type, half: offs[0].half } : null,
             attention: Boolean(row?.needs_review || row?.missing_checkout),
             people: total?.people || 0,
-            text: [formatFullDay(date), hours || (offs.length ? '' : 'No hours'), leaveText(offs), row?.needs_review ? 'Needs review' : row?.missing_checkout ? 'No check-out' : ''].filter(Boolean).join(', '),
+            short,
+            text: [formatFullDay(date), hours || (offs.length || ['off', 'holiday'].includes(kind) ? '' : 'No hours'), leaveText(offs), short ? `${short} with less than a full day` : ['leave', 'absent'].includes(kind) || label.startsWith(off?.type) ? '' : label].filter(Boolean).join(', '),
             live: ['open', 'on_break'].includes(row?.status),
-            weekend: [0, 6].includes(new Date(`${date}T12:00:00`).getDay()),
-            today: date === isoDate(),
+            today: date === today.value,
         });
     }
 
@@ -271,6 +296,8 @@ async function load({ quiet = false } = {}) {
     if (!silent) {
         rows.value = [];
         leave.value = [];
+        absent.value = {};
+        officeDays.value = [];
         team.value = null;
     }
     try {
@@ -279,9 +306,12 @@ async function load({ quiet = false } = {}) {
             : await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value, user_id: scope.value } });
         // Another person or month was chosen while this one was on its way.
         if (mine !== asked) return;
+        officeDays.value = data.calendar;
         if (totals) {
             team.value = data;
+            absent.value = {};
         } else {
+            absent.value = data.absent;
             rows.value = data.rows;
             leave.value = data.leave;
         }
@@ -412,7 +442,7 @@ function selectPerson(personId) {
 
         <template v-if="opened" #peek>
             <TeamDay v-if="opened.id === EVERYONE" :key="opened.date" :date="opened.date" :people="openedCell?.people" :minutes="openedCell?.minutes" :away="awayOn" @close="openDay(null)" @ledger="showInLedger" />
-            <DayPeek v-else :key="`${opened.id}-${opened.date}`" :date="opened.date" :row="openedRow" :person="memberFor(opened.id)" :name="openedRow?.user_name || (opened.id === auth.user.id ? auth.user.name : nameFor(opened.id))" :leave="openedLeave" :loading="loading" @close="openDay(null)" @changed="refresh" />
+            <DayPeek v-else :key="`${opened.id}-${opened.date}`" :date="opened.date" :row="openedRow" :person="memberFor(opened.id)" :name="openedRow?.user_name || (opened.id === auth.user.id ? auth.user.name : nameFor(opened.id))" :leave="openedLeave" :kind="openedCell?.kind" :office-day="officeDays.find((entry) => entry.date === opened.date)" :loading="loading" @close="openDay(null)" @changed="refresh" />
         </template>
     </UiSplit>
 </template>

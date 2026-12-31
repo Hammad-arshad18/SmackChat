@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dayState, nextDate, officeClock, officeMoment } from './attendance.js';
+import { dayKind, dayState, nextDate, officeClock, officeMoment } from './attendance.js';
 import { punchesOf } from './floor.js';
 
 test('the worst news about a day comes first', () => {
@@ -8,7 +8,29 @@ test('the worst news about a day comes first', () => {
     assert.equal(dayState({ status: 'completed', missing_checkout: true }).label, 'No check-out');
     assert.equal(dayState({ status: 'completed', provisional: true }).label, 'Out');
     assert.deepEqual(dayState({ status: 'completed' }), { label: 'Complete', tone: 'in' });
+    assert.equal(dayState({ status: 'completed', short_minutes: 90 }).label, 'Short day');
+    assert.equal(dayState({ status: 'completed', short_minutes: 90, provisional: true }).label, 'Out');
     assert.equal(dayState({ status: 'nothing' }).label, 'Not started');
+});
+
+test('a date has the colour of what it was', () => {
+    const work = { working: true, holiday: null };
+    const done = { status: 'completed', short_minutes: 0 };
+
+    assert.equal(dayKind({ day: work, row: done }), 'worked');
+    assert.equal(dayKind({ day: work, row: { ...done, short_minutes: 60 } }), 'short');
+    assert.equal(dayKind({ day: work, row: { status: 'open', short_minutes: 0 } }), 'live');
+    assert.equal(dayKind({ day: work, row: { ...done, missing_checkout: true } }), 'unclear');
+    assert.equal(dayKind({ day: work, absent: true }), 'absent');
+    assert.equal(dayKind({ day: work }), 'empty');
+    assert.equal(dayKind({ day: work, leave: { half: null } }), 'leave');
+    // Half a day off, and the other half worked, missed, or still to come.
+    assert.equal(dayKind({ day: work, leave: { half: 'morning' }, row: done }), 'worked');
+    assert.equal(dayKind({ day: work, leave: { half: 'morning' }, absent: true }), 'absent');
+    assert.equal(dayKind({ day: work, leave: { half: 'morning' } }), 'leave');
+    // Someone came in although nobody had to.
+    assert.equal(dayKind({ day: { working: false, holiday: null }, row: done }), 'off');
+    assert.equal(dayKind({ day: { working: false, holiday: 'Eid' }, row: done }), 'holiday');
 });
 
 test('a clock at the office is the same moment wherever the browser is', () => {

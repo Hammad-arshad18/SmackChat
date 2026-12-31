@@ -29,7 +29,7 @@ test('a turned colour is as bright as before', () => {
 });
 
 test('words can be read in every theme, light and dark', () => {
-    const pairs = [['--ink', '--canvas'], ['--text', '--surface-3'], ['--muted', '--canvas'], ['--muted', '--ground'], ['--muted', '--surface-2'], ['--primary', '--canvas'], ['--primary', '--primary-soft'], ['--primary', '--selected'], ['--on-primary', '--primary'], ['--on-primary', '--primary-strong'], ['--pine-ink', '--pine'], ['--pine-muted', '--pine-2'], ['--on-lumen', '--lumen'], ['--leave-ink', '--leave-soft']];
+    const pairs = [['--ink', '--canvas'], ['--text', '--surface-3'], ['--muted', '--canvas'], ['--muted', '--ground'], ['--muted', '--surface-2'], ['--primary', '--canvas'], ['--primary', '--primary-soft'], ['--primary', '--selected'], ['--on-primary', '--primary'], ['--on-primary', '--primary-strong'], ['--pine-ink', '--pine'], ['--pine-muted', '--pine-2'], ['--on-lumen', '--lumen'], ['--leave-ink', '--leave-soft'], ['--holiday-ink', '--holiday-soft'], ['--warn-ink', '--warn-soft'], ['--danger-ink', '--danger-soft'], ['--muted', '--warn-soft'], ['--muted', '--danger-soft'], ['--muted', '--leave-soft'], ['--muted', '--holiday-soft']];
 
     specs.forEach((spec) => [[light, false], [{ ...light, ...dark }, true]].forEach(([tokens, isDark]) => {
         const all = { ...tokens, ...turnTokens(tokens, spec, isDark) };
@@ -42,7 +42,7 @@ test('words can be read in every theme, light and dark', () => {
 
 test('what says a state keeps its colour', () => {
     const turned = turnTokens(light, paletteOf('rose'), false);
-    ['--warn', '--danger', '--success', '--face-1', '--off', '--leave'].forEach((name) => assert.equal(turned[name], undefined, name));
+    ['--warn', '--danger', '--success', '--face-1', '--off', '--leave', '--holiday'].forEach((name) => assert.equal(turned[name], undefined, name));
     assert.notEqual(turned['--primary'], light['--primary']);
 });
 

@@ -89,6 +89,10 @@
     --leave: #3a63e0;
     --leave-soft: #e0e8fd;
     --leave-ink: #23429f;
+    /* A public holiday. */
+    --holiday: #b0408f;
+    --holiday-soft: #fbe7f5;
+    --holiday-ink: #862769;
     --warn: #b25e09;
     --warn-ink: #8f4a05;
     --warn-soft: #fef6e8;
@@ -220,6 +224,9 @@
     --leave: #8fb1f7;
     --leave-soft: #1f2e4f;
     --leave-ink: #bed2fb;
+    --holiday: #e58fcb;
+    --holiday-soft: #3a2036;
+    --holiday-ink: #f3bde2;
     --warn: #e2a252;
     --warn-ink: #f0bd7d;
     --warn-soft: #271e12;

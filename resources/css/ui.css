@@ -724,6 +724,10 @@ button.who {
     color: var(--danger);
 }
 
+.warn-text {
+    color: var(--warn);
+}
+
 .text-link {
     display: inline-flex;
     align-items: center;

@@ -1,5 +1,5 @@
 <script setup>
-/** A month of one person as a bar for each working day, darker where it was longer than a standard day. */
+/** A month of one person as a bar for each working day, darker where it was longer than a standard day, amber where shorter. */
 import { computed } from 'vue';
 import { formatDay, isoDate, minutesLabel } from '@/time';
 
@@ -21,21 +21,21 @@ const days = computed(() => {
         const row = props.rows.find((one) => one.work_date === iso);
         const running = iso === today && row && row.status !== 'completed';
 
-        return { iso, weekday: date.getDay() || 7, minutes: row?.work_minutes || 0, over: row?.overtime_minutes > 0, running };
+        return { iso, weekday: date.getDay() || 7, minutes: row?.work_minutes || 0, over: row?.overtime_minutes > 0, short: row?.short_minutes || 0, running };
     }).filter((day) => day.iso <= today && (day.minutes || props.workDays.includes(day.weekday)));
     const most = Math.max(480, ...list.map((day) => day.minutes));
 
     return list.map((day) => ({
         ...day,
         height: day.minutes ? Math.max(6, (day.minutes / most) * 100) : 3,
-        says: `${formatDay(day.iso)}, ${day.running ? `${minutesLabel(day.minutes)} so far` : day.minutes ? minutesLabel(day.minutes) : 'no hours'}`,
+        says: `${formatDay(day.iso)}, ${day.running ? `${minutesLabel(day.minutes)} so far` : day.minutes ? minutesLabel(day.minutes) : 'no hours'}${day.short ? `, ${minutesLabel(day.short)} short` : ''}`,
     }));
 });
 </script>
 
 <template>
     <div>
-        <div class="bars" role="img" aria-label="Hours worked on each day of the month"><span v-for="day in days" :key="day.iso" :class="{ over: day.over, running: day.running, none: !day.minutes }" :style="{ height: `${day.height}%` }" :title="day.says" /></div>
+        <div class="bars" role="img" aria-label="Hours worked on each day of the month"><span v-for="day in days" :key="day.iso" :class="{ over: day.over, short: day.short, running: day.running, none: !day.minutes }" :style="{ height: `${day.height}%` }" :title="day.says" /></div>
         <div v-if="days.length" class="ends"><span>{{ formatDay(days[0].iso) }}</span><span>{{ formatDay(days[days.length - 1].iso) }}</span></div>
     </div>
 </template>
@@ -56,6 +56,7 @@ const days = computed(() => {
 }
 
 .bars .over { background: var(--bar-over); }
+.bars .short { background: var(--warn); }
 .bars .running { background: linear-gradient(to top, var(--bar), var(--lumen)); }
 .bars .none { background: var(--bar-track); }
 

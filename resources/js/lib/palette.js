@@ -35,7 +35,7 @@ export const OWN = 'own';
 export const DEFAULT_PALETTE = 'evergreen';
 
 /** Tokens that say something by their colour, or are somebody's face. They are the same in every theme. */
-const FIXED = /^--(warn|danger|success|leave|face|off|pause|flare-2|orb-2)/;
+const FIXED = /^--(warn|danger|success|leave|holiday|face|off|pause|flare-2|orb-2)/;
 
 const toLinear = (value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
 const toGamma = (value) => (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);

@@ -7,16 +7,19 @@ import { computed } from 'vue';
 import UiFacts from '@/components/ui/UiFacts.vue';
 import UiPeek from '@/components/ui/UiPeek.vue';
 import UiState from '@/components/ui/UiState.vue';
-import { daysLabel, LEAVE_STATUS, LEAVE_TONES, leaveDates, payLabel } from '@/lib/leave';
+import { daysLabel, LEAVE_STATUS, LEAVE_TONES, leaveDates, leaveProgress, payLabel } from '@/lib/leave';
+import { formatDay } from '@/time';
 
-const props = defineProps({ request: { type: Object, required: true }, mine: { type: Boolean, default: false } });
+const props = defineProps({ request: { type: Object, required: true }, mine: { type: Boolean, default: false }, today: { type: String, required: true }, approver: { type: String, default: '' } });
 defineEmits(['close', 'review', 'cancel']);
 const facts = computed(() => {
     const row = props.request;
 
     return [
         { label: 'Dates', value: leaveDates(row.start_date, row.end_date, row.half) },
-        row.can_decide && { label: 'Asks for', value: daysLabel(row.days).replace(/^h/, 'H') },
+        { label: row.can_decide ? 'Asks for' : 'Days', value: daysLabel(row.days).replace(/^h/, 'H') },
+        row.asked_at && { label: 'Asked on', value: formatDay(row.asked_at) },
+        props.mine && ['pending', 'approved'].includes(row.status) && { label: 'Now', value: leaveProgress(row, props.today, props.approver) },
         row.can_decide && { label: 'Has left', value: row.available_days === null ? 'No limit' : daysLabel(row.available_days) },
         row.status === 'approved' && { label: 'Pay', value: payLabel(row.paid_days, row.unpaid_days).replace(/^h/, 'H') },
         { label: 'Decided by', value: row.decided_by },

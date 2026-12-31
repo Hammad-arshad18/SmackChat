@@ -9,11 +9,13 @@ use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AttendanceLedger;
 use App\Services\AttendanceService;
+use App\Services\AttendanceTally;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
 use App\Services\LeaveCalendar;
 use App\Services\MachineAttendance;
 use App\Services\MachineWorkbook;
+use App\Services\ScheduleInspector;
 use App\Services\TimeCardWorkbook;
 use App\Support\LedgerFilter;
 use App\Support\OpaqueId;
@@ -170,7 +172,7 @@ class AttendanceController extends ApiController
      * A month of days: one person's with `user_id`, your own with `mine`. Someone who may not see
      * attendance always gets their own.
      */
-    public function month(Request $request, AttendanceService $attendance, AttendanceLedger $ledger, LeaveCalendar $calendar)
+    public function month(Request $request, AttendanceService $attendance, AttendanceLedger $ledger, LeaveCalendar $calendar, AttendanceTally $tally, ScheduleInspector $schedule)
     {
         $data = $request->validate([
             'mine' => ['sometimes', 'boolean'],
@@ -192,6 +194,15 @@ class AttendanceController extends ApiController
             'month' => $start->format('Y-m'),
             'rows' => $attendance->listDays($rows, $leave),
             'leave' => $this->presentLeave($leave),
+            'calendar' => $schedule->calendar($workspace, $start, $end),
+            // Working days this person neither came in nor was on leave: the date, and how much of it.
+            'absent' => $person === null ? (object) [] : (object) $tally->absent(
+                array_flip($schedule->workingDates($workspace, $start, $end)),
+                now()->timezone($workspace->timezone)->toDateString(),
+                WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $person)->first()?->created_at?->timezone($workspace->timezone)->toDateString(),
+                $rows->mapWithKeys(fn (AttendanceDay $day) => [$day->work_date->toDateString() => true])->all(),
+                $leave,
+            ),
         ]);
     }
 
@@ -216,11 +227,16 @@ class AttendanceController extends ApiController
     }
 
     /** What those days add up to, for each person and each date. */
-    public function summary(Request $request, AttendanceLedger $ledger)
+    public function summary(Request $request, AttendanceLedger $ledger, ScheduleInspector $schedule)
     {
-        $summary = $ledger->summary($this->workspace($request), $this->filter($request));
+        $filter = $this->filter($request);
+        $summary = $ledger->summary($this->workspace($request), $filter);
 
-        return response()->json([...$summary, 'leave' => $this->presentLeave($summary['leave'])]);
+        return response()->json([
+            ...$summary,
+            'leave' => $this->presentLeave($summary['leave']),
+            'calendar' => $schedule->calendar($this->workspace($request), $filter->from, $filter->to),
+        ]);
     }
 
     /** People who left and still have days or leave here, so they can be chosen. */

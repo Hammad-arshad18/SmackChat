@@ -78,7 +78,7 @@ White sheets that float on a softly lit ground, one accent, which is evergreen u
 - Lists are `DataTable`s in a `.table-wrap` that reach both edges (`UiSplit`, `.page.flush`). A record opens beside its list (`UiPeek`), and which one is in the address as a ref.
 - Figures are a row of tiles (`UiStats`). Pages that are not lists are cards (`UiPanel`).
 - `UiState` for a state, `UiSteps` for steps, `UiNotice` for something to know, `UiEmpty` for nothing, `UiFacts` for facts.
-- The accent (`--bar`) is worked time. `--success` is in, done or online and stays green in every theme, blue is leave (it steps aside in blue and violet themes), amber asks for attention, red is wrong or cannot be undone. Never colour alone.
+- The accent (`--bar`) is worked time. `--success` is in, done or online and stays green in every theme, blue is leave (it steps aside in blue and violet themes), pink is a public holiday, amber asks for attention, red is wrong or cannot be undone. Never colour alone.
 - Movement answers what someone did (`lib/motion.js`, `--motion-*`, `--curve-spring`). Nothing loops while people work, but the last tick of a shift that is running and a live dot.
 - An animation of a page root uses `backwards`, never `both`: what stays of it holds a panel that covers a phone under the top bar.
 - Anything that moves by itself (a canvas, a loop) asks `ui.still` and is not mounted while it is true.
@@ -96,6 +96,13 @@ White sheets that float on a softly lit ground, one accent, which is evergreen u
 ## On-device AI
 
 `ai.js` runs rewrite, draft, and summarize on the device: Chrome's built-in model first, then the Transformers.js worker in `workers/ai.worker.js`. `agent.js` turns an Ask AI request into up to three of those tasks, or into search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No text of this AI goes to the API. Keep it that way.
+
+- What a model is asked and what is made of its answer is `lib/aiText.js`, which is tested. The models are small: short instructions, examples of the very case, and a check afterwards. A new task gets all three. The people in the examples have names no company has (`EXAMPLE_NAMES`), so one that turns up in an answer is noticed.
+- Chrome's model is told what to do in `initialPrompts`. It ignores a `systemPrompt` without a word, and then answers the text instead of rewriting it.
+- A rewrite goes line by line (`inPieces`), so a list stays a list, and is held against the original: a lost figure, link or mention is asked for once more and then named (`onLost`). A question stays a question. Text goes in with `documentText` and comes back with `textToDocument`.
+- A summary keeps only points the conversation bears out (`groundedPoints`), and with a downloaded model what it left out is quoted under them. Models that run without a graphics chip do not summarize: the messages that matter are quoted (`keyLines`), and the card says so.
+- What a message may need to know comes from `aiFacts.js`, and `factsFor` picks only what the request is about. Never a reason of leave, and never leave that was not approved.
+- To try a model, let a real browser run it: how it does in another runtime says nothing about WebGPU.
 
 ## Payroll
 
@@ -121,7 +128,7 @@ A page that reloads on a live event uses `useRefresh(events, load)` from `refres
 
 ## Feed
 
-`views/FeedView.vue` is the page, `components/feed/` its parts: `PostBox` makes a post, `FeedEditor` is where its words are written (TipTap, with `FeedAi` for the wording), `PostCard` shows one, `PostFiles` and `FeedPicture` its pictures and documents, `PostComments` what is written under it, `MentionField` and `FeedText` the words. `stores/feed.js` keeps the posts while the person is elsewhere and asks only for what changed; `lib/feed.js` has what can be tested without a browser (where a changed post goes, the picture grid, mentions). `feedFiles.js` gets pictures, from the bucket into a cache or from this server, and `pictures.js` makes a picture smaller and its small copy before it is uploaded. New posts of others wait behind a button unless the person is at the top. A post opened by a link (`?post=`) is `feed.linked`, apart from the list: do not put an older post into `posts` while there is more to load (`holds`). Beside the posts on a wide screen is what `feedDigest` finds in them. `smack-feed` on `window` says that something changed; nothing on that event may ask for the people of the workspace.
+`views/FeedView.vue` is the page, `components/feed/` its parts: `PostBox` makes a post, `FeedEditor` is where its words are written (TipTap, with `FeedAi` for the wording), `PostCard` shows one, `PostFiles` and `FeedPicture` its pictures and documents, `PostComments` what is written under it, `MentionField` and `FeedText` the words. `stores/feed.js` keeps the posts while the person is elsewhere and asks only for what changed; `lib/feed.js` has what can be tested without a browser (where a changed post goes, the picture grid, mentions). `feedFiles.js` gets pictures, from the bucket into a cache or from this server, and `pictures.js` makes a picture smaller and its small copy before it is uploaded. Posts stand in the days they were made on (`inDays`), with the date beside them where there is room (`UiDateLeaf`) and as a heading where there is not. A pinned post is a line on top that opens (`PinnedPosts`). A card is a sheet of its own on the ground (`.page.loose`), and its pictures reach its edges by its `--pad`; something short that was only said is set larger (`isShort`), something long is folded (`isLong`). New posts of others wait behind a button unless the person is at the top. A post opened by a link (`?post=`) is `feed.linked`, apart from the list: do not put an older post into `posts` while there is more to load (`holds`). Beside the posts on a wide screen is what `feedDigest` finds in them. `smack-feed` on `window` says that something changed; nothing on that event may ask for the people of the workspace.
 
 ## HR management
 

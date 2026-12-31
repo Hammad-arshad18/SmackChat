@@ -12,6 +12,8 @@ const props = defineProps({
     slug: { type: String, required: true },
     /** The post they are of, for the viewer to show beside them. */
     post: { type: Object, default: null },
+    /** On a card of the feed the pictures reach its edges. The card says how far that is with `--pad`. */
+    wide: { type: Boolean, default: false },
 });
 
 const pictures = computed(() => props.files.filter((file) => file.kind === 'image'));
@@ -20,9 +22,13 @@ const layout = computed(() => gridLayout(pictures.value.length));
 const shown = computed(() => pictures.value.slice(0, layout.value.shown));
 /** A picture that stands alone keeps its own shape and is never higher than this; several share a frame. */
 const HIGHEST = 440;
+/** From edge to edge a portrait would fill the screen: its frame is wider, and it stands whole in it. */
+const WIDEST_PORTRAIT = 1.3;
+const frame = computed(() => Math.max(props.wide ? WIDEST_PORTRAIT : 0, frameRatio(shown.value[0]?.width, shown.value[0]?.height)));
 const shape = computed(() => {
     if (layout.value.kind !== 'one') return undefined;
-    const ratio = frameRatio(shown.value[0].width, shown.value[0].height);
+    const ratio = frame.value;
+    if (props.wide) return { aspectRatio: String(ratio) };
 
     return { aspectRatio: String(ratio), maxWidth: `${Math.round(ratio * HIGHEST)}px` };
 });
@@ -32,13 +38,13 @@ const whole = computed(() => {
     const [picture] = shown.value;
     if (layout.value.kind !== 'one' || !picture.width || !picture.height) return false;
 
-    return Math.abs(picture.width / picture.height - frameRatio(picture.width, picture.height)) > 0.01;
+    return Math.abs(picture.width / picture.height - frame.value) > 0.01;
 });
 const open = (file) => openFiles(props.slug, props.files, props.files.indexOf(file), props.post);
 </script>
 
 <template>
-    <div class="files">
+    <div class="files" :class="{ wide }">
         <div v-if="shown.length" class="grid" :class="[layout.kind, { whole }]" :style="shape">
             <button
                 v-for="(file, index) in shown"
@@ -114,6 +120,14 @@ const open = (file) => openFiles(props.slug, props.files, props.files.indexOf(fi
 
 .whole :deep(img) { object-fit: contain; }
 
+.wide { gap: 12px; }
+.wide > .grid { width: auto; margin-inline: calc(var(--pad) * -1); gap: 3px; }
+.wide .picture { border-radius: 0; }
+.picture :deep(img) { transition: scale var(--motion-slow) var(--curve-out); }
+.picture:not(.whole *):hover :deep(img) { scale: 1.02; }
+.picture:focus-visible { outline-offset: -3px; z-index: 1; }
+.wide > ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+
 .more {
     position: absolute;
     right: 8px;
@@ -141,16 +155,16 @@ ul {
     width: 100%;
     max-width: 440px;
     min-width: 0;
-    padding: 9px 14px 9px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    padding: 10px 14px 10px 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
     color: var(--text);
     text-align: left;
     cursor: pointer;
     transition: background var(--motion-fast) ease;
 }
 
-.paper:hover { background: var(--hover); }
+.paper:hover { background: var(--hover-strong); }
 .paper > .pi { color: var(--muted); }
 </style>
