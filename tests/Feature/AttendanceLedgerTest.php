@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\AttendanceDay;
+use App\Models\AttendanceIdentity;
+use App\Models\AuditEvent;
+use App\Models\BiotimeServer;
 use App\Models\EmployeeRecord;
 use App\Models\Holiday;
 use App\Models\LeaveDay;
@@ -275,6 +278,81 @@ class AttendanceLedgerTest extends TestCase
         $this->assertStringNotContainsString('Design', $text($file));
     }
 
+    public function test_the_time_card_has_a_row_for_every_date(): void
+    {
+        $this->travelTo('2026-11-10 08:00:00');
+        WorkspaceMember::query()->where('workspace_id', $this->workspace->id)->update(['created_at' => '2026-10-01 00:00:00']);
+        Holiday::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Founders day', 'observed_on' => '2026-11-05']);
+        $this->amal->update(['name' => 'Amal Taha Hussein Khalil']);
+        $this->machineEmployee($this->amal, '10', 'Finance and Accounts');
+        $this->machineEmployee($this->bilal, '9', 'Design');
+        // Ten past nine in Dubai until seven past six.
+        $this->day($this->amal, '2026-11-02', 537, ['check_in_at' => '2026-11-02 05:10:40', 'check_out_at' => '2026-11-02 14:07:40']);
+        $this->day($this->amal, '2026-11-03', 0, ['missing_checkout' => true, 'check_out_at' => null]);
+        $this->leave($this->amal, '2026-11-04');
+        $this->day($this->amal, '2026-11-07', 120);
+        $this->day($this->amal, '2026-11-10', 0, ['status' => 'open', 'check_in_at' => '2026-11-10 05:15:00', 'check_out_at' => null]);
+
+        // A status is about days, so it is not used.
+        $file = $this->export('month=2026-11&status=open', 'attendance-time-card-'.$this->workspace->slug.'-2026-11.xlsx', path: 'attendance/export/time-card');
+        $this->assertSame(['Total Time Card'], $file->getSheetNames());
+        $sheet = $file->getActiveSheet();
+        $rows = $sheet->toArray();
+
+        $this->assertSame('Total Time Card - November 2026', $rows[0][0]);
+        $this->assertSame(['Employee ID', 'First Name', 'Last Name', 'Department', 'Date', 'Weekday', 'Clock In', 'Clock Out', 'Total Time', 'Late', 'Absent', 'Remarks'], $rows[1]);
+        // Ten dates each until today, in the order of their IDs, and people without one last.
+        $this->assertCount(32, $rows);
+        $this->assertSame(['9', '10', null], [$rows[2][0], $rows[12][0], $rows[22][0]]);
+
+        $amal = collect($rows)->where(0, '10')->keyBy(4);
+        $this->assertSame(['10', 'Amal Taha Hussein', 'Khalil', 'Finance and Accounts', '2026-11-02', 'Monday', '09:10', '18:07', '08:57', '10.0', null, null], $amal['2026-11-02']);
+        $said = fn (string $date) => array_slice($amal[$date], 5);
+        $this->assertSame(['Sunday', 'OFF', null, null, null, null, null], $said('2026-11-01'));
+        $this->assertSame(['Tuesday', '09:00', null, null, null, null, 'Missing check-out'], $said('2026-11-03'));
+        $this->assertSame(['Wednesday', null, null, null, null, null, 'Annual'], $said('2026-11-04'));
+        $this->assertSame(['Thursday', null, null, null, null, null, 'Founders day'], $said('2026-11-05'));
+        $this->assertSame(['Friday', null, null, null, null, '1.0', null], $said('2026-11-06'));
+        // Came in on a day off: nothing was expected, so nobody is late.
+        $this->assertSame(['Saturday', '09:00', '17:00', '02:00', null, null, 'Day off'], $said('2026-11-07'));
+        $this->assertSame(['Tuesday', '09:15', null, null, '15.0', null, null], $said('2026-11-10'));
+        // Today can still be worked, so it is no absence yet.
+        $this->assertNull(collect($rows)->where(0, '9')->keyBy(4)['2026-11-10'][10]);
+
+        $merged = $sheet->getMergeCells();
+        $this->assertContains('A1:L1', $merged);
+        $this->assertContains('G13:L13', $merged);
+        $this->assertSame('FFC00000', $sheet->getStyle('F13')->getFont()->getColor()->getARGB());
+
+        $this->assertEquals(['kind' => 'time-card', 'month' => '2026-11', 'from' => '2026-11-01', 'to' => '2026-11-30', 'rows' => 30], AuditEvent::query()->where('action', 'attendance.exported')->sole()->metadata);
+        $this->ask('attendance/export/time-card?month=2026-12')->assertUnprocessable()->assertJsonValidationErrors('from');
+    }
+
+    public function test_the_time_card_is_for_who_was_chosen_and_shows_records_only_to_those_who_see_them(): void
+    {
+        $this->travelTo('2026-12-10 08:00:00');
+        $this->day($this->amal, '2026-11-02', 480);
+        EmployeeRecord::query()->create(['workspace_id' => $this->workspace->id, 'user_id' => $this->amal->id, 'employee_number' => 'E-7', 'department' => 'Design']);
+        WorkspaceMember::query()->where('user_id', $this->amal->id)->delete();
+        $card = fn (?User $viewer = null) => $this->export("from=2026-11-02&to=2026-11-03&people[]={$this->amal->id}", 'attendance-time-card-'.$this->workspace->slug.'-2026-11-02_2026-11-03.xlsx', $viewer, 'attendance/export/time-card')->getActiveSheet()->toArray();
+
+        $rows = $card();
+        $this->assertSame('Total Time Card - 2 Nov 2026 to 3 Nov 2026', $rows[0][0]);
+        $this->assertCount(4, $rows);
+        $this->assertSame(['E-7', 'Amal', null, 'Design'], array_slice($rows[2], 0, 4));
+        // Nobody knows whether someone who left was expected.
+        $this->assertNull($rows[3][10]);
+
+        WorkspaceMember::query()->where('user_id', $this->bilal->id)->firstOrFail()->update(['permissions' => [Permissions::ATTENDANCE_EXPORT]]);
+        $this->assertSame([null, 'Amal', null, null], array_slice($card($this->bilal)[2], 0, 4));
+    }
+
+    private function machineEmployee(User $person, string $code, string $department): void
+    {
+        $server = BiotimeServer::query()->firstOrCreate(['workspace_id' => $this->workspace->id], ['key' => 'office', 'timezone' => 'Asia/Dubai']);
+        AttendanceIdentity::query()->create(['workspace_id' => $this->workspace->id, 'biotime_server_id' => $server->id, 'user_id' => $person->id, 'code' => $code, 'name' => $person->name, 'department' => $department]);
+    }
+
     private function day(User $person, string $date, int $minutes, array $with = []): AttendanceDay
     {
         return AttendanceDay::query()->create([
@@ -315,9 +393,9 @@ class AttendanceLedgerTest extends TestCase
         return $this->ask($path, $viewer)->assertOk();
     }
 
-    private function export(string $query, string $name, ?User $viewer = null): Spreadsheet
+    private function export(string $query, string $name, ?User $viewer = null, string $path = 'attendance/export'): Spreadsheet
     {
-        $response = $this->actingAs($viewer ?? $this->owner)->get("/api/workspaces/{$this->workspace->slug}/attendance/export?{$query}")->assertOk()->assertDownload($name);
+        $response = $this->actingAs($viewer ?? $this->owner)->get("/api/workspaces/{$this->workspace->slug}/{$path}?{$query}")->assertOk()->assertDownload($name);
         $path = tempnam(sys_get_temp_dir(), 'ledger');
         file_put_contents($path, $response->streamedContent());
 

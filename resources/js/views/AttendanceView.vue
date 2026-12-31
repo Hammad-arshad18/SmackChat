@@ -51,10 +51,17 @@ const hasMachines = computed(() => Boolean(office.workspace?.attendance?.has_mac
 const exportMenu = ref(null);
 /** Which export is being made, so a second click does not start another. */
 const exporting = ref('');
-const exportItems = [
-    { label: 'SmackChat export', detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
-    { label: 'Machine export', detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') },
-];
+/** The files there are: where each is, what its name starts with, and whether a chosen status counts in it. */
+const EXPORTS = {
+    smackchat: { label: 'SmackChat export', path: '', file: 'attendance', byStatus: true },
+    'time-card': { label: 'Time card', path: '/time-card', file: 'attendance-time-card' },
+    machine: { label: 'Machine export', path: '/machine', file: 'attendance-machine' },
+};
+const exportItems = computed(() => [
+    { label: EXPORTS.smackchat.label, detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
+    { label: EXPORTS['time-card'].label, detail: 'Every date for each person: clock in, clock out, total time, late and absent', icon: 'pi pi-calendar', command: () => download('time-card') },
+    ...(hasMachines.value ? [{ label: EXPORTS.machine.label, detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') }] : []),
+]);
 const people = computed(() => (manager.value ? [...office.members, ...former.value.map((person) => ({ ...person, former: true }))] : []));
 const everyone = computed(() => scope.value === EVERYONE);
 const scopeOptions = computed(() => [{ id: EVERYONE, name: 'Everyone' }, ...people.value]);
@@ -314,35 +321,35 @@ function thisMonth() {
 
 /**
  * What is on the screen: the ledger's filters, or this month for whoever is chosen.
- * `machine` is the machines' own punches for the same dates and people.
+ * `machine` is the machines' own punches for the same dates and people, `time-card` a row for each date.
  */
-async function download(kind = 'smackchat') {
+async function download(kind) {
     if (exporting.value) return;
     const onLedger = tab.value === 'ledger' && ledger.value;
     if (onLedger && !ledger.value.ready()) return;
-    const machine = kind === 'machine';
+    const { label, path, file, byStatus } = EXPORTS[kind];
     const { status, ...chosen } = onLedger
         ? ledger.value.params()
         : { month: month.value, ...(everyone.value || tab.value === 'team' ? {} : { people: [scope.value] }) };
-    // A status is about a day, and a punch has none.
-    const params = machine || !status ? chosen : { ...chosen, status };
+    // A punch has no status, and a time card has every date whatever became of it.
+    const params = byStatus && status ? { ...chosen, status } : chosen;
 
     exporting.value = kind;
     try {
-        const response = await api.get(`/workspaces/${office.slug}/attendance/export${machine ? '/machine' : ''}`, {
+        const response = await api.get(`/workspaces/${office.slug}/attendance/export${path}`, {
             params,
             responseType: 'blob',
         });
         const url = URL.createObjectURL(response.data);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `attendance-${machine ? 'machine-' : ''}${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
+        link.download = `${file}-${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
         link.click();
         URL.revokeObjectURL(url);
     } catch (error) {
         // The answer was asked for as a file, so the reason comes as one too.
         const reason = await error?.response?.data?.text?.().then(JSON.parse).catch(() => null);
-        toast.add({ severity: 'error', summary: machine ? 'Machine export' : 'Export', detail: reason?.message || errorText(error), life: 6000 });
+        toast.add({ severity: 'error', summary: label, detail: reason?.message || errorText(error), life: 6000 });
     } finally {
         exporting.value = '';
     }
@@ -370,15 +377,12 @@ function selectPerson(personId) {
                 </Select>
                 <UiStepper v-if="tab !== 'ledger'" :label="formatMonth(month)" @step="moveMonth" @now="thisMonth" />
                 <template v-if="canExport">
-                    <template v-if="hasMachines">
-                        <Button label="Export" icon="pi pi-download" severity="secondary" :loading="Boolean(exporting)" aria-haspopup="true" aria-controls="attendance-export-menu" @click="exportMenu.toggle($event)" />
-                        <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup>
-                            <template #item="{ item, props }">
-                                <a v-bind="props.action" class="export"><i :class="item.icon" aria-hidden="true" /><span><strong>{{ item.label }}</strong><small>{{ item.detail }}</small></span></a>
-                            </template>
-                        </Menu>
-                    </template>
-                    <Button v-else label="Export" icon="pi pi-download" severity="secondary" :loading="Boolean(exporting)" @click="download()" />
+                    <Button label="Export" icon="pi pi-download" severity="secondary" :loading="Boolean(exporting)" aria-haspopup="true" aria-controls="attendance-export-menu" @click="exportMenu.toggle($event)" />
+                    <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup>
+                        <template #item="{ item, props }">
+                            <a v-bind="props.action" class="export"><i :class="item.icon" aria-hidden="true" /><span><strong>{{ item.label }}</strong><small>{{ item.detail }}</small></span></a>
+                        </template>
+                    </Menu>
                 </template>
             </template>
         </UiBar>

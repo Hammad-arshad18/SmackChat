@@ -83,7 +83,7 @@ class AttendanceTally
     }
 
     /**
-     * Every attendance day of these people, as payroll needs it.
+     * Every attendance day of these people, as payroll and the time card need it.
      *
      * @param  list<int>  $people
      * @param  Collection<int, LeaveDay>  $leave  the approved leave of those people on those dates
@@ -104,6 +104,8 @@ class AttendanceTally
                     [$late, $early] = $this->punctuality($workspace, $day, $free || $off !== null, $this->settled($day));
 
                     $found[$day->user_id][$date] = [
+                        'in' => $day->check_in_at,
+                        'out' => $day->check_out_at,
                         'worked' => $figures['worked'],
                         'overtime' => $figures['overtime'],
                         'kind' => match (true) {
