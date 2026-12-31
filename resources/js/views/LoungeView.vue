@@ -3,27 +3,26 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import ShiftWidget from '@/components/ShiftWidget.vue';
-import TodayInbox from '@/components/today/TodayInbox.vue';
+import TodayDecisions from '@/components/today/TodayDecisions.vue';
 import TodayLeave from '@/components/today/TodayLeave.vue';
 import TodayNext from '@/components/today/TodayNext.vue';
-import TodayPulse from '@/components/today/TodayPulse.vue';
+import TodayShift from '@/components/today/TodayShift.vue';
+import TodayTeam from '@/components/today/TodayTeam.vue';
+import TodayUnread from '@/components/today/TodayUnread.vue';
 import TodayWeek from '@/components/today/TodayWeek.vue';
-import UiPageHead from '@/components/ui/UiPageHead.vue';
+import { leaveDates } from '@/lib/leave';
+import { usePageName } from '@/page';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
     currentMonth,
-    formatDay,
     formatFullDay,
     formatWeekday,
-    greeting,
-    isoDate,
-    minutesLabel,
     isAttendanceOffDay,
+    isoDate,
+    isoDateInZone,
     shiftTotals,
     startOfWeek,
-    wallClockLabel,
     workPortions,
 } from '@/time';
 
@@ -33,12 +32,13 @@ const router = useRouter();
 const toast = useToast();
 const loading = ref(true);
 const schedule = ref(null);
-/** This person's own leave this year: what is left of each type. */
-const balances = ref([]);
+/** This year's leave: what this person has left of each kind, their own requests, and who will be away. */
+const leave = ref(null);
 const now = ref(Date.now());
 let tick;
 
-const firstName = computed(() => auth.user.name.split(' ')[0]);
+usePageName(() => ({ title: 'Today', note: formatFullDay() }));
+
 const myRows = computed(() => office.monthRows.filter((row) => row.user_id === auth.user.id));
 const weekStart = computed(() => startOfWeek());
 const weekDays = computed(() => {
@@ -105,7 +105,6 @@ const expectedWeekMinutes = computed(() => {
 
     return (office.workspace?.work_days?.length || 5) * standardMinutes.value;
 });
-const weekProgress = computed(() => Math.min(100, Math.round((weekMinutes.value / expectedWeekMinutes.value) * 100)));
 const weekMax = computed(() => Math.max(standardMinutes.value, ...weekDays.value.map((date) => minutesFor(date))));
 const barHeight = (date) => {
     const minutes = minutesFor(date);
@@ -124,110 +123,48 @@ const weekBars = computed(() => weekDays.value.map((date) => ({
     height: barHeight(date),
     isToday: isoDate(date) === isoDate(),
 })));
-const totalUnread = computed(() => office.totalUnread);
-const catchUp = computed(() => office.catchUp);
-const online = computed(() => office.onlineMembers.filter((person) => person.id !== auth.user.id));
-const onLeave = computed(() => office.members.filter((person) => person.on_leave && person.id !== auth.user.id));
-const others = computed(() => office.members.filter((person) => person.id !== auth.user.id));
-
-const nextHoliday = computed(() => {
-    if (!schedule.value?.holidays?.length) return null;
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const items = schedule.value.holidays
-        .map((holiday) => {
-            const date = new Date(`${holiday.observed_on}T12:00:00`);
-
-            if (holiday.repeats_yearly && date < today) {
-                date.setFullYear(today.getFullYear());
-                if (date < today) {
-                    date.setFullYear(today.getFullYear() + 1);
-                }
-            }
-
-            return { ...holiday, date };
-        })
-        .filter((holiday) => holiday.date >= today)
-        .sort((a, b) => a.date - b.date);
-
-    return items[0] || null;
-});
-
-const summary = computed(() => {
-    if (office.today?.status === 'open') {
-        if (todayOffDay.value && liveOvertimeMinutes.value > 0) {
-            return `This is an off day, so ${minutesLabel(liveOvertimeMinutes.value)} so far is overtime. Breaks are not counted.`;
+/** The next holidays, the person's own leave and that of others, in the order they come. */
+const ahead = computed(() => {
+    const today = isoDateInZone(office.workspace.timezone);
+    const holidays = (schedule.value?.holidays || []).map((holiday) => {
+        let date = holiday.observed_on;
+        if (holiday.repeats_yearly && date < today) {
+            date = `${today.slice(0, 4)}${date.slice(4)}`;
+            if (date < today) date = `${Number(today.slice(0, 4)) + 1}${date.slice(4)}`;
         }
 
-        if (liveOvertimeMinutes.value > 0) {
-            return `You're past a ${minutesLabel(standardMinutes.value)} day, with ${minutesLabel(liveOvertimeMinutes.value)} of overtime. Breaks are not counted.`;
-        }
+        return { key: `h-${holiday.id}`, date, title: holiday.name, detail: 'The office is closed', to: `/w/${office.slug}/hours` };
+    });
+    const mine = (leave.value?.mine || []).filter((row) => row.status === 'approved')
+        .map((row) => ({ key: `m-${row.id}`, date: row.start_date, title: `Your ${row.type.toLowerCase()}`, detail: leaveDates(row.start_date, row.end_date, row.half), to: `/w/${office.slug}/leave` }));
+    const away = (leave.value?.away || []).filter((row) => row.user_id !== auth.user.id)
+        .map((row, index) => ({ row, index, person: office.members.find((one) => one.id === row.user_id) }))
+        .filter(({ person }) => person)
+        .map(({ row, index, person }) => ({ key: `a-${index}`, date: row.from, title: person.name, detail: `${row.type}, ${leaveDates(row.from, row.until, row.half)}`, to: `/w/${office.slug}/leave` }));
 
-        return `You're on the clock with ${minutesLabel(liveWorkMinutes.value)} in the tank. Make the day count.`;
-    }
-
-    if (office.today?.status === 'on_break') {
-        if (liveOvertimeMinutes.value > 0) {
-            return `You are on a break, with ${minutesLabel(liveOvertimeMinutes.value)} of overtime already earned.`;
-        }
-
-        return 'You are on a break. The floor clock is paused — enjoy it.';
-    }
-
-    if (office.today?.status === 'completed' && office.today.provisional) {
-        return `${office.today.work_label} of work so far. Your day is filed overnight.`;
-    }
-
-    if (office.today?.status === 'completed') {
-        const overtime = office.today.overtime_minutes || 0;
-
-        return overtime > 0
-            ? `Your shift is filed: ${office.today.work_label} of work, including ${office.today.overtime_label} of overtime.`
-            : `Your shift is filed: ${office.today.work_label} of work. Here is what is moving across the workspace.`;
-    }
-
-    if (office.today?.holiday_name) {
-        return `${office.today.holiday_name} today. No need to punch the clock.`;
-    }
-
-    if (office.myLeave && !office.myLeave.half) {
-        return `You are on leave until ${formatDay(office.myLeave.until)}. No need to punch the clock.`;
-    }
-
-    if (!office.punchesHere) {
-        return `A fresh ${formatFullDay()}. Punch at the office machine, or catch up on what the team is doing.`;
-    }
-
-    return `A fresh ${formatFullDay()}. Check in when you are ready, or catch up on what the team is doing.`;
+    return [...holidays, ...mine, ...away].filter((item) => item.date > today || (item.date === today && item.key.startsWith('h-'))).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
 });
 
 // How high a standard day reaches in the week's chart, whose tallest bar is the longest day.
 const standardShare = computed(() => Math.round((standardMinutes.value / weekMax.value) * 100));
-
-const officeWindow = computed(() => {
-    if (!office.workspace) return '';
-
-    return [office.workspace.hours_name, `${wallClockLabel(office.workspace.work_start)}–${wallClockLabel(office.workspace.work_end)}`, office.workspace.timezone].filter(Boolean).join(' · ');
-});
 
 async function loadSchedule() {
     const { data } = await api.get(`/workspaces/${office.slug}/schedule`);
     schedule.value = data.schedule;
 }
 
-async function loadBalances() {
-    const { data } = await api.get(`/workspaces/${office.slug}/leave/balances`);
-    balances.value = data.balances;
+async function loadLeave() {
+    const { data } = await api.get(`/workspaces/${office.slug}/leave`);
+    leave.value = data;
 }
 
 // Approved leave takes hours off this week's target, and days off the balance.
-const leaveChanged = () => Promise.all([loadSchedule(), loadBalances()]).catch(() => {});
+const leaveChanged = () => Promise.all([loadSchedule(), loadLeave()]).catch(() => {});
 
 onMounted(async () => {
     window.addEventListener('smack-leave', leaveChanged);
     try {
-        await Promise.all([office.loadMonth(currentMonth()), loadSchedule(), loadBalances()]);
+        await Promise.all([office.loadMonth(currentMonth()), loadSchedule(), loadLeave()]);
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Today', detail: errorText(error), life: 3000 });
     } finally {
@@ -257,114 +194,50 @@ async function startDm(person) {
 </script>
 
 <template>
-    <div class="page today-page">
-        <UiPageHead :lead="summary">
-            <template #meta>{{ formatFullDay() }} <span class="dot-sep">·</span> {{ officeWindow }}</template>
-            <template #title>{{ greeting() }}, {{ firstName }} <span class="title-spark" aria-hidden="true">✦</span></template>
-            <Button :label="office.can('people.invite') ? 'Invite someone' : 'People'" :icon="office.can('people.invite') ? 'pi pi-user-plus' : 'pi pi-users'" severity="secondary" outlined @click="router.push(`/w/${office.slug}/members`)" />
-            <Button label="Open attendance" icon="pi pi-arrow-up-right" @click="router.push(`/w/${office.slug}/attendance`)" />
-        </UiPageHead>
-
-        <div v-if="loading" class="bento">
-            <Skeleton v-for="index in 5" :key="index" height="16rem" border-radius="18px" class="bento-card" />
-        </div>
-
-        <div v-else class="bento">
-            <section class="bento-card hero-shift-card">
-                <ShiftWidget variant="hero" />
-            </section>
-
-            <TodayPulse class="bento-card pulse-card" :online="online" :on-leave="onLeave" :others="others" :slug="office.slug" @message="startDm" />
-
-            <TodayInbox class="bento-card catchup-card" :unread="totalUnread" :channels="catchUp" :waiting="office.approvals.waiting" @open="open" @read="office.markAllRead()" />
-
-            <TodayWeek
-                class="bento-card week-card"
-                :bars="weekBars"
-                :worked="weekMinutes"
-                :expected="expectedWeekMinutes"
-                :progress="weekProgress"
-                :standard="standardShare"
-                :days="weekDaysWorked"
-                :overtime="weekOvertime"
-                :month="monthMinutes"
-                :slug="office.slug"
-            />
-
-            <TodayNext class="bento-card next-card" :hours="officeWindow" :today="schedule?.today" :holiday="nextHoliday" :slug="office.slug" />
-
-            <TodayLeave v-if="balances.length" class="bento-card leave-card" :balances="balances" :slug="office.slug" />
+    <div class="page">
+        <div class="columns">
+            <div class="main">
+                <template v-if="loading"><Skeleton height="96px" /><Skeleton height="420px" /></template>
+                <template v-else>
+                    <TodayShift :week="weekMinutes" :week-expected="expectedWeekMinutes" :balances="leave?.balances" :today="schedule?.today" />
+                    <TodayTeam :start="schedule?.today?.work_start" :end="schedule?.today?.work_end" @message="startDm" @open="(person) => router.push({ path: `/w/${office.slug}/members`, query: { person: person.ref } })" />
+                    <TodayWeek :bars="weekBars" :standard="standardShare" :days="weekDaysWorked" :overtime="weekOvertime" :month="monthMinutes" :slug="office.slug" />
+                </template>
+            </div>
+            <div class="aside">
+                <template v-if="loading"><Skeleton height="180px" /><Skeleton height="180px" /></template>
+                <template v-else>
+                    <TodayDecisions v-if="office.approvals.shown" />
+                    <TodayUnread @read="office.markAllRead()" />
+                    <TodayNext :items="ahead" :slug="office.slug" />
+                    <TodayLeave v-if="leave?.balances.length" :balances="leave.balances" :slug="office.slug" />
+                </template>
+            </div>
         </div>
     </div>
 </template>
 
 <style scoped>
-/* The spark after the greeting is the one piece of colour of the page head. */
-.title-spark {
-    color: var(--accent);
-    font-size: 0.58em;
-    vertical-align: 0.35em;
+.columns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 20px;
 }
 
-.bento {
+.main,
+.aside {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    gap: 14px;
-}
-
-.bento-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
     min-width: 0;
-    padding: 20px;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    background: var(--surface);
-    box-shadow: 0 1px 0 rgba(23, 30, 42, 0.03);
 }
 
-/* The clock is the one dark card: the day, on the ground of the sidebar. Its own styles are with ShiftWidget, in app.css. */
-.hero-shift-card {
-    position: relative;
-    grid-column: span 7;
-    overflow: hidden;
-    border-color: #232b36;
-    background:
-        radial-gradient(90% 120% at 100% 0%, rgba(44, 201, 168, 0.2), transparent 55%),
-        radial-gradient(80% 100% at 0% 100%, rgba(215, 241, 113, 0.07), transparent 50%),
-        linear-gradient(145deg, #121820 0%, #0a0f14 100%);
-    color: #f4f2ea;
-}
-
-.pulse-card { grid-column: span 5; }
-.catchup-card { grid-column: span 5; }
-.week-card { grid-column: span 4; }
-.next-card { grid-column: span 3; }
-.leave-card { grid-column: 1 / -1; }
-
-@media (max-width: 1240px) {
-    .hero-shift-card { grid-column: span 8; }
-    .pulse-card { grid-column: span 4; }
-    .catchup-card { grid-column: span 6; }
-    .week-card { grid-column: span 6; }
-    .next-card { grid-column: span 12; }
-}
-
-@media (max-width: 860px) {
-    .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-    .hero-shift-card,
-    .pulse-card,
-    .catchup-card,
-    .week-card,
-    .next-card { grid-column: span 2; }
-}
+.main { flex: 999 1 520px; }
+.aside { flex: 1 1 316px; }
 
 @media (max-width: 700px) {
-    .bento { grid-template-columns: minmax(0, 1fr); }
-
-    .hero-shift-card,
-    .pulse-card,
-    .catchup-card,
-    .week-card,
-    .next-card { grid-column: span 1; }
+    .main,
+    .aside { flex-basis: 100%; }
 }
 </style>

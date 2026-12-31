@@ -1,19 +1,19 @@
 <script setup>
 /**
- * The surface things sit on in V2: a card, a form, a section of a page.
- * `tone` says how far it stands out from the page, `pad` how much room it gives.
+ * A card: a line around it, its title and what can be done with it on top. `flush` is for a card that
+ * holds rows or a table, which reach its edges with a line between them.
  */
 defineProps({
     as: { type: String, default: 'section' },
-    tone: { type: String, default: 'raised', validator: (value) => ['flat', 'raised', 'lifted', 'sunken'].includes(value) },
-    pad: { type: String, default: 'md', validator: (value) => ['none', 'sm', 'md', 'lg'].includes(value) },
+    title: { type: String, default: '' },
+    flush: { type: Boolean, default: false },
 });
 </script>
 
 <template>
-    <component :is="as" class="ui-panel" :class="[`is-${tone}`, `pad-${pad}`]">
-        <header v-if="$slots.title || $slots.actions" class="ui-panel-head">
-            <div class="ui-panel-title"><slot name="title" /></div>
+    <component :is="as" class="ui-panel" :class="{ flush }">
+        <header v-if="title || $slots.title || $slots.actions" class="ui-panel-head">
+            <div class="ui-panel-title"><slot name="title"><h2>{{ title }}</h2></slot></div>
             <div v-if="$slots.actions" class="ui-panel-actions"><slot name="actions" /></div>
         </header>
         <slot />
@@ -22,57 +22,53 @@ defineProps({
 
 <style scoped>
 .ui-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--gap-4);
     min-width: 0;
+    padding: 16px;
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
     background: var(--surface);
-    color: var(--text);
 }
 
-.ui-panel.is-flat { box-shadow: none; }
-.ui-panel.is-raised { box-shadow: var(--shadow-sm); }
-.ui-panel.is-lifted { border-radius: var(--radius-xl); box-shadow: var(--shadow); }
-.ui-panel.is-sunken { background: var(--surface-2); box-shadow: none; }
-
-.ui-panel.pad-none { padding: 0; }
-.ui-panel.pad-sm { padding: var(--gap-3); }
-.ui-panel.pad-md { padding: var(--gap-5); }
-.ui-panel.pad-lg { padding: clamp(var(--gap-5), 3vw, 36px); }
+.ui-panel.flush {
+    padding: 0;
+    overflow: hidden;
+}
 
 .ui-panel-head {
     display: flex;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--gap-3);
+    gap: 8px 12px;
     min-width: 0;
+    margin-bottom: 12px;
+}
+
+.flush > .ui-panel-head {
+    min-height: 46px;
+    margin: 0;
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--line);
 }
 
 .ui-panel-title {
-    display: grid;
-    gap: var(--gap-1);
     min-width: 0;
 }
 
 .ui-panel-title :deep(:is(h1, h2, h3)) {
-    font-size: var(--type-xl);
-    line-height: 1.1;
-    letter-spacing: -0.04em;
-    color: var(--ink);
+    font-size: var(--type-md);
 }
 
 .ui-panel-title :deep(p) {
     max-width: 60ch;
     color: var(--muted);
-    font-size: var(--type-sm);
-    line-height: 1.5;
 }
 
 .ui-panel-actions {
     display: flex;
     flex: none;
-    gap: var(--gap-2);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 </style>

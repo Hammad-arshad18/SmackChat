@@ -1,20 +1,26 @@
 <script setup>
-import PersonCard from '@/components/people/PersonCard.vue';
-import UiStat from '@/components/ui/UiStat.vue';
-import UiStats from '@/components/ui/UiStats.vue';
+import PersonPeek from '@/components/people/PersonPeek.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiPick from '@/components/ui/UiPick.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import AccessSwitches from '@/components/AccessSwitches.vue';
-import MachineAccess from '@/components/MachineAccess.vue';
 import QrDialog from '@/components/QrDialog.vue';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
+import { whereabouts } from '@/lib/floor';
+import { awayLabel } from '@/lib/leave';
 import { permissionLabel, permissionsFor } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { formatFullDay } from '@/time';
+import { currentMonth, formatClock, formatFullDay, formatMonth, minutesLabel, timeAgo } from '@/time';
+import { openBeside } from '@/page';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
@@ -24,10 +30,10 @@ const toast = useToast();
 const confirm = useConfirm();
 
 const search = ref('');
-const roleFilter = ref(null);
+const roles = ref([]);
+const departments = ref([]);
+const show = ref('all');
 const inviteOpen = ref(false);
-const personOpen = ref(false);
-const selectedPerson = ref(null);
 const inviteForm = ref({ email: '', role: 'member' });
 const latestInvite = ref(null);
 /* The invite whose QR code is open. The dialog closes by itself once it is used or revoked. */
@@ -45,12 +51,7 @@ const elsewhere = ref([]);
 const elsewhereLoading = ref(false);
 const addForm = ref({ person: null, from: null, role: 'member', permissions: [] });
 
-const roleOptions = [
-    { label: 'All roles', value: null },
-    { label: 'Owner', value: 'owner' },
-    { label: 'Admin', value: 'admin' },
-    { label: 'Member', value: 'member' },
-];
+const roleOptions = [{ label: 'Owner', value: 'owner' }, { label: 'Admin', value: 'admin' }, { label: 'Member', value: 'member' }];
 const inviteRoles = [
     { label: 'Member', value: 'member' },
     { label: 'Admin', value: 'admin' },
@@ -58,53 +59,85 @@ const inviteRoles = [
 /* Someone who may only invite cannot make an admin. */
 const invitableRoles = computed(() => (office.manages ? inviteRoles : inviteRoles.filter((role) => role.value === 'member')));
 
-/* The table is for people who handle employee records. It is in the address, so going back returns to it. */
-const viewOptions = [{ label: 'Cards', value: 'cards' }, { label: 'Table', value: 'table' }];
+/* What someone who handles employee records sees of each: it is asked for once, and the work columns are behind a switch. */
 const asTable = computed(() => route.query.view === 'table' && office.can('employees.view'));
+const seesHours = computed(() => office.can('attendance.view'));
 const employees = ref(new Map());
-const employeesLoading = ref(false);
-const tableRows = computed(() => filteredMembers.value.map((person) => {
-    const record = employees.value.get(person.id) || {};
+const hours = ref(new Map());
+const month = currentMonth();
 
-    return { ...person, ...record, manager: office.members.find((member) => member.id === record.manager_id)?.name || '', expiry_date: record.next_expiry?.date || '' };
-}));
-
-watch(asTable, async (on) => {
-    if (!on) return;
-    employeesLoading.value = true;
+async function loadRecords() {
+    if (!office.can('employees.view')) return;
     try {
         const { data } = await api.get(`/workspaces/${office.slug}/employees`);
         employees.value = new Map(data.employees.map((row) => [row.user_id, row]));
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Employees', detail: errorText(error), life: 3500 });
-    } finally {
-        employeesLoading.value = false;
     }
-}, { immediate: true });
-
-function openRecord(person) {
-    personOpen.value = false;
-    router.push(`/w/${office.slug}/members/${person.ref}`);
 }
+async function loadHours() {
+    if (!seesHours.value) return;
+    const { data } = await api.get(`/workspaces/${office.slug}/attendance/summary`, { params: { month } });
+    hours.value = new Map(data.people.map((row) => [row.user_id, row.worked]));
+}
+loadRecords();
+loadHours().catch(() => {});
 
 const isPersonOnline = (person) => Boolean(person && (person.id === auth.user?.id || person.online));
 
-const filteredMembers = computed(() => office.members
-    .filter((person) => (roleFilter.value ? person.role === roleFilter.value : true))
-    .filter((person) => {
-        const needle = search.value.trim().toLowerCase();
-        if (!needle) return true;
-        const record = asTable.value ? employees.value.get(person.id) : null;
+/** Where someone is today: from the clock for whoever sees attendance, otherwise whether they are online. */
+function todayOf(person) {
+    const row = seesHours.value ? office.floorRows.find((one) => Number(one.user_id) === person.id) : null;
+    const where = seesHours.value ? whereabouts({ row, leave: person.on_leave }) : person.on_leave && !person.online ? 'leave' : isPersonOnline(person) ? 'in' : 'out';
 
-        return `${person.name} ${person.email} ${person.title || ''} ${person.status_text || ''} ${record?.employee_number || ''} ${record?.department || ''}`.toLowerCase().includes(needle);
-    })
-    .sort((a, b) => Number(isPersonOnline(b)) - Number(isPersonOnline(a)) || a.name.localeCompare(b.name)));
-const stats = computed(() => ({
-    seats: office.members.length,
-    online: office.onlineMembers.length,
-    admins: office.members.filter((person) => person.role === 'owner' || person.role === 'admin').length,
-    pending: office.invitations.length,
+    if (where === 'leave') return { where, tone: 'leave', says: awayLabel(person.on_leave) };
+    if (!seesHours.value) return where === 'in' ? { where, tone: 'in', says: person.status_text || 'Online' } : { where, tone: 'off', says: person.last_seen_at ? `Seen ${timeAgo(person.last_seen_at)}` : 'Offline' };
+    if (where === 'out') return { where, tone: 'off', says: 'Not in' };
+    if (row.status === 'on_break') return { where, tone: 'warn', says: 'On a break' };
+
+    return row.status === 'open' ? { where, tone: 'in', says: `In at ${formatClock(row.check_in_at)}` } : { where, tone: 'off', says: row.check_out_at ? `Left at ${formatClock(row.check_out_at)}` : 'Checked out' };
+}
+
+const people = computed(() => office.members.map((person) => {
+    const record = employees.value.get(person.id) || {};
+
+    return {
+        ...person,
+        ...record,
+        manager: office.members.find((member) => member.id === record.manager_id)?.name || '',
+        expiry_date: record.next_expiry?.date || '',
+        now: todayOf(person),
+        worked: hours.value.get(person.id) || 0,
+    };
 }));
+const tabs = computed(() => [['all', 'Everyone'], ['in', seesHours.value ? 'In' : 'Online'], ['leave', 'On leave'], ['out', seesHours.value ? 'Not in' : 'Offline']]
+    .map(([value, label]) => ({ value, label, count: people.value.filter((person) => value === 'all' || person.now.where === value).length })));
+const departmentOptions = computed(() => [...new Set(people.value.map((person) => person.department).filter(Boolean))].sort()
+    .map((name) => ({ value: name, label: name, count: people.value.filter((person) => person.department === name).length })));
+const rows = computed(() => {
+    const needle = search.value.trim().toLowerCase();
+
+    return people.value
+        .filter((person) => (show.value === 'all' || person.now.where === show.value)
+            && (!roles.value.length || roles.value.includes(person.role))
+            && (!departments.value.length || departments.value.includes(person.department))
+            && (!needle || `${person.name} ${person.email} ${person.title || ''} ${person.status_text || ''} ${person.employee_number || ''} ${person.department || ''}`.toLowerCase().includes(needle)))
+        .sort((a, b) => a.name.localeCompare(b.name));
+});
+const filtered = computed(() => Boolean(search.value || roles.value.length || departments.value.length));
+function clearFilters() {
+    search.value = '';
+    roles.value = [];
+    departments.value = [];
+}
+
+/** Who is open beside the list. It is in the address, so going back and a refresh return to them. */
+const selectedPerson = computed(() => people.value.find((person) => person.ref === route.query.person) || null);
+function openPerson(person) {
+    openBeside(router, route, 'person', person?.ref);
+}
+const setColumns = (on) => router.replace({ query: { ...route.query, view: on ? 'table' : undefined } });
+
 /* Adding without an invite is for someone who owns this workspace and another one. */
 const ownsAnother = computed(() => office.isOwner && auth.user.workspaces.some((item) => item.role === 'owner' && item.slug !== office.slug));
 
@@ -156,8 +189,6 @@ async function addPerson() {
     }
 }
 
-const roleSeverity = (role) => (role === 'owner' ? 'contrast' : role === 'admin' ? 'warn' : 'secondary');
-
 async function invite() {
     busy.value = true;
     try {
@@ -197,14 +228,8 @@ async function copy(url, notify = true) {
     }
 }
 
-function openPerson(person) {
-    selectedPerson.value = { ...person };
-    personOpen.value = true;
-}
-
 /** On their own page, or in Payroll for someone who may see salaries and no employee details. */
 function openPay(person) {
-    personOpen.value = false;
     router.push(office.can('employees.view') || person.id === auth.user.id
         ? { path: `/w/${office.slug}/members/${person.ref}`, hash: '#pay' }
         : { path: `/w/${office.slug}/payroll`, query: { tab: 'people', person: person.ref } });
@@ -213,8 +238,7 @@ function openPay(person) {
 async function startDm(person) {
     try {
         const { data } = await api.post(`/workspaces/${office.slug}/dms`, { user_id: person.id });
-        personOpen.value = false;
-        router.push(`/w/${office.slug}/c/${data.slug}`);
+            router.push(`/w/${office.slug}/c/${data.slug}`);
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Direct message', detail: errorText(error), life: 3000 });
     }
@@ -226,8 +250,6 @@ async function updateRole(role) {
     try {
         await api.patch(`/workspaces/${office.slug}/members/${selectedPerson.value.id}`, { role });
         await office.refreshMembers();
-        selectedPerson.value.role = role;
-        selectedPerson.value.permissions = [];
         toast.add({
             severity: 'success',
             summary: selectedPerson.value.name,
@@ -242,7 +264,7 @@ async function updateRole(role) {
     }
 }
 
-const extraAccess = (person) => (person ? permissionsFor(person.role, person.permissions) : []);
+const extraAccess = (person) => permissionsFor(person.role, person.permissions);
 const openAccess = (person) => router.push({ path: `/w/${office.slug}/members/access`, query: person ? { person: person.ref } : {} });
 
 function canRemove(person) {
@@ -260,7 +282,6 @@ async function setAccess(person, on) {
     try {
         await api[on ? 'put' : 'delete'](`/workspaces/${office.slug}/members/${person.id}/access`);
         await office.refreshMembers();
-        if (selectedPerson.value?.id === person.id) selectedPerson.value = { ...(office.members.find((row) => row.id === person.id) || person) };
         toast.add({
             severity: on ? 'success' : 'info',
             summary: person.name,
@@ -279,8 +300,7 @@ function askRevoke(person) {
     confirm.require({
         message: `${person.name} cannot open ${office.workspace.name} until you restore their access. They stay a member, and their messages, attendance, leave and pay stay as they are. The attendance machine is not changed.`,
         header: 'Revoke access',
-        icon: 'pi pi-lock',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Revoke access', severity: 'danger' },
         accept: () => setAccess(person, false),
     });
@@ -290,8 +310,7 @@ function askReset(person) {
     confirm.require({
         message: `We email ${person.email} a link to choose a new password. Their current password stops working and they are signed out on every device. If they are also in another workspace, they only get the link.`,
         header: 'Reset password',
-        icon: 'pi pi-key',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Reset password' },
         accept: async () => {
             accessBusy.value = 'password';
@@ -342,8 +361,7 @@ async function removeLeaver() {
     try {
         const { data } = await api.delete(`/workspaces/${office.slug}/members/${person.id}`, { data: { block_on_machine: blockToo.value } });
         leaver.value = null;
-        personOpen.value = false;
-        await office.refreshMembers();
+            await office.refreshMembers();
         const byHand = data.machine === 'by_hand' || (machine.on_machine && !blockToo.value);
         toast.add({
             severity: byHand ? 'warn' : 'info',
@@ -381,14 +399,12 @@ function removePerson(person) {
     confirm.require({
         message: `Leave this workspace? You can only rejoin with an invite.${office.workspace.assets?.mine ? ' You still have something of the company to return.' : ''}`,
         header: 'Leave workspace',
-        icon: 'pi pi-sign-out',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Leave', severity: 'danger' },
         accept: async () => {
             try {
                 await api.delete(`/workspaces/${office.slug}/members/${person.id}`);
-                personOpen.value = false;
-                await auth.fetchMe();
+                            await auth.fetchMe();
                 router.push('/app');
             } catch (error) {
                 toast.add({ severity: 'error', summary: 'Leave workspace', detail: errorText(error), life: 3200 });
@@ -401,8 +417,7 @@ function revoke(invite) {
     confirm.require({
         message: `Revoke the invite for ${invite.email}?`,
         header: 'Revoke invite',
-        icon: 'pi pi-times-circle',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Revoke', severity: 'danger' },
         accept: async () => {
             await api.delete(`/workspaces/${office.slug}/invitations/${invite.id}`);
@@ -417,141 +432,107 @@ function revoke(invite) {
 </script>
 
 <template>
-    <div class="page members-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">People <span class="dot-sep">·</span> {{ office.workspace.name }}</p>
-                <h1 class="display-title">Who is in the room</h1>
-                <p class="lede">Find a teammate, see who is around, and manage the people who share this workspace.</p>
-            </div>
-            <div class="page-tools">
-                <Button v-if="office.isOwner" label="Access" icon="pi pi-key" severity="secondary" outlined @click="openAccess()" />
-                <Button
-                    v-if="ownsAnother"
-                    label="Add from another workspace"
-                    icon="pi pi-arrow-right-arrow-left"
-                    severity="secondary"
-                    outlined
-                    @click="openAdd"
-                />
-                <Button
-                    v-if="office.can('people.invite')"
-                    label="Invite people"
-                    icon="pi pi-user-plus"
-                    @click="inviteOpen = true"
-                />
-            </div>
-        </header>
+    <UiSplit>
+        <UiBar>
+            <UiSegment v-model="show" :options="tabs" aria-label="Who to show" />
+            <template #end>
+                <Button v-if="office.isOwner" label="Access" severity="secondary" @click="openAccess()" />
+                <Button v-if="ownsAnother" label="Add from another workspace" severity="secondary" @click="openAdd" />
+                <Button v-if="office.can('people.invite')" label="Invite" icon="pi pi-plus" @click="inviteOpen = true" />
+            </template>
+        </UiBar>
+        <UiBar>
+            <UiSearch v-model="search" placeholder="Find a person" />
+            <UiPick v-if="departmentOptions.length" v-model="departments" label="Department" :options="departmentOptions" multiple />
+            <UiPick v-model="roles" label="Role" :options="roleOptions" multiple />
+            <Button v-if="office.can('employees.view')" label="Work details" icon="pi pi-table" severity="secondary" :aria-pressed="asTable" :class="{ 'is-on': asTable }" @click="setColumns(!asTable)" />
+            <Button v-if="filtered" label="Clear filters" link @click="clearFilters" />
+            <span class="count-note">{{ rows.length === people.length ? `${people.length} people` : `${rows.length} of ${people.length} people` }}</span>
+        </UiBar>
 
-        <UiStats>
-            <UiStat label="Seats in workspace" :value="stats.seats" icon="pi pi-users" />
-            <UiStat label="Online right now" :value="stats.online" icon="pi pi-circle-fill" tone="green" />
-            <UiStat label="Owner and admins" :value="stats.admins" icon="pi pi-shield" tone="amber" />
-            <UiStat label="Pending invites" :value="stats.pending" icon="pi pi-envelope" tone="blue" />
-        </UiStats>
-
-        <section class="panel directory-panel">
-            <header class="directory-tools">
-                <IconField class="directory-search">
-                    <InputIcon class="pi pi-search" />
-                    <InputText v-model="search" placeholder="Search people, email, or role…" fluid />
-                </IconField>
-                <Select v-model="roleFilter" :options="roleOptions" option-label="label" option-value="value" class="role-filter" />
-                <Tag :value="`${filteredMembers.length} shown`" severity="secondary" />
-                <SelectButton
-                    v-if="office.can('employees.view')"
-                    :model-value="asTable ? 'table' : 'cards'"
-                    :options="viewOptions"
-                    option-label="label"
-                    option-value="value"
-                    :allow-empty="false"
-                    aria-label="Show people as"
-                    @update:model-value="router.replace({ query: $event === 'table' ? { view: 'table' } : {} })"
-                />
-            </header>
-
-            <DataTable v-if="asTable" :value="tableRows" :loading="employeesLoading" data-key="id" paginator :rows="25" :always-show-paginator="false" removable-sort scrollable class="attendance-table">
-                <Column field="name" header="Person" sortable>
+        <div class="table-wrap">
+            <DataTable
+                :value="rows"
+                data-key="id"
+                paginator
+                :rows="50"
+                :always-show-paginator="false"
+                sort-field="name"
+                :sort-order="1"
+                class="opens"
+                :table-style="{ minWidth: asTable ? '1080px' : '340px' }"
+                :row-class="(person) => ({ 'is-open': person.id === selectedPerson?.id })"
+                @row-click="({ data }) => openPerson(data)"
+            >
+                <Column field="name" header="Name" sortable>
                     <template #body="{ data }">
-                        <button type="button" class="table-person employee-open" @click="openRecord(data)">
-                            <PersonAvatar :person="data" />
-                            <span><strong>{{ data.name }}</strong><small>{{ data.title || data.email }}</small></span>
+                        <button type="button" class="who" :aria-label="`Open ${data.name}`" @click.stop="openPerson(data)">
+                            <span class="presence-avatar" :class="{ online: isPersonOnline(data) }"><PersonAvatar :person="data" /></span>
+                            <span class="two-lines"><strong>{{ data.name }}<span v-if="data.id === auth.user.id" class="muted"> (you)</span></strong><small>{{ [data.title || data.email, data.status_text].filter(Boolean).join(', ') }}</small></span>
+                            <Tag v-if="data.access_revoked" value="No access" severity="danger" />
                         </button>
-                        <Tag v-if="data.access_revoked" value="No access" icon="pi pi-lock" severity="danger" />
                     </template>
                 </Column>
-                <Column field="employee_number" header="Number" sortable><template #body="{ data }">{{ data.employee_number || '—' }}</template></Column>
-                <Column field="department" header="Department" sortable><template #body="{ data }">{{ data.department || '—' }}</template></Column>
-                <Column field="employment_type" header="Type" sortable><template #body="{ data }">{{ labelOf(EMPLOYMENT_TYPES, data.employment_type) || '—' }}</template></Column>
-                <Column field="manager" header="Manager" sortable><template #body="{ data }">{{ data.manager || '—' }}</template></Column>
-                <Column field="phone" header="Phone"><template #body="{ data }">{{ data.phone || '—' }}</template></Column>
-                <Column field="hired_on" header="Started" sortable><template #body="{ data }">{{ shortDay(data.hired_on) || '—' }}</template></Column>
-                <Column field="expiry_date" header="Next expiry" sortable>
-                    <template #body="{ data }">
-                        <span v-if="data.next_expiry" class="employee-expiry">
-                            <span>{{ data.next_expiry.label }}, {{ shortDay(data.next_expiry.date) }}</span>
-                            <Tag v-if="expiryOf(data.next_expiry.date)" :value="expiryOf(data.next_expiry.date).label" :severity="expiryOf(data.next_expiry.date).severity" />
-                        </span>
-                        <template v-else>—</template>
-                    </template>
-                </Column>
-                <Column v-if="office.can('employees.documents')" field="documents" header="Documents" sortable />
-                <template #empty><div class="table-empty"><i class="pi pi-users" /><p>No people match.</p></div></template>
+                <Column v-if="departmentOptions.length" field="department" header="Department" sortable class="wide-only" header-class="wide-only" />
+                <template v-if="asTable">
+                    <Column field="employee_number" header="Number" sortable />
+                    <Column field="employment_type" header="Type" sortable><template #body="{ data }">{{ labelOf(EMPLOYMENT_TYPES, data.employment_type) }}</template></Column>
+                    <Column field="manager" header="Manager" sortable />
+                    <Column field="phone" header="Phone" />
+                    <Column field="hired_on" header="Started" sortable><template #body="{ data }">{{ shortDay(data.hired_on) }}</template></Column>
+                    <Column field="expiry_date" header="Next expiry" sortable>
+                        <template #body="{ data }">
+                            <span v-if="data.next_expiry" class="expiry">{{ data.next_expiry.label }}, {{ shortDay(data.next_expiry.date) }}<Tag v-if="expiryOf(data.next_expiry.date)" :value="expiryOf(data.next_expiry.date).label" :severity="expiryOf(data.next_expiry.date).severity" /></span>
+                        </template>
+                    </Column>
+                    <Column v-if="office.can('employees.documents')" field="documents" header="Documents" sortable class="num" header-class="num" />
+                </template>
+                <template v-else>
+                    <Column field="role" header="Role" sortable class="wide-only" header-class="wide-only"><template #body="{ data }"><span class="role" v-tooltip.top="extraAccess(data).map(permissionLabel).join(', ') || undefined">{{ data.role }}<template v-if="extraAccess(data).length"> +{{ extraAccess(data).length }}</template></span></template></Column>
+                    <Column field="now.says" header="Today"><template #body="{ data }"><UiState :tone="data.now.tone">{{ data.now.says }}</UiState></template></Column>
+                    <Column v-if="seesHours" field="worked" :header="formatMonth(month).split(' ')[0]" sortable class="num wide-only" header-class="num wide-only"><template #body="{ data }">{{ minutesLabel(data.worked) }}</template></Column>
+                </template>
+                <template #empty>Nobody matches these filters.</template>
             </DataTable>
+        </div>
 
-            <div v-else class="people-grid">
-                <PersonCard
-                    v-for="person in filteredMembers"
-                    :key="person.id"
-                    :person="person"
-                    :me="person.id === auth.user.id"
-                    :online="isPersonOnline(person)"
-                    @message="startDm(person)"
-                    @record="openRecord(person)"
-                    @details="openPerson(person)"
-                />
-                <div v-if="!filteredMembers.length" class="empty-state">
-                    <i class="pi pi-users" />
-                    <h2>No people match</h2>
-                    <p>Try another name or clear the role filter.</p>
-                </div>
-            </div>
-        </section>
-
-        <section v-if="office.can('people.invite') && office.invitations.length" class="panel invites-panel">
-            <header class="card-head">
-                <div><p class="card-kicker">Invites</p><h2>Waiting on an answer</h2></div>
-                <Tag :value="`${office.invitations.length} pending`" severity="warn" />
-            </header>
-            <ul class="invite-list">
-                <li v-for="incoming in office.invitations" :key="incoming.id">
-                    <span class="stat-icon blue"><i class="pi pi-envelope" /></span>
-                    <span class="invite-copy">
-                        <strong>{{ incoming.email }}</strong>
-                        <small>{{ incoming.role }} · expires {{ formatFullDay(incoming.expires_at) }}</small>
+        <section v-if="office.can('people.invite') && (office.invitations.length || latestInvite)" class="invites">
+            <h2 class="section-title">Invites that wait for an answer</h2>
+            <p v-if="latestInvite" class="fresh"><i class="pi pi-check" aria-hidden="true" />The link for {{ latestInvite.email }} is ready. It works once and expires {{ formatFullDay(latestInvite.expires_at) }}.</p>
+            <UiEmpty v-if="!office.invitations.length" icon="pi pi-envelope">No invites are open.</UiEmpty>
+            <div class="rows">
+                <div v-for="incoming in office.invitations" :key="incoming.id" class="invite">
+                    <span class="mark"><i class="pi pi-envelope" aria-hidden="true" /></span>
+                    <span class="two-lines"><strong>{{ incoming.email }}</strong><small>{{ incoming.role }}, expires {{ formatFullDay(incoming.expires_at) }}</small></span>
+                    <span class="invite-do">
+                        <Button label="Copy link" severity="secondary" size="small" @click="copy(incoming.url)" />
+                        <Button label="QR code" severity="secondary" size="small" :aria-label="`QR code for ${incoming.email}`" @click="qrInviteId = incoming.id" />
+                        <Button v-tooltip.top="'Revoke invite'" icon="pi pi-times" severity="secondary" size="small" aria-label="Revoke invite" @click="revoke(incoming)" />
                     </span>
-                    <Tag :value="incoming.role" severity="secondary" />
-                    <Button label="Copy link" icon="pi pi-copy" text size="small" @click="copy(incoming.url)" />
-                    <Button label="QR code" icon="pi pi-qrcode" text size="small" :aria-label="`QR code for ${incoming.email}`" @click="qrInviteId = incoming.id" />
-                    <Button icon="pi pi-times" text rounded size="small" severity="danger" aria-label="Revoke invite" @click="revoke(incoming)" />
-                </li>
-            </ul>
-        </section>
-
-        <section v-if="latestInvite" class="panel latest-invite">
-            <div class="latest-invite-copy">
-                <span class="stat-icon green"><i class="pi pi-check" /></span>
-                <div>
-                    <strong>Invite ready for {{ latestInvite.email }}</strong>
-                    <small>Share this private link. It expires {{ formatFullDay(latestInvite.expires_at) }}.</small>
                 </div>
             </div>
-            <div class="latest-invite-link">
-                <InputText :model-value="latestInvite.url" readonly fluid />
-                <Button icon="pi pi-copy" label="Copy" @click="copy(latestInvite.url)" />
-                <Button icon="pi pi-qrcode" label="QR code" severity="secondary" outlined @click="qrInviteId = latestInvite.id" />
-            </div>
         </section>
+
+        <template v-if="selectedPerson" #peek>
+            <PersonPeek
+                :key="selectedPerson.id"
+                :person="selectedPerson"
+                :today="selectedPerson.now.says"
+                :busy="roleBusy ? 'role' : accessBusy || removing"
+                :can-manage="canManageAccess(selectedPerson)"
+                :can-remove="canRemove(selectedPerson)"
+                @close="openPerson(null)"
+                @message="startDm(selectedPerson)"
+                @pay="openPay(selectedPerson)"
+                @role="updateRole"
+                @access="openAccess(selectedPerson)"
+                @reset="askReset(selectedPerson)"
+                @revoke="askRevoke(selectedPerson)"
+                @restore="setAccess(selectedPerson, true)"
+                @remove="removePerson(selectedPerson)"
+            />
+        </template>
+    </UiSplit>
 
         <QrDialog
             :visible="Boolean(qrInvite)"
@@ -567,22 +548,18 @@ function revoke(invite) {
         <Dialog v-model:visible="inviteOpen" modal :style="{ width: '30rem' }" class="smack-dialog">
             <template #header>
                 <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-user-plus" /></span>
                     <div><strong>Invite someone</strong><small>They join this workspace with the role you choose.</small></div>
                 </div>
             </template>
             <form class="form-stack" @submit.prevent="invite">
-                <FloatLabel variant="on">
-                    <InputText id="invite-email" v-model="inviteForm.email" type="email" fluid />
-                    <label for="invite-email">Work email</label>
-                </FloatLabel>
+                <div class="field"><label for="invite-email">Work email</label><InputText id="invite-email" v-model="inviteForm.email" type="email" fluid autofocus /></div>
                 <div class="field">
-                    <label>Role</label>
-                    <Select v-model="inviteForm.role" :options="invitableRoles" option-label="label" option-value="value" fluid />
+                    <label for="invite-role">Role</label>
+                    <Select v-model="inviteForm.role" input-id="invite-role" :options="invitableRoles" option-label="label" option-value="value" fluid />
                 </div>
                 <p class="fine">Admins can manage people and channels. Members can chat and file their own hours, and the owner can give them extra access once they join.</p>
                 <div class="dialog-actions">
-                    <Button label="Close" text severity="secondary" type="button" @click="inviteOpen = false" />
+                    <Button label="Close" severity="secondary" type="button" @click="inviteOpen = false" />
                     <Button type="submit" label="Create invite" icon="pi pi-send" :loading="busy" :disabled="!inviteForm.email" />
                 </div>
             </form>
@@ -591,7 +568,6 @@ function revoke(invite) {
         <Dialog v-model:visible="addOpen" modal :style="{ width: '36rem' }" class="smack-dialog access-dialog">
             <template #header>
                 <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-arrow-right-arrow-left" /></span>
                     <div><strong>Add from another workspace</strong><small>Someone from a workspace you own. Same account, no invite.</small></div>
                 </div>
             </template>
@@ -651,126 +627,14 @@ function revoke(invite) {
                 <p class="fine">They can read messages sent before today once someone who is already here has the app open.</p>
             </template>
             <template #footer>
-                <Button label="Cancel" text severity="secondary" @click="addOpen = false" />
+                <Button label="Cancel" severity="secondary" @click="addOpen = false" />
                 <Button label="Add to workspace" icon="pi pi-check" :loading="addBusy" :disabled="!addForm.person" @click="addPerson" />
             </template>
-        </Dialog>
-
-        <Dialog v-model:visible="personOpen" modal :style="{ width: '32rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-user" /></span>
-                    <div><strong>Person details</strong><small>Presence, role, and a shortcut to message.</small></div>
-                </div>
-            </template>
-            <div v-if="selectedPerson" class="person-detail">
-                <div class="person-detail-head">
-                    <span class="presence-avatar" :class="{ online: isPersonOnline(selectedPerson) }">
-                        <PersonAvatar :person="selectedPerson" size="xlarge" />
-                    </span>
-                    <div>
-                        <h2>{{ selectedPerson.name }}</h2>
-                        <p>{{ selectedPerson.title || 'Teammate' }} · <span :class="{ 'presence-on': isPersonOnline(selectedPerson) }">{{ isPersonOnline(selectedPerson) ? 'Online now' : 'Away' }}</span></p>
-                    </div>
-                    <Tag :value="selectedPerson.role" :severity="roleSeverity(selectedPerson.role)" />
-                </div>
-
-                <div class="detail-rows">
-                    <div><span>Email</span><strong>{{ selectedPerson.email }}</strong></div>
-                    <div><span>Status</span><strong>{{ selectedPerson.status_text || 'No status set' }}</strong></div>
-                    <div><span>Joined</span><strong>{{ selectedPerson.joined_at ? formatFullDay(selectedPerson.joined_at) : 'Recently' }}</strong></div>
-                    <div><span>Role</span><strong>{{ selectedPerson.role }}</strong></div>
-                </div>
-
-                <div v-if="office.isOwner && selectedPerson.role !== 'owner'" class="field role-field">
-                    <label>Change role</label>
-                    <Select
-                        :model-value="selectedPerson.role"
-                        :options="inviteRoles"
-                        option-label="label"
-                        option-value="value"
-                        :loading="roleBusy"
-                        fluid
-                        @update:model-value="updateRole"
-                    />
-                </div>
-
-                <div v-if="office.isOwner && selectedPerson.role !== 'owner'" class="setting access-summary">
-                    <div class="setting-copy">
-                        <strong>Extra access</strong>
-                        <small>{{ extraAccess(selectedPerson).length ? extraAccess(selectedPerson).map(permissionLabel).join(', ') : selectedPerson.role === 'admin' ? 'None. Admins do not see payroll or approve employee documents unless you give it to them.' : 'None. Give this person only what their job needs, without making them an admin.' }}</small>
-                    </div>
-                    <div class="setting-control">
-                        <Button :label="extraAccess(selectedPerson).length ? 'Change' : 'Give access'" icon="pi pi-key" size="small" severity="secondary" outlined @click="openAccess(selectedPerson)" />
-                    </div>
-                </div>
-
-                <div v-if="office.workspace.payroll?.enabled && office.can('payroll.view')" class="setting access-summary">
-                    <div class="setting-copy">
-                        <strong>Pay</strong>
-                        <small>Salary, overtime, bank details, loans and payslips.</small>
-                    </div>
-                    <div class="setting-control">
-                        <Button label="Open" icon="pi pi-wallet" size="small" severity="secondary" outlined :aria-label="`Open the pay of ${selectedPerson.name}`" @click="openPay(selectedPerson)" />
-                    </div>
-                </div>
-
-                <template v-if="canManageAccess(selectedPerson)">
-                    <div class="setting access-summary">
-                        <div class="setting-copy">
-                            <strong>Password</strong>
-                            <small>Emails them a link to choose a new one. You do not see it.</small>
-                        </div>
-                        <div class="setting-control">
-                            <Button label="Reset password" icon="pi pi-key" size="small" severity="secondary" outlined :loading="accessBusy === 'password'" :disabled="!!accessBusy" @click="askReset(selectedPerson)" />
-                        </div>
-                    </div>
-                    <div class="setting access-summary">
-                        <div class="setting-copy">
-                            <strong>{{ selectedPerson.access_revoked ? 'Access is revoked' : 'Access to this workspace' }}</strong>
-                            <small>{{ selectedPerson.access_revoked ? 'They cannot open this workspace. They are still a member, and everything of theirs is kept.' : 'Close the workspace for them without removing them. You can undo this.' }}</small>
-                        </div>
-                        <div class="setting-control">
-                            <Button v-if="selectedPerson.access_revoked" label="Restore access" icon="pi pi-lock-open" size="small" :loading="accessBusy === 'access'" :disabled="!!accessBusy" @click="setAccess(selectedPerson, true)" />
-                            <Button v-else label="Revoke access" icon="pi pi-lock" size="small" severity="danger" outlined :loading="accessBusy === 'access'" :disabled="!!accessBusy" @click="askRevoke(selectedPerson)" />
-                        </div>
-                    </div>
-                </template>
-
-                <MachineAccess v-if="office.can('attendance.setup')" :key="selectedPerson.id" :person="selectedPerson" />
-
-                <div class="dialog-actions">
-                    <Button
-                        v-if="office.can('employees.view') || selectedPerson.id === auth.user.id"
-                        label="Employee details"
-                        icon="pi pi-id-card"
-                        severity="secondary"
-                        outlined
-                        @click="openRecord(selectedPerson)"
-                    />
-                    <Button
-                        v-if="selectedPerson.id !== auth.user.id"
-                        label="Send message"
-                        icon="pi pi-send"
-                        @click="startDm(selectedPerson)"
-                    />
-                    <Button
-                        v-if="canRemove(selectedPerson)"
-                        :label="selectedPerson.id === auth.user.id ? 'Leave workspace' : 'Remove'"
-                        icon="pi pi-sign-out"
-                        severity="danger"
-                        outlined
-                        :loading="removing === 'asking'"
-                        @click="removePerson(selectedPerson)"
-                    />
-                </div>
-            </div>
         </Dialog>
 
         <Dialog :visible="!!leaver" modal :style="{ width: '30rem' }" class="smack-dialog" @update:visible="leaver = null">
             <template #header>
                 <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-sign-out" /></span>
                     <div><strong>Remove {{ leaver?.person.name }}?</strong><small>They lose access to this workspace at once.</small></div>
                 </div>
             </template>
@@ -795,9 +659,66 @@ function revoke(invite) {
                 </div>
             </template>
             <template #footer>
-                <Button label="Cancel" text severity="secondary" @click="leaver = null" />
+                <Button label="Cancel" severity="secondary" @click="leaver = null" />
                 <Button label="Remove" severity="danger" :loading="removing === 'removing'" @click="removeLeaver" />
             </template>
         </Dialog>
-    </div>
 </template>
+
+<style scoped>
+.role { text-transform: capitalize; }
+
+.expiry {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.access-dialog .fine { margin-top: 14px; }
+
+.is-on.p-button.p-component { border-color: var(--primary); }
+
+.invites { padding: 28px var(--edge) 0; }
+.invites .section-title { margin-bottom: 8px; }
+
+.fresh {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--primary);
+}
+
+.invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 9px 0;
+}
+
+.invite small::first-letter { text-transform: uppercase; }
+.invite .two-lines { flex: 1 1 180px; }
+
+.invite-do {
+    display: flex;
+    gap: 8px;
+}
+
+/* In the dialog that removes someone. */
+.machine-block {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.machine-block label { font-weight: 500; }
+
+.machine-block small {
+    display: block;
+    color: var(--muted);
+    font-weight: 400;
+    line-height: 1.45;
+}
+</style>

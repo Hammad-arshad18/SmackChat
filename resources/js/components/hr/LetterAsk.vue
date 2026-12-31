@@ -41,7 +41,7 @@ async function send() {
             <div class="field"><label for="ask-addressed">Who it is for (optional)</label><InputText id="ask-addressed" v-model="addressed" maxlength="160" placeholder="Such as a bank or an embassy" autocomplete="off" fluid /></div>
             <div class="field"><label for="ask-purpose">What you need it for (optional)</label><Textarea id="ask-purpose" v-model="purpose" rows="2" maxlength="500" auto-resize fluid /></div>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button label="Send to HR" type="submit" :loading="busy" :disabled="!template" />
             </div>
         </form>

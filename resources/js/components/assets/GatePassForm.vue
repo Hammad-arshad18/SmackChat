@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
 import SuggestField from '@/components/assets/SuggestField.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { PASS_REASONS } from '@/lib/assets';
 import { useOfficeStore } from '@/stores/office';
 import { isoDateInZone } from '@/time';
@@ -102,16 +103,16 @@ async function save() {
         <form class="form-stack" @submit.prevent="save">
             <div class="field">
                 <label for="pass-search">What is leaving?</label>
-                <ul v-if="chosen.length" class="asset-chosen">
+                <ul v-if="chosen.length" class="chosen">
                     <li v-for="row in chosen" :key="row.ref">
                         <span><strong>{{ row.name }}</strong> <small>{{ row.tag }}</small></span>
-                        <Button icon="pi pi-times" type="button" text rounded size="small" severity="secondary" :aria-label="`Take ${row.name} off the gate pass`" @click="chosen = chosen.filter((one) => one.ref !== row.ref)" />
+                        <Button icon="pi pi-times" type="button" text size="small" severity="secondary" :aria-label="`Take ${row.name} off the gate pass`" @click="chosen = chosen.filter((one) => one.ref !== row.ref)" />
                     </li>
                 </ul>
                 <InputText id="pass-search" v-model="words" type="search" :placeholder="chosen.length ? 'Add another' : 'Name, tag, serial number or person'" autocomplete="off" fluid @keydown.enter.prevent="offered.length === 1 && add(offered[0])" />
-                <ul v-if="offered.length && (words || !chosen.length)" class="asset-offered">
+                <ul v-if="offered.length && (words || !chosen.length)" class="offered">
                     <li v-for="row in offered" :key="row.ref">
-                        <button type="button" @click="add(row)"><span><strong>{{ row.name }}</strong><small>{{ [row.tag, row.holder?.name || 'In stock'].join(' · ') }}</small></span><i class="pi pi-plus" aria-hidden="true" /></button>
+                        <button type="button" @click="add(row)"><span><strong>{{ row.name }}</strong><small>{{ [row.tag, row.holder?.name || 'In stock'].join(', ') }}</small></span><i class="pi pi-plus" aria-hidden="true" /></button>
                     </li>
                 </ul>
                 <p v-else-if="words && !offered.length" class="fine">Nothing in the office matches.</p>
@@ -127,12 +128,73 @@ async function save() {
             </div>
             <div v-if="form.reason === 'other'" class="switch-row"><label for="pass-back">It comes back</label><ToggleSwitch v-model="form.comes_back" input-id="pass-back" /></div>
             <div v-if="comesBack" class="field"><label for="pass-expected">Expected back (optional)</label><DateField v-model="form.expected_on" input-id="pass-expected" /><p class="fine">You are reminded when this day has passed.</p></div>
-            <p v-else class="settings-note"><i class="pi pi-info-circle" aria-hidden="true" /><span>These assets will not come back, so they are retired now. Their history is kept.</span></p>
+            <UiNotice v-else>These assets will not come back, so they are retired now. Their history is kept.</UiNotice>
             <div class="field"><label for="pass-note">{{ form.reason === 'repair' ? 'What has to be repaired?' : 'Note' }}</label><Textarea id="pass-note" v-model="form.note" rows="2" maxlength="1000" auto-resize fluid /><p class="fine">Printed on the gate pass.</p></div>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" text severity="secondary" @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button label="Make gate pass" type="submit" :loading="busy" :disabled="!ready" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+.chosen,
+.offered {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chosen {
+    display: grid;
+    gap: 6px;
+}
+
+.chosen li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: var(--control);
+    padding: 1px 2px 1px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+
+.chosen small,
+.offered small { color: var(--muted); }
+
+.offered {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.offered li + li { border-top: 1px solid var(--line-soft); }
+
+.offered button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.offered button:hover { background: var(--hover); }
+.offered .pi { color: var(--muted); }
+
+.offered span {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+</style>

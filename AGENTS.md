@@ -470,7 +470,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Documents that wait for approval | `EmployeeDocuments`, `resources/js/components/employees/DocumentUpload.vue`, `DocumentDecisionDialog.vue`, `resources/js/lib/documents.js` |
 | Reading documents | `DocumentScan.vue`, `resources/js/lib/scan.js`, `scanPage.js`, `identity.js` |
 | Permissions | `app/Support/Permissions.php`, `WorkspaceMember::allows`, `resources/js/lib/permissions.js`, `AccessView.vue`, `AccessSwitches.vue` |
-| Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `AttendanceTally`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue` |
+| Attendance | `AttendanceController`, `AttendanceService`, `AttendanceLedger`, `AttendanceTally`, `LedgerFilter`, `AttendanceView.vue`, `AttendanceLedger.vue`, `resources/js/components/attendance/*`, `resources/js/lib/floor.js` |
 | Attendance exports | `AttendanceWorkbook`, `MachineWorkbook`, `app/Support/XlsxFile.php`, `XlsxSheet.php` |
 | Changing who is on a machine | `BiotimeCommands`, `BiotimeCommand`, `MachineAccessController`, `MachineAccess.vue`, `MachineOffices.vue`, `resources/js/lib/machine.js` |
 | Attendance machines | `ConnectorController`, `OfficeController`, `MachineAttendance`, `ConnectorTokens`, `AuthenticateConnector`, `AttendanceSettings.vue` |
@@ -490,7 +490,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*` (`Toolbox`, `Lookups`, `Suggestions`, `Modules`), `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `TockMark.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
-| Chat UI | `ChannelView.vue`, `Composer.vue`, `resources/css/app.css` |
+| Chat UI | `ChannelView.vue`, `resources/js/components/chat/*`, `Composer.vue`, `resources/js/components/composer/*` |
 | Tests | `tests/Feature/OfficeChatTest.php`, `ChannelPostingTest`, `PollsTest`, `ReadReceiptsTest`, `OfficePresenceTest`, `MachineAttendanceTest`, `SpecialHoursTest`, `BiotimeCommandsTest`, `LeaveTest`, `PayrollTest`, `PayrollAccessTest`, `AssetsTest`, `SuppliesTest`, `HrTest`, `RecruitmentTest`, `ApprovalsTest`, `PermissionsTest`, `MemberAccessTest`, `EmployeeRecordsTest`, `AttachmentStorageTest`, `CompanyStorageTest`, `FeedTest`, `AssistantTest`, `AssistantModulesTest`, `AssistantProvidersTest`, `MobileAuthTest`, `NativePushTest`, `tests/Unit/*` |
 
 ## Run

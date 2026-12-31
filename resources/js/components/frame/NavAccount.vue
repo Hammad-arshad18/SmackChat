@@ -1,23 +1,26 @@
 <script setup>
-/** Who is signed in, at the foot of the sidebar, with the menu of their own things and logging out. */
+/** Who is signed in, at the foot of the sidebar: pressing it opens the menu of their own things. Settings is one press away. */
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 
-const emit = defineEmits(['arrange', 'command']);
+const emit = defineEmits(['arrange', 'shortcuts']);
 const auth = useAuthStore();
 const office = useOfficeStore();
+const ui = useUiStore();
 const router = useRouter();
 const confirm = useConfirm();
 const menu = ref(null);
 
 const items = computed(() => [
-    { label: 'Profile & settings', icon: 'pi pi-user', command: () => router.push(`/w/${office.slug}/settings`) },
+    { label: 'Profile and settings', icon: 'pi pi-user', command: () => router.push(`/w/${office.slug}/settings`) },
+    { label: ui.isDark ? 'Light theme' : 'Dark theme', icon: ui.isDark ? 'pi pi-sun' : 'pi pi-moon', command: () => ui.toggleTheme() },
     { label: 'Arrange menu', icon: 'pi pi-sort-alt', command: () => emit('arrange') },
-    { label: 'Open command palette', icon: 'pi pi-search', command: () => emit('command') },
+    { label: 'Keyboard shortcuts', icon: 'pi pi-key', command: () => emit('shortcuts') },
     { separator: true },
     { label: 'Log out', icon: 'pi pi-sign-out', command: logout },
 ]);
@@ -33,7 +36,6 @@ function logout() {
     confirm.require({
         message: `${waiting === 1 ? 'A message has' : `${waiting} messages have`} not been sent yet. Logging out deletes ${waiting === 1 ? 'it' : 'them'} from this device.`,
         header: 'Log out',
-        icon: 'pi pi-sign-out',
         rejectProps: { label: 'Stay', severity: 'secondary', text: true },
         acceptProps: { label: 'Log out', severity: 'danger' },
         accept: signOut,
@@ -48,56 +50,40 @@ async function signOut() {
 </script>
 
 <template>
-    <div class="user-chip">
-        <span class="presence-avatar online">
+    <div class="account">
+        <button type="button" class="me" aria-label="Your account" aria-haspopup="menu" @click="menu.toggle($event)">
             <PersonAvatar :person="auth.user" />
-        </span>
-        <span class="user-copy">
-            <strong>{{ auth.user.name }}</strong>
-            <small>{{ auth.user.status_text || auth.user.title || 'Available' }}</small>
-        </span>
-        <button type="button" class="icon-btn ghost" aria-label="Your account" @click="menu.toggle($event)">
-            <i class="pi pi-ellipsis-h" aria-hidden="true" />
+            <span class="two-lines"><strong>{{ auth.user.name }}</strong><small>{{ auth.user.status_text || auth.user.title || 'Available' }}</small></span>
         </button>
+        <RouterLink :to="`/w/${office.slug}/settings`" class="icon-btn" aria-label="Settings" v-tooltip.top="'Settings'"><i class="pi pi-sliders-h" aria-hidden="true" /></RouterLink>
         <Menu ref="menu" :model="items" popup />
     </div>
 </template>
 
 <style scoped>
-.user-chip {
+.account {
     display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding-top: 8px;
+}
+
+.me {
+    display: flex;
+    flex: 1;
     align-items: center;
     gap: 9px;
-    padding: 8px 6px 2px;
-    border-top: 1px solid var(--sidebar-line);
-    margin-top: 2px;
-}
-
-.user-chip .presence-avatar.online::after {
-    box-shadow: 0 0 0 2px var(--sidebar);
-}
-
-.user-copy {
-    flex: 1;
     min-width: 0;
-    display: grid;
-    gap: 1px;
+    padding: 4px 4px 4px 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
 }
 
-.user-copy strong {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--sidebar-text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.user-copy small {
-    color: var(--sidebar-muted);
-    font-size: 0.67rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
+.me:hover { background: var(--hover-strong); }
+.me strong { font-weight: 600; }
 </style>

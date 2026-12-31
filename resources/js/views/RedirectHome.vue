@@ -1,7 +1,9 @@
 <script setup>
+/** Opens the workspace of whoever is signed in, or says that they are in none and what can be done about it. */
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
+import OutsidePage from '@/components/auth/OutsidePage.vue';
 import BrandMark from '@/components/BrandMark.vue';
 import { useAuthStore } from '@/stores/auth';
 
@@ -84,40 +86,36 @@ async function signOut() {
 </script>
 
 <template>
-    <div v-if="stranded" class="invite-card-wrap no-workspace">
-        <div class="invite-card">
-            <BrandMark size="lg" />
-            <div class="auth-card-head">
-                <h2>{{ closed.length ? 'Your access was turned off' : 'You are not in a workspace' }}</h2>
-                <p v-if="closed.length">
-                    You are signed in as <strong>{{ auth.user?.email }}</strong>, but {{ closed.join(' and ') }} is closed to
-                    this account for now. Ask the owner or an admin to turn your access on again.
-                </p>
-                <p v-else>
-                    You are signed in as <strong>{{ auth.user?.email }}</strong>, but this account does not belong to a
-                    workspace. Ask the owner or an admin to invite this email, or sign in with another account.
-                </p>
+    <OutsidePage v-if="stranded" :title="closed.length ? 'Your access was turned off' : 'You are not in a workspace'">
+        <template #lead>
+            <p v-if="closed.length">You are signed in as <strong>{{ auth.user?.email }}</strong>, but {{ closed.join(' and ') }} is closed to this account for now. Ask the owner or an admin to turn your access on again.</p>
+            <p v-else>You are signed in as <strong>{{ auth.user?.email }}</strong>, but this account does not belong to a workspace. Ask the owner or an admin to invite this email, or sign in with another account.</p>
+        </template>
+
+        <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+
+        <form v-if="creating" class="form-stack" @submit.prevent="create">
+            <div class="field">
+                <label for="new-workspace">Company or team name</label>
+                <InputText id="new-workspace" v-model="name" maxlength="80" autofocus fluid />
             </div>
-
-            <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-
-            <form v-if="creating" class="auth-form" @submit.prevent="create">
-                <div class="field">
-                    <label for="new-workspace">Company or team name</label>
-                    <InputText id="new-workspace" v-model="name" maxlength="80" autofocus fluid />
-                </div>
-                <Button type="submit" label="Create workspace" icon="pi pi-plus" :loading="busy === 'create'" :disabled="!name.trim() || Boolean(busy)" fluid />
-            </form>
-            <template v-else>
-                <Button label="Sign in with another account" icon="pi pi-sign-out" :loading="busy === 'out'" :disabled="Boolean(busy)" fluid @click="signOut" />
-                <Button label="Check again" icon="pi pi-refresh" severity="secondary" outlined :loading="busy === 'check'" :disabled="Boolean(busy)" fluid @click="checkAgain" />
-            </template>
-            <Button :label="creating ? 'Back' : 'Open a new workspace instead'" severity="secondary" text size="small" :disabled="Boolean(busy)" @click="creating = !creating; error = ''" />
+            <Button type="submit" label="Create workspace" :loading="busy === 'create'" :disabled="!name.trim() || Boolean(busy)" fluid />
+        </form>
+        <div v-else class="ways">
+            <Button label="Sign in with another account" :loading="busy === 'out'" :disabled="Boolean(busy)" fluid @click="signOut" />
+            <Button label="Check again" severity="secondary" :loading="busy === 'check'" :disabled="Boolean(busy)" fluid @click="checkAgain" />
         </div>
-    </div>
+        <button type="button" class="text-link" :disabled="Boolean(busy)" @click="creating = !creating; error = ''">{{ creating ? 'Back' : 'Open a new workspace instead' }}</button>
+    </OutsidePage>
     <div v-else class="boot-screen">
         <BrandMark size="boot" />
         <strong>Opening your workspace</strong>
-        <span>Finding the conversation…</span>
     </div>
 </template>
+
+<style scoped>
+.ways {
+    display: grid;
+    gap: 8px;
+}
+</style>

@@ -1,96 +1,68 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
-import api, { errorText } from '@/api';
-import { useAssetRefresh } from '@/assets';
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import GatePassForm from '@/components/assets/GatePassForm.vue';
+import PassPeek from '@/components/assets/PassPeek.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiRecords from '@/components/ui/UiRecords.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { passReason, passStatus } from '@/lib/assets';
 import { shortDay } from '@/lib/employees';
+import { toneOf, useRecords } from '@/records';
 import { useOfficeStore } from '@/stores/office';
 import { isoDateInZone } from '@/time';
+import { openBeside } from '@/page';
 
-/** What is out now, the latest first, and the gate passes that are done. */
+/** What is out now, the most overdue first, and the gate passes that are done, with the one that is open beside them. */
 const office = useOfficeStore();
-const data = ref(null);
-const failed = ref('');
+const route = useRoute();
+const router = useRouter();
 const show = ref('out');
-const words = ref('');
-const page = ref(1);
 const adding = ref(false);
 const today = computed(() => isoDateInZone(office.workspace.timezone));
-const pages = computed(() => Math.max(1, Math.ceil((data.value?.total || 0) / (data.value?.per_page || 1))));
-const filters = computed(() => [{ value: 'out', label: 'Out now' }, { value: 'done', label: 'Done' }]);
+const list = useRecords('smack-assets', { path: () => `/workspaces/${office.slug}/gate-passes`, params: () => ({ show: show.value }), key: 'passes' });
+const filters = computed(() => [{ value: 'out', label: 'Out now', count: list.data?.counts.out }, { value: 'done', label: 'Done' }]);
+const empty = computed(() => (list.words ? 'No gate passes match.' : show.value === 'out' ? 'Nothing is out at the moment.' : 'No gate passes are done yet.'));
 
-useAssetRefresh(load);
-let typing = null;
-watch(words, () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => turn(1), 250);
-});
-watch(show, () => {
-    data.value = null;
-    turn(1);
-});
-function turn(to) {
-    page.value = to;
-    load();
-}
-
-const panel = ref(null);
-/** The buttons are below the list, and the next page is read from its top. */
-async function leaf(to) {
-    page.value = to;
-    await load();
-    panel.value?.scrollIntoView({ block: 'start' });
-}
-
-let asked = 0;
-async function load() {
-    const mine = ++asked;
-    try {
-        const { data: answer } = await api.get(`/workspaces/${office.slug}/gate-passes`, { params: { show: show.value, page: page.value, q: words.value.trim() || undefined } });
-        if (mine !== asked) return true;
-        data.value = answer;
-        failed.value = '';
-
-        return true;
-    } catch (error) {
-        if (mine === asked && !data.value) failed.value = errorText(error);
-
-        return false;
-    }
-}
 const things = (row) => row.assets.map((asset) => asset.name).slice(0, 3).join(', ') + (row.assets.length > 3 ? ` and ${row.assets.length - 3} more` : '');
-const detail = (row) => [row.number, passReason(row.reason), row.destination, `left ${shortDay(row.issued_on)}`, `carried by ${row.carried_by}`].join(' · ');
 const back = (row) => (row.status === 'out' && row.assets.length > 1 ? `${row.assets.filter((asset) => !asset.open).length} of ${row.assets.length} back` : '');
+const status = (row) => passStatus(row, today.value);
+
+const opened = computed(() => route.query.pass || null);
+const open = (ref) => openBeside(router, route, 'pass', ref);
 </script>
 
 <template>
-    <Teleport defer to="#asset-tools"><Button v-if="office.can('assets.passes')" label="New gate pass" icon="pi pi-plus" @click="adding = true" /></Teleport>
-    <section ref="panel" class="panel asset-panel">
-        <div class="asset-filters">
-            <SelectButton v-model="show" :options="filters" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Which gate passes" />
-            <InputText v-model="words" class="asset-search" type="search" placeholder="Number, place, person or asset" aria-label="Search gate passes" maxlength="120" />
-        </div>
-        <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!data" height="10rem" border-radius="14px" />
-        <ul v-else-if="data.passes.length" class="asset-list">
-            <li v-for="row in data.passes" :key="row.ref">
-                <RouterLink :to="`/w/${office.slug}/assets/passes/${row.ref}`" class="asset-line">
-                    <span class="stat-icon"><i class="pi pi-sign-out" aria-hidden="true" /></span>
-                    <div class="setting-copy"><strong>{{ things(row) }}</strong><small>{{ detail(row) }}</small></div>
-                    <span class="asset-state">
-                        <Tag :value="passStatus(row, today).label" :severity="passStatus(row, today).severity" />
-                        <small v-if="back(row)">{{ back(row) }}</small>
-                    </span>
-                </RouterLink>
-            </li>
-        </ul>
-        <div v-else class="empty-mini"><i class="pi pi-sign-out" /><p>{{ words ? 'No gate passes match.' : show === 'out' ? 'Nothing is out at the moment.' : 'No gate passes are done yet.' }}</p></div>
-        <div v-if="pages > 1" class="asset-pages">
-            <Button icon="pi pi-chevron-left" text rounded aria-label="Previous page" :disabled="page <= 1" @click="leaf(page - 1)" />
-            <span class="fine">Page {{ page }} of {{ pages }}</span>
-            <Button icon="pi pi-chevron-right" text rounded aria-label="Next page" :disabled="page >= pages" @click="leaf(page + 1)" />
-        </div>
-    </section>
+    <UiSplit>
+        <UiBar>
+            <slot />
+            <template #end><Button v-if="office.can('assets.passes')" label="New gate pass" icon="pi pi-plus" @click="adding = true" /></template>
+        </UiBar>
+        <UiBar>
+            <UiSearch v-model="list.words" placeholder="Number, place, person or asset" />
+            <UiSegment v-model="show" :options="filters" aria-label="Which gate passes" />
+            <span v-if="list.data?.counts.late" class="count-note late">{{ list.data.counts.late === 1 ? '1 is late' : `${list.data.counts.late} are late` }}</span>
+        </UiBar>
+        <UiRecords v-slot="{ sortable }" :list="list" :opened="opened" icon="pi pi-sign-out" :empty="empty" :min-width="opened ? '700px' : '820px'" @open="(row) => open(row.ref)">
+            <Column field="number" header="Number" :sortable="sortable" class="nowrap">
+                <template #body="{ data }"><button type="button" class="who" :aria-label="`Open ${data.number}`" @click.stop="open(data.ref)"><strong>{{ data.number }}</strong></button></template>
+            </Column>
+            <Column header="Assets" style="min-width: 190px"><template #body="{ data }"><span class="two-lines"><span>{{ things(data) }}</span><small v-if="back(data)">{{ back(data) }}</small></span></template></Column>
+            <Column field="reason" header="Reason" :sortable="sortable" class="nowrap"><template #body="{ data }">{{ passReason(data.reason) }}</template></Column>
+            <Column field="destination" header="Going to" :sortable="sortable" style="min-width: 150px" />
+            <Column v-if="!opened" field="carried_by" header="Carried by" :sortable="sortable" />
+            <Column field="issued_on" header="Left" :sortable="sortable" class="nowrap"><template #body="{ data }">{{ shortDay(data.issued_on) }}</template></Column>
+            <Column field="expected_on" header="Due" :sortable="sortable" class="nowrap"><template #body="{ data }"><span class="two-lines"><UiState :tone="toneOf(status(data).severity)">{{ status(data).label }}</UiState><small v-if="data.expected_on" class="under" :class="{ late: data.late }">{{ shortDay(data.expected_on) }}</small></span></template></Column>
+        </UiRecords>
+
+        <template v-if="opened" #peek><PassPeek :key="opened" :pass="opened" @close="open()" @changed="list.load()" /></template>
+    </UiSplit>
     <GatePassForm v-model:visible="adding" />
 </template>
+
+<style scoped>
+.late,
+.two-lines > .late { color: var(--danger); }
+</style>

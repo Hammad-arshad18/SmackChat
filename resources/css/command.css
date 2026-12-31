@@ -1,0 +1,157 @@
+/* ⌘K: one field, and under it everything that can be opened or done. */
+
+.p-dialog.command-dialog.p-component {
+    margin-top: 12vh;
+    border-radius: var(--radius-md);
+}
+
+.p-dialog.command-dialog.p-component .p-dialog-content {
+    padding: 0;
+}
+
+.command-menu {
+    background: var(--surface);
+}
+
+.cmd-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+}
+
+.cmd-search .cmd-input.p-inputtext.p-component,
+.cmd-search .cmd-input.p-inputtext.p-component:enabled:focus {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--type-md);
+}
+
+.cmd-spinner {
+    color: var(--muted);
+}
+
+.command-menu .p-menu.p-component {
+    min-width: 0;
+    max-height: min(58dvh, 460px);
+    overflow: auto;
+    padding: 6px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.command-menu .p-menu-submenu-label {
+    padding: 0;
+}
+
+.cmd-group-label {
+    padding: 8px 8px 4px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+}
+
+.cmd-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 4px 8px !important;
+    border-radius: var(--radius-sm) !important;
+    color: var(--text);
+    text-decoration: none;
+}
+
+.cmd-item:hover,
+.cmd-item[data-focused="true"],
+.command-menu .p-menu-item-content[data-focused="true"] .cmd-item {
+    background: var(--hover-strong);
+}
+
+.cmd-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--muted);
+}
+
+.cmd-copy {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cmd-copy strong {
+    flex: none;
+    max-width: 70%;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cmd-copy small {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cmd-meta {
+    color: var(--muted);
+    font-size: var(--type-sm);
+    white-space: nowrap;
+}
+
+.cmd-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.cmd-footer span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.cmd-count {
+    margin-left: auto;
+}
+
+.cmd-close {
+    display: none;
+}
+
+@media (max-width: 860px) {
+    .cmd-close {
+        display: grid;
+    }
+
+    .cmd-hotkey,
+    .cmd-footer {
+        display: none;
+    }
+
+    .p-dialog.command-dialog.p-component {
+        margin-top: 12px;
+    }
+}

@@ -1,0 +1,598 @@
+/*
+   PrimeVue, where theme.js cannot say it. PrimeVue adds its own styles to the page after this file, so
+   a rule here with the same weight as one of its own loses: write a class more (`.p-button.p-component`).
+*/
+
+.p-component {
+    font-family: var(--font-body);
+    font-size: var(--type-base);
+}
+
+/* ---- Buttons: 32px, small ones 28px. Quiet movement, nothing that jumps. */
+
+.p-button.p-component {
+    height: var(--control);
+    font-size: var(--type-base);
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.p-button.p-button-sm.p-component {
+    height: var(--control-sm);
+}
+
+.p-button.p-button-lg.p-component {
+    height: 40px;
+    font-size: var(--type-md);
+}
+
+.p-button.p-button-icon-only.p-component {
+    width: var(--control);
+    padding: 0;
+}
+
+.p-button.p-button-sm.p-button-icon-only.p-component {
+    width: var(--control-sm);
+}
+
+/* No round buttons: PrimeVue's own close buttons ask for it. */
+.p-button.p-button-rounded.p-component {
+    border-radius: var(--radius-sm);
+}
+
+.p-button.p-component .p-button-label {
+    font-weight: 500;
+}
+
+.p-button.p-component .p-button-icon {
+    font-size: 16px;
+}
+
+.p-button.p-component:not(.p-button-icon-only) .p-button-icon {
+    font-size: 15px;
+}
+
+/* An icon alone is grey until the pointer is on it. */
+.p-button.p-button-text.p-button-icon-only.p-component:not(.p-button-danger) {
+    color: var(--muted);
+}
+
+.p-button.p-button-text.p-button-icon-only.p-component:not(.p-button-danger):hover {
+    color: var(--ink);
+}
+
+.p-button.p-button-link.p-component {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+}
+
+.p-button.p-button-link.p-component:hover .p-button-label {
+    text-decoration: none;
+}
+
+/* ---- Fields: the same height as a button. The line of the one being filled in is green. */
+
+.p-inputtext.p-component,
+.p-select.p-component,
+.p-multiselect.p-component {
+    min-height: var(--control);
+    background: var(--surface);
+    color: var(--text);
+    line-height: 1.4;
+}
+
+.p-textarea.p-component {
+    min-height: 64px;
+    line-height: 1.5;
+}
+
+.p-inputtext.p-component:enabled:focus,
+.p-select.p-component:not(.p-disabled).p-focus,
+.p-multiselect.p-component:not(.p-disabled).p-focus {
+    border-color: var(--primary);
+    outline: 0;
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.p-inputtext.p-invalid.p-component:enabled:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px var(--danger);
+}
+
+.p-inputtext::placeholder {
+    opacity: 1;
+}
+
+.p-select.p-component .p-select-label,
+.p-multiselect.p-component .p-multiselect-label {
+    padding: 5px 0 5px 10px;
+    font-size: var(--type-base);
+}
+
+.p-select.p-component .p-select-dropdown,
+.p-multiselect.p-component .p-multiselect-dropdown {
+    width: 30px;
+    color: var(--muted);
+}
+
+.p-select-dropdown .p-icon,
+.p-multiselect-dropdown .p-icon {
+    width: 12px;
+    height: 12px;
+}
+
+.p-multiselect-display-chip.p-component .p-multiselect-label {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+}
+
+.p-multiselect-display-chip.p-component .p-multiselect-label:not(:has(.p-chip, .p-multiselect-chip-item)) {
+    padding: 5px 0 5px 10px;
+}
+
+.p-select-option.p-select-option,
+.p-multiselect-option.p-multiselect-option,
+.p-autocomplete-option.p-autocomplete-option {
+    min-height: 30px;
+    font-size: var(--type-base);
+}
+
+.p-select-overlay.p-component .p-select-header,
+.p-multiselect-overlay.p-component .p-multiselect-header {
+    padding: 8px 8px 4px;
+}
+
+.p-iconfield.p-iconfield .p-inputicon {
+    font-size: 14px;
+    color: var(--muted);
+    inset-inline-start: 10px;
+    margin-top: 0;
+    transform: translateY(-50%);
+}
+
+.p-iconfield.p-iconfield .p-inputtext:not(:first-child) {
+    padding-inline-start: 31px;
+}
+
+/* The name of a field stands above it, always. FloatLabel is only how older forms say it. */
+.p-floatlabel.p-floatlabel {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 6px;
+    min-width: 0;
+}
+
+.p-floatlabel.p-floatlabel > label {
+    position: static;
+    padding: 0;
+    transform: none;
+    background: transparent;
+    color: var(--muted-strong);
+    font-size: var(--type-base);
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: normal;
+}
+
+.p-floatlabel.p-floatlabel:has(.p-invalid) > label {
+    color: var(--danger);
+}
+
+.p-floatlabel.p-floatlabel .p-placeholder,
+.p-floatlabel.p-floatlabel input::placeholder {
+    opacity: 1;
+}
+
+.p-inputotp {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.p-inputotp .p-inputotp-input.p-component {
+    width: 40px;
+    height: 44px;
+    font-size: var(--type-xl);
+    font-weight: 600;
+    text-align: center;
+}
+
+.p-togglebutton.p-component {
+    min-height: var(--control);
+    font-weight: 500;
+}
+
+.p-toggleswitch.p-component {
+    flex: none;
+}
+
+/* ---- What floats. */
+
+.p-dialog.p-component {
+    max-height: min(90dvh, 100%);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--float-high);
+}
+
+.p-dialog.p-component .p-dialog-header {
+    gap: 12px;
+    align-items: flex-start;
+    padding: 16px 12px 12px 20px;
+}
+
+.p-dialog.p-component .p-dialog-title {
+    padding-top: 5px;
+}
+
+.p-dialog.p-component .p-dialog-content {
+    position: relative;
+    padding: 4px 20px 20px;
+}
+
+.p-dialog.p-component .p-dialog-footer {
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+}
+
+.p-drawer.p-component {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--float-high);
+}
+
+.p-drawer.p-component .p-drawer-header {
+    min-height: 52px;
+    padding: 9px 12px 9px 20px;
+    border-bottom: 1px solid var(--line);
+}
+
+.p-drawer.p-component .p-drawer-content {
+    position: relative;
+    padding: 16px 20px 24px;
+}
+
+.p-popover.p-component {
+    margin-top: 6px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--float);
+}
+
+.p-popover.p-component::before,
+.p-popover.p-component::after {
+    display: none;
+}
+
+.p-menu.p-component {
+    min-width: 12rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+}
+
+.p-menu.p-menu-overlay.p-component {
+    box-shadow: var(--float);
+}
+
+.p-menu.p-component .p-menu-item-link {
+    min-height: 32px;
+    font-size: var(--type-base);
+}
+
+.p-menu.p-component .p-menu-item-icon {
+    width: 16px;
+    color: var(--muted);
+    font-size: 16px;
+}
+
+/* Our own mark has no height of its own in a menu. */
+.p-menu.p-component .p-menu-item-icon.tock-icon {
+    height: 16px;
+}
+
+/* What cannot be taken back. */
+.p-menu.p-component .menu-danger :is(.p-menu-item-label, .p-menu-item-icon) {
+    color: var(--danger);
+}
+
+.p-tooltip.p-component .p-tooltip-text {
+    font-size: var(--type-sm);
+    line-height: 1.4;
+}
+
+.p-tooltip-arrow {
+    display: none;
+}
+
+/* A longer question wraps instead of filling the window. */
+.p-confirmdialog.p-component {
+    width: 26rem;
+    max-width: calc(100vw - 2rem);
+}
+
+.p-confirmdialog.p-component .p-confirmdialog-icon {
+    display: none;
+}
+
+.p-confirmdialog.p-component .p-confirmdialog-message {
+    line-height: 1.5;
+}
+
+/* ---- Tables: a quiet band of labels, rows with a hairline, figures that line up. */
+
+.p-datatable.p-component {
+    background: transparent;
+}
+
+.p-datatable.p-component .p-datatable-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.p-datatable.p-component .p-datatable-thead > tr > th {
+    height: 36px;
+    padding: 0 12px;
+    border-color: var(--line);
+    border-width: 0 0 1px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.p-datatable.p-component .p-datatable-column-title {
+    font-weight: 500;
+}
+
+.p-datatable.p-component .p-datatable-thead > tr > th:is(.p-datatable-sortable-column:hover, .p-datatable-column-sorted) {
+    color: var(--ink);
+}
+
+/* Only an arrow, on the column that is sorted. */
+.p-datatable.p-component .p-datatable-sort-icon,
+.p-datatable.p-component .p-datatable-sort-badge {
+    display: none;
+}
+
+.p-datatable.p-component .p-datatable-column-header-content {
+    gap: 4px;
+}
+
+.p-datatable.p-component th[aria-sort] .p-datatable-column-header-content::after {
+    min-width: 8px;
+    color: var(--ink);
+    content: "";
+}
+
+.p-datatable.p-component th[aria-sort="ascending"] .p-datatable-column-header-content::after {
+    content: "↑";
+}
+
+.p-datatable.p-component th[aria-sort="descending"] .p-datatable-column-header-content::after {
+    content: "↓";
+}
+
+.p-datatable.p-component th[aria-sort="none"]:is(:hover, :focus-visible) .p-datatable-column-header-content::after {
+    color: var(--faint);
+    content: "↑";
+}
+
+.p-datatable.p-component .p-datatable-tbody > tr {
+    background: transparent;
+    color: var(--text);
+    transition: background var(--motion-fast) ease;
+}
+
+.p-datatable.p-component .p-datatable-tbody > tr > td {
+    height: 44px;
+    padding: 5px 12px;
+    border-color: var(--line-soft);
+}
+
+.p-datatable.p-component.p-datatable-sm .p-datatable-tbody > tr > td {
+    height: 38px;
+    padding-block: 3px;
+}
+
+:root[data-density="compact"] .p-datatable.p-component .p-datatable-tbody > tr > td {
+    height: 36px;
+    padding-block: 2px;
+}
+
+.p-datatable.p-component.p-datatable-hoverable .p-datatable-tbody > tr:not(.p-datatable-row-selected):hover,
+.p-datatable.p-component .p-datatable-tbody > tr:not(.p-datatable-emptymessage, .p-datatable-row-selected):hover {
+    background: var(--hover);
+}
+
+.p-datatable.p-component .p-datatable-tbody > tr:is(.p-datatable-row-selected, .is-open),
+.p-datatable.p-component .p-datatable-tbody > tr.is-open:not(.p-datatable-emptymessage, .p-datatable-row-selected):hover {
+    background: var(--selected);
+    color: var(--ink);
+}
+
+.p-datatable.p-component .p-datatable-tfoot > tr > td {
+    height: 42px;
+    padding: 0 12px;
+    border-color: var(--line);
+    background: var(--surface-2);
+    font-weight: 600;
+}
+
+.p-datatable.p-component .p-datatable-header,
+.p-datatable.p-component .p-datatable-footer {
+    background: transparent;
+    border-color: var(--line);
+}
+
+.p-datatable.p-component .p-datatable-emptymessage > td {
+    padding: 48px 24px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.p-paginator.p-component {
+    padding: 8px 12px;
+    border-color: var(--line);
+    background: transparent;
+    font-size: var(--type-base);
+}
+
+.p-paginator.p-component :is(.p-paginator-page, .p-paginator-next, .p-paginator-prev, .p-paginator-first, .p-paginator-last) {
+    min-width: 28px;
+    height: 28px;
+    border-radius: 5px;
+}
+
+/* ---- Marks and states. */
+
+.p-tag.p-component {
+    max-width: 100%;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+.p-tag.p-tag-warn.p-component {
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+
+.p-tag.p-component .p-tag-icon {
+    font-size: 12px;
+}
+
+.p-message.p-component {
+    outline: 0;
+    border-width: 1px;
+    border-style: solid;
+    box-shadow: none;
+}
+
+.p-message.p-component .p-message-text {
+    color: var(--text);
+    line-height: 1.5;
+}
+
+.p-avatar.p-component {
+    flex: none;
+    font-weight: 600;
+}
+
+.p-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.p-progressbar.p-component .p-progressbar-value {
+    border-radius: inherit;
+    transition: width var(--motion-slow) var(--curve-out);
+}
+
+.p-overlaybadge .p-badge.p-component {
+    min-width: 15px;
+    height: 15px;
+    font-size: 10px;
+    line-height: 15px;
+}
+
+.p-chip.p-component {
+    font-size: var(--type-sm);
+}
+
+.p-divider.p-divider-horizontal.p-component {
+    margin: 16px 0;
+}
+
+.p-datepicker-panel.p-component {
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+
+.p-datepicker-panel.p-component .p-datepicker-day {
+    width: 30px;
+    height: 30px;
+    border-radius: 5px;
+    font-size: var(--type-base);
+}
+
+.p-datepicker-panel.p-component .p-datepicker-header {
+    background: transparent;
+}
+
+/* Today is written in green; the chosen day is filled. */
+.p-datepicker-panel.p-component .p-datepicker-today > .p-datepicker-day:not(.p-datepicker-day-selected) {
+    background: transparent;
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.p-datepicker-panel.p-component .p-datepicker-day-cell {
+    padding: 1px;
+}
+
+.p-datepicker-panel.p-component .p-datepicker-weekday {
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+}
+
+/* ---- Phones. */
+
+@media (max-width: 700px) {
+    .p-dialog.p-component:not(.p-dialog-maximized, .keeps-size) {
+        width: calc(100vw - 24px) !important;
+        max-width: 32rem !important;
+    }
+
+    .p-drawer-right.p-component,
+    .p-drawer-left.p-component {
+        width: min(92vw, 24rem) !important;
+    }
+}
+
+@media (pointer: coarse) {
+    .p-button.p-component:not(.p-button-link, .p-button-sm) {
+        height: 40px;
+    }
+
+    .p-button.p-button-sm.p-component:not(.p-button-link) {
+        height: 36px;
+    }
+
+    .p-button.p-button-icon-only.p-component {
+        width: 40px;
+    }
+
+    .p-button.p-button-sm.p-button-icon-only.p-component {
+        width: 36px;
+    }
+
+    .p-inputtext.p-component,
+    .p-select.p-component,
+    .p-multiselect.p-component {
+        min-height: 40px;
+    }
+
+    .p-select.p-component .p-select-label,
+    .p-multiselect.p-component .p-multiselect-label {
+        padding-block: 8px;
+    }
+
+    .p-menu.p-component .p-menu-item-link,
+    .p-select-option.p-select-option,
+    .p-multiselect-option.p-multiselect-option {
+        min-height: 40px;
+    }
+}

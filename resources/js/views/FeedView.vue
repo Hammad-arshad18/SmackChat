@@ -5,10 +5,16 @@ import { errorText } from '@/api';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 import PostBox from '@/components/feed/PostBox.vue';
 import PostCard from '@/components/feed/PostCard.vue';
-import ScheduledPosts from '@/components/feed/ScheduledPosts.vue';
 import FeedPicture from '@/components/feed/FeedPicture.vue';
+import FileMark from '@/components/feed/FileMark.vue';
+import PostGhost from '@/components/feed/PostGhost.vue';
+import ScheduledPosts from '@/components/feed/ScheduledPosts.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiPanel from '@/components/ui/UiPanel.vue';
 import { openFiles } from '@/feedFiles';
-import { documentKind, feedDigest, feedPollWait } from '@/lib/feed';
+import { feedDigest, feedPollWait } from '@/lib/feed';
+import { usePageName } from '@/page';
 import { realtimeConnected } from '@/realtime';
 import { useRefresh } from '@/refresh';
 import { useFeedStore } from '@/stores/feed';
@@ -34,7 +40,9 @@ const showRail = computed(() => !single.value && feed.loaded && feed.posts.lengt
 const openPictures = (index) => openFiles(office.slug, digest.value.pictures.map((item) => item.file), index);
 const openDocument = (file) => openFiles(office.slug, [file], 0);
 const postsLabel = (count) => (count === 1 ? '1 post' : `${count} posts`);
+const linkedPost = computed(() => feed.linked);
 const single = computed(() => (typeof route.query.post === 'string' ? route.query.post : ''));
+usePageName(() => (single.value ? { title: linkedPost.value ? `Post of ${linkedPost.value.author.name}` : 'Post', parent: 'Feed', to: `/w/${office.slug}/feed` } : null));
 const atTop = () => (page.value?.scrollTop || 0) < 200;
 const watching = () => document.visibilityState === 'visible' && document.hasFocus();
 
@@ -86,9 +94,9 @@ onBeforeUnmount(() => {
 });
 
 watch(single, (ref) => (ref ? feed.openLinked(office.slug, ref) : feed.unlink()), { immediate: true });
-const linkedPost = computed(() => feed.linked);
 const linkFailed = computed(() => feed.linkFailed);
 const whole = () => router.replace({ query: {} });
+const mayDo = computed(() => ['read', ...(settings.value.comments ? ['comment'] : []), ...(settings.value.reactions ? ['react'] : [])].join(', ').replace(/, (\w+)$/, ' and $1'));
 
 function pick(event, post) {
     reactionFor.value = post;
@@ -106,78 +114,65 @@ async function picked(emoji) {
 
 <template>
     <div ref="page" class="page feed-page" @scroll.passive="settle">
-        <!-- Outside the columns, so that it takes no room and nothing moves when it comes. -->
-        <div v-if="feed.fresh.length && !single" class="feed-fresh-bar">
-            <button type="button" class="feed-fresh" @click="showFresh">
-                <i class="pi pi-arrow-up" aria-hidden="true" /> {{ feed.fresh.length === 1 ? '1 new post' : `${feed.fresh.length} new posts` }}
-            </button>
+        <!-- It takes no room, so nothing moves when it comes. -->
+        <div v-if="feed.fresh.length && !single" class="fresh">
+            <Button :label="feed.fresh.length === 1 ? '1 new post' : `${feed.fresh.length} new posts`" icon="pi pi-arrow-up" severity="secondary" @click="showFresh" />
         </div>
 
-        <div class="feed-layout" :class="{ railed: showRail }">
-            <h1 class="sr-only">Feed of {{ office.workspace.name }}</h1>
-            <div class="feed-column">
+        <div class="layout">
+            <div class="column">
                 <template v-if="single">
-                    <button type="button" class="feed-back" @click="whole"><i class="pi pi-arrow-left" aria-hidden="true" /> The whole feed</button>
-                    <div v-if="linkFailed" class="feed-empty"><span class="feed-empty-mark"><i class="pi pi-images" aria-hidden="true" /></span><h2>{{ linkFailed }}</h2><p>It may have been taken down by whoever posted it or by a moderator.</p></div>
-                    <div v-else-if="!linkedPost" class="feed-ghost" aria-hidden="true"><span /><span /><span /></div>
+                    <div><button type="button" class="text-link" @click="whole"><i class="pi pi-arrow-left" aria-hidden="true" /> All posts</button></div>
+                    <UiEmpty v-if="linkFailed" kind="state" icon="pi pi-file" :title="linkFailed">It may have been taken down by whoever posted it or by a moderator.</UiEmpty>
+                    <PostGhost v-else-if="!linkedPost" />
                     <PostCard v-else :key="linkedPost.id" :post="linkedPost" open @pick="pick" />
                 </template>
 
                 <template v-else>
                     <PostBox v-if="settings.can_post && feed.loaded" />
-                    <p v-else-if="feed.loaded" class="feed-note"><i class="pi pi-megaphone" aria-hidden="true" /> <span>Only people the owner chose post here. You can read{{ settings.comments ? ', comment' : '' }}{{ settings.reactions ? ' and react' : '' }}.</span></p>
+                    <UiNotice v-else-if="feed.loaded">Only people the owner chose post here. You can {{ mayDo }}.</UiNotice>
 
                     <ScheduledPosts v-if="feed.loaded" />
 
-                    <div v-if="feed.failed" class="feed-empty"><span class="feed-empty-mark"><i class="pi pi-wifi" aria-hidden="true" /></span><h2>The feed did not load</h2><p>{{ feed.failed }}</p><Button label="Try again" severity="secondary" outlined @click="sync" /></div>
-                    <template v-else-if="!feed.loaded">
-                        <div v-for="ghost in 2" :key="ghost" class="feed-ghost" aria-hidden="true"><span /><span /><span /></div>
-                    </template>
+                    <UiEmpty v-if="feed.failed" kind="state" icon="pi pi-wifi" title="The feed did not load">{{ feed.failed }}<template #action><Button label="Try again" severity="secondary" @click="sync" /></template></UiEmpty>
+                    <template v-else-if="!feed.loaded"><PostGhost v-for="ghost in 3" :key="ghost" /></template>
                     <template v-else>
                         <PostCard v-for="post in feed.posts" :key="post.id" :post="post" @pick="pick" />
-                        <div v-if="!feed.posts.length" class="feed-empty">
-                            <span class="feed-empty-mark"><i class="pi pi-images" aria-hidden="true" /></span>
-                            <h2>Nothing here yet</h2>
-                            <p>{{ settings.can_post ? 'Pictures from the office, a new policy, the plan for next quarter: the first post is yours.' : 'Posts will show up here as soon as someone shares one.' }}</p>
+                        <UiEmpty v-if="!feed.posts.length" kind="state" icon="pi pi-file" title="No posts yet">{{ settings.can_post ? 'Post words, pictures or documents for everyone in the company.' : 'Posts show up here as soon as someone writes one.' }}</UiEmpty>
+                        <div v-if="feed.hasMore" ref="sentinel" class="older">
+                            <Button v-if="moreFailed" label="Show older posts" severity="secondary" @click="loadMore" />
+                            <PostGhost v-else />
                         </div>
-                        <div v-if="feed.hasMore" ref="sentinel" class="feed-more">
-                            <Button v-if="moreFailed" label="Show older posts" severity="secondary" outlined @click="loadMore" />
-                            <div v-else class="feed-ghost" aria-hidden="true"><span /><span /><span /></div>
-                        </div>
-                        <p v-else-if="feed.posts.length > 5" class="feed-end">You have seen it all</p>
+                        <p v-else-if="feed.posts.length > 5" class="end">No older posts</p>
                     </template>
                 </template>
             </div>
 
-            <aside v-if="showRail" class="feed-rail" aria-label="From the feed">
-                <section v-if="digest.pictures.length" class="feed-rail-block">
-                    <h2>Recent pictures</h2>
-                    <div class="feed-rail-pictures">
+            <aside v-if="showRail" aria-label="From the feed">
+                <UiPanel v-if="digest.pictures.length" title="Recent pictures">
+                    <div class="pictures">
                         <button v-for="(item, index) in digest.pictures" :key="item.file.ref" type="button" :aria-label="`Open ${item.file.name}, posted by ${item.post.author.name}`" @click="openPictures(index)">
                             <FeedPicture :file="item.file" :slug="office.slug" />
                         </button>
                     </div>
-                </section>
-                <section v-if="digest.documents.length" class="feed-rail-block">
-                    <h2>Documents</h2>
-                    <ul class="feed-rail-list">
-                        <li v-for="item in digest.documents" :key="item.file.ref">
-                            <button type="button" class="feed-rail-row" :class="documentKind(item.file.extension).tone" @click="openDocument(item.file)">
-                                <span class="feed-document-badge" aria-hidden="true"><i :class="documentKind(item.file.extension).icon" /></span>
-                                <span class="feed-document-name"><strong>{{ item.file.name }}</strong><small>From {{ item.post.author.name }}</small></span>
-                            </button>
-                        </li>
-                    </ul>
-                </section>
-                <section v-if="digest.people.length" class="feed-rail-block">
-                    <h2>Posting lately</h2>
-                    <ul class="feed-rail-list">
-                        <li v-for="item in digest.people" :key="item.person.id" class="feed-rail-person">
+                </UiPanel>
+                <UiPanel v-if="digest.documents.length" title="Recent documents" flush>
+                    <div class="rows">
+                        <button v-for="item in digest.documents" :key="item.file.ref" type="button" class="row-link" @click="openDocument(item.file)">
+                            <FileMark :extension="item.file.extension" />
+                            <span class="two-lines"><strong>{{ item.file.name }}</strong><small>From {{ item.post.author.name }}</small></span>
+                        </button>
+                    </div>
+                </UiPanel>
+                <UiPanel v-if="digest.people.length" title="Who posted lately" flush>
+                    <div class="rows">
+                        <div v-for="item in digest.people" :key="item.person.id" class="person">
                             <PersonAvatar :person="item.person" />
-                            <span class="feed-document-name"><strong>{{ item.person.name }}</strong><small>{{ postsLabel(item.posts) }}</small></span>
-                        </li>
-                    </ul>
-                </section>
+                            <span class="name">{{ item.person.name }}</span>
+                            <span class="muted">{{ postsLabel(item.posts) }}</span>
+                        </div>
+                    </div>
+                </UiPanel>
             </aside>
         </div>
 
@@ -186,3 +181,100 @@ async function picked(emoji) {
         </Popover>
     </div>
 </template>
+
+<style scoped>
+.feed-page { container-type: inline-size; }
+
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 640px);
+    align-items: start;
+    justify-content: center;
+    gap: 20px;
+}
+
+.column,
+aside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    min-width: 0;
+}
+
+/* Beside the posts where there is room for it. */
+aside { display: none; }
+
+@container (min-width: 900px) {
+    .layout:has(aside) { grid-template-columns: minmax(0, 640px) minmax(240px, 316px); }
+
+    /* It scrolls along until its end is on the screen, and stays there. */
+    aside {
+        position: sticky;
+        bottom: 0;
+        display: grid;
+        align-content: start;
+        align-self: end;
+        gap: 20px;
+        min-height: calc(100dvh - var(--bar-height) - 60px);
+    }
+}
+
+.fresh {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    justify-content: center;
+    height: 0;
+}
+
+.fresh .p-button {
+    flex: none;
+    box-shadow: var(--float);
+}
+
+.pictures {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.pictures button {
+    aspect-ratio: 1;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: zoom-in;
+}
+
+.person {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+}
+
+.person .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.older {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.older > .p-button { justify-self: center; }
+
+.end {
+    padding: 8px 0;
+    color: var(--muted);
+    text-align: center;
+}
+</style>

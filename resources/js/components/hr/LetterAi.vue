@@ -123,31 +123,71 @@ function undo() {
 </script>
 
 <template>
-    <section v-if="engines.length" class="letter-ai" aria-label="Help with the text">
+    <section v-if="engines.length" class="help" aria-label="Help with the text">
         <header>
             <strong>Let AI write it</strong>
-            <SelectButton v-if="engines.length > 1" :model-value="engine" :options="engines" option-label="label" option-value="value" :allow-empty="false" size="small" :disabled="!!busy" aria-label="Which AI" @update:model-value="choose" />
+            <UiSegment v-if="engines.length > 1" :model-value="engine" :options="engines" size="sm" :disabled="!!busy" aria-label="Which AI" @update:model-value="choose" />
             <span v-else class="fine">{{ engines[0].label }}</span>
         </header>
         <div class="field">
             <label :for="template ? 'wish-template' : 'wish'">What the letter should say</label>
             <Textarea :id="template ? 'wish-template' : 'wish'" v-model="wish" rows="2" auto-resize maxlength="1000" :placeholder="template ? 'Such as: a letter that confirms a promotion' : 'Choose a letter, or say it in your own words'" fluid />
         </div>
-        <div class="hr-places letter-does">
-            <Button :label="before === null ? 'Write the letter' : 'Write it again'" icon="pi pi-sparkles" type="button" size="small" :loading="busy === 'write'" :disabled="!ready || !!busy || !wish.trim()" @click="run('write')" />
+        <div class="does">
+            <Button :label="before === null ? 'Write the letter' : 'Write it again'" icon="pi pi-sparkles" type="button" size="small" severity="secondary" :loading="busy === 'write'" :disabled="!ready || !!busy || !wish.trim()" @click="run('write')" />
             <template v-if="body.trim()">
-            <button v-for="action in LETTER_ACTIONS" :key="action.value" type="button" :disabled="!ready || !!busy" @click="run(action.value)"><i v-if="busy === action.value" class="pi pi-spin pi-spinner" aria-hidden="true" />{{ action.label }}</button>
+                <Button v-for="action in LETTER_ACTIONS" :key="action.value" :label="action.label" type="button" size="small" severity="secondary" :loading="busy === action.value" :disabled="!ready || !!busy" @click="run(action.value)" />
             </template>
         </div>
-        <div v-if="needsDownload" class="letter-ai-note">
-            <span v-if="ai.modelState === 'downloading'">{{ ai.downloadLabel }}<ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" /></span>
-            <template v-else><span>The AI for this device has to be downloaded once ({{ ai.modelSizeHint }}).</span><Button label="Download" type="button" size="small" severity="secondary" outlined @click="download" /></template>
+        <div v-if="needsDownload" class="said">
+            <span v-if="ai.modelState === 'downloading'">{{ ai.downloadLabel }}<ProgressBar :value="ai.downloadPercent" :show-value="false" class="load" /></span>
+            <template v-else><span>The AI for this device has to be downloaded once ({{ ai.modelSizeHint }}).</span><Button label="Download" type="button" size="small" severity="secondary" @click="download" /></template>
         </div>
-        <p v-if="problem" class="letter-ai-note bad" role="alert">{{ problem }}</p>
-        <div v-if="before !== null && !busy" class="letter-ai-note" role="status">
+        <p v-if="problem" class="said danger-text" role="alert">{{ problem }}</p>
+        <div v-if="before !== null && !busy" class="said" role="status">
             <span>{{ lost.length ? `Check the text. No longer in it: ${lost.slice(0, 6).join(', ')}.` : 'The text is new. Read it before you use it.' }}</span>
-            <Button label="Undo" type="button" size="small" severity="secondary" text @click="undo" />
+            <Button label="Undo" type="button" size="small" severity="secondary" @click="undo" />
         </div>
         <p class="fine">{{ !ready ? 'Choose a person first.' : privacy }}</p>
     </section>
 </template>
+
+<style scoped>
+.help {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+header,
+.said {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+}
+
+.does {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.said {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    line-height: 1.45;
+}
+
+.said > span { flex: 1 1 14rem; }
+
+.load.p-progressbar.p-component {
+    height: 4px;
+    margin-top: 8px;
+}
+</style>

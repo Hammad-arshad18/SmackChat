@@ -201,16 +201,6 @@ export function startOfWeek(value = new Date()) {
     return date;
 }
 
-export function greeting(value = new Date()) {
-    const hour = new Date(value).getHours();
-
-    if (hour < 5) return 'Still up';
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-
-    return 'Good evening';
-}
-
 export function shiftTotals(events = [], now = Date.now()) {
     let work = 0;
     let breaks = 0;

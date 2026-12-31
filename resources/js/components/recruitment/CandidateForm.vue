@@ -74,9 +74,9 @@ async function save() {
     <Dialog v-model:visible="visible" modal :style="{ width: '38rem' }" class="smack-dialog">
         <template #header><div class="dialog-title"><div><strong>{{ candidate ? candidate.name : 'Add a candidate' }}</strong><small>{{ candidate ? 'Their details' : opening ? `For ${opening.title}` : 'One profile for each person, whatever they apply for.' }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
-            <div v-if="!candidate" class="recruit-cv-pick">
+            <div v-if="!candidate" class="cv-pick">
                 <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose a CV" @change="chose">
-                <Button :label="cv ? 'Choose another CV' : 'Choose their CV'" icon="pi pi-file" type="button" size="small" severity="secondary" outlined :loading="reading" @click="picker.click()" />
+                <Button :label="cv ? 'Choose another CV' : 'Choose their CV'" icon="pi pi-file" type="button" size="small" severity="secondary" :loading="reading" @click="picker.click()" />
                 <span class="fine">{{ cv ? cv.file.name : 'A PDF is read here to fill in the name and contacts. Check them.' }}</span>
             </div>
             <div class="form-grid two">
@@ -92,9 +92,27 @@ async function save() {
             <div class="field"><label for="candidate-notes">Notes (optional)</label><Textarea id="candidate-notes" v-model="form.notes" rows="2" maxlength="4000" auto-resize fluid /><p class="fine">Only people who recruit see them. Interviewers do not.</p></div>
             <p v-if="!form.email.trim()" class="fine">Without an email they cannot be invited to interviews by email, or hired.</p>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button :label="candidate ? 'Save' : 'Add'" type="submit" :loading="busy" :disabled="!form.name.trim() || reading" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+.cv-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+
+.cv-pick .fine {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+}
+</style>

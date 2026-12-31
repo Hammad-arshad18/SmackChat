@@ -1,20 +1,30 @@
 <script setup>
+import UiBar from '@/components/ui/UiBar.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
 import ApprovalsHint from '@/components/ApprovalsHint.vue';
+import HrWait from '@/components/hr/HrWait.vue';
 import LetterAsk from '@/components/hr/LetterAsk.vue';
+import LetterPeek from '@/components/hr/LetterPeek.vue';
 import LetterWrite from '@/components/hr/LetterWrite.vue';
-import { LETTER_STATUS, letterFile } from '@/lib/hr';
-import { useRefresh } from '@/refresh';
+import { shortDay } from '@/lib/employees';
+import { LETTER_STATUS, LETTER_TONES, letterFile } from '@/lib/hr';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
-import { timeAgo } from '@/time';
+import { useRefresh } from '@/refresh';
+import { isoDate } from '@/time';
 import { useToast } from '@/toast';
+import { openBeside } from '@/page';
 
 /** Letters from HR: one's own, and everyone's for those who write them. Requests are decided on the Approvals page. */
 const office = useOfficeStore();
 const ui = useUiStore();
+const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const confirm = useConfirm();
 const writes = computed(() => office.can('hr.letters'));
@@ -48,7 +58,7 @@ let asked = 0;
 async function load() {
     const mine = ++asked;
     try {
-        const answer = (await api.get(base.value, { params: { of: tab.value, page: page.value, q: (tab.value === 'all' && words.value.trim()) || undefined } })).data;
+        const answer = (await api.get(base.value, { params: { of: tab.value, page: page.value, q: (tab.value === 'all' && words.value.trim().slice(0, 120)) || undefined } })).data;
         if (mine !== asked) return true;
         data.value = answer;
         failed.value = '';
@@ -70,7 +80,7 @@ function cancel(row) {
     confirm.require({
         header: issued ? `Withdraw ${row.number}?` : 'Cancel this request?',
         message: issued ? 'The letter is marked as no longer valid. Copies that were printed or sent stay as they are. This cannot be undone.' : 'HR no longer has to write it.',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: issued ? 'Withdraw' : 'Cancel request', severity: 'danger' },
         accept: async () => {
             try {
@@ -84,46 +94,78 @@ function cancel(row) {
         },
     });
 }
-const line = (row) => [row.number, row.addressed_to ? `for ${row.addressed_to}` : '', row.purpose, row.decision_note, row.signed_by && row.status === 'issued' ? `issued by ${row.signed_by}` : '', timeAgo(row.decided_at || row.asked_at)].filter(Boolean).join(' · ');
+const dayOf = (time) => shortDay(isoDate(new Date(time)));
+/** Which one is open beside the list. It is in the address, so going back and a refresh return to it. */
+const selected = computed(() => data.value?.letters.find((row) => row.ref === route.query.letter) || null);
+const select = (row) => openBeside(router, route, 'letter', row?.ref);
 </script>
 
 <template>
-    <ApprovalsHint :count="data?.to_decide || 0" />
-    <section class="panel asset-panel">
-        <div class="asset-filters">
-            <SelectButton v-if="writes" v-model="whose" :options="tabs" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Whose letters" />
-            <h2 v-else class="hr-group">My letters</h2>
-            <div class="page-tools">
-                <Button v-if="tab === 'mine'" label="Ask for a letter" icon="pi pi-plus" size="small" :disabled="!data?.templates.length" @click="asking = true" />
-                <Button v-else label="Write a letter" icon="pi pi-plus" size="small" :disabled="!data" @click="writing = true" />
-            </div>
-        </div>
-        <InputText v-if="tab === 'all'" v-model="words" class="asset-search" type="search" placeholder="Person, letter, number or code" aria-label="Search letters" maxlength="120" />
-        <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!data" height="10rem" border-radius="14px" />
-        <ul v-else-if="data.letters.length" class="asset-list">
-            <li v-for="row in data.letters" :key="row.ref" class="hr-row">
-                <PersonAvatar v-if="tab === 'all'" :person="row.user" />
-                <span v-else class="stat-icon"><i class="pi pi-file-edit" aria-hidden="true" /></span>
-                <div class="setting-copy">
-                    <strong>{{ row.name }}<template v-if="tab === 'all'"> · {{ row.user.name }}</template></strong>
-                    <small>{{ line(row) }}</small>
-                    <small v-if="tab === 'all' && !row.shared">Not shared with them</small>
-                </div>
-                <Tag :value="LETTER_STATUS[row.status].label" :severity="LETTER_STATUS[row.status].severity" />
-                <span class="approval-actions">
-                    <Button v-if="row.can.open" label="Open" size="small" severity="secondary" outlined :aria-label="`Open ${row.name} ${row.number}`" @click="open(row)" />
-                    <Button v-if="row.can.cancel" :label="row.status === 'issued' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" text :aria-label="`${row.status === 'issued' ? 'Withdraw' : 'Cancel'} ${row.name}`" @click="cancel(row)" />
-                </span>
-            </li>
-        </ul>
-        <div v-else class="empty-mini"><i class="pi pi-file-edit" /><p>{{ tab === 'all' ? (words ? 'No letters match.' : 'No letters yet.') : data.templates.length ? 'You have no letters yet. Ask for one, such as an employment certificate.' : 'You have no letters yet.' }}</p></div>
-        <div v-if="pages > 1" class="asset-pages">
-            <Button icon="pi pi-chevron-left" text rounded aria-label="Previous page" :disabled="page <= 1" @click="turn(-1)" />
-            <span class="fine">Page {{ page }} of {{ pages }}</span>
-            <Button icon="pi pi-chevron-right" text rounded aria-label="Next page" :disabled="page >= pages" @click="turn(1)" />
-        </div>
-    </section>
+    <Teleport to="#hr-do" defer>
+        <Button v-if="tab === 'mine'" label="Ask for a letter" icon="pi pi-plus" :disabled="!data?.templates.length" @click="asking = true" />
+        <Button v-else label="Write a letter" icon="pi pi-plus" :disabled="!data" @click="writing = true" />
+    </Teleport>
+    <UiBar v-if="writes">
+        <UiSegment v-model="whose" :options="tabs" aria-label="Whose letters" />
+        <UiSearch v-if="tab === 'all'" v-model="words" placeholder="Person, letter, number or code" class="wide" />
+        <span v-if="data" class="count-note">{{ data.total === 1 ? '1 letter' : `${data.total} letters` }}</span>
+    </UiBar>
+    <div v-if="data?.to_decide" class="hint"><ApprovalsHint :count="data.to_decide" /></div>
+
+    <HrWait v-if="!data" :failed="failed" @again="load" />
+    <div v-else class="table-wrap">
+        <DataTable :value="data.letters" data-key="ref" class="opens" :table-style="{ minWidth: tab === 'all' ? '660px' : '480px' }" :row-class="(row) => ({ 'is-open': row.ref === selected?.ref })" @row-click="({ data: row }) => select(row)">
+            <Column header="Letter">
+                <template #body="{ data: row }"><button type="button" class="who letter" :aria-label="`Show ${row.name} ${row.number || ''}`" @click.stop="select(row)"><span class="two-lines"><strong>{{ row.name }}</strong><small>{{ row.number || 'No number yet' }}</small></span></button></template>
+            </Column>
+            <Column v-if="tab === 'all'" header="Person">
+                <template #body="{ data: row }"><span class="who person"><PersonAvatar :person="row.user" /><span class="two-lines"><span>{{ row.user.name }}</span><small v-if="!row.shared">Not shared with them</small></span></span></template>
+            </Column>
+            <Column header="Addressed to" class="roomy" header-class="roomy"><template #body="{ data: row }"><span class="to">{{ row.addressed_to }}</span></template></Column>
+            <Column header="Date" class="roomy" header-class="roomy"><template #body="{ data: row }"><span class="on">{{ dayOf(row.decided_at || row.asked_at) }}</span></template></Column>
+            <Column header="State"><template #body="{ data: row }"><UiState :tone="LETTER_TONES[row.status]">{{ LETTER_STATUS[row.status].label }}</UiState></template></Column>
+            <template #empty>{{ tab === 'all' ? (words ? 'No letters match.' : 'No letters yet.') : data.templates.length ? 'You have no letters yet. Ask for one, such as an employment certificate.' : 'You have no letters yet.' }}</template>
+        </DataTable>
+    </div>
+    <div v-if="pages > 1" class="pages">
+        <Button icon="pi pi-chevron-left" text severity="secondary" aria-label="Previous page" :disabled="page <= 1" @click="turn(-1)" />
+        <span class="muted">Page {{ page }} of {{ pages }}</span>
+        <Button icon="pi pi-chevron-right" text severity="secondary" aria-label="Next page" :disabled="page >= pages" @click="turn(1)" />
+    </div>
+
+    <Teleport to="#hr-peek" defer>
+        <LetterPeek v-if="selected" :key="`${selected.ref}-${selected.status}`" :letter="selected" :path="`${base}/${selected.ref}/pdf`" @close="select(null)" @open="open(selected)" @cancel="cancel(selected)" />
+    </Teleport>
     <LetterAsk v-model:visible="asking" :templates="data?.templates || []" @asked="load" />
     <LetterWrite v-model:visible="writing" :templates="data?.templates || []" @done="load" />
 </template>
+
+<style scoped>
+.wide.find { flex-basis: 280px; }
+.letter { min-width: 158px; }
+.person { min-width: 146px; }
+
+@media (max-width: 700px) {
+    .letter,
+    .person { min-width: 0; }
+}
+
+.on { white-space: nowrap; }
+.hint { padding: 0 var(--edge) 14px; }
+
+.to {
+    display: block;
+    max-width: 176px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-top: 12px;
+}
+</style>

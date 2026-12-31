@@ -39,7 +39,6 @@ import Popover from 'primevue/popover';
 import ProgressBar from 'primevue/progressbar';
 import ScrollPanel from 'primevue/scrollpanel';
 import Select from 'primevue/select';
-import SelectButton from 'primevue/selectbutton';
 import Skeleton from 'primevue/skeleton';
 import Tab from 'primevue/tab';
 import TabList from 'primevue/tablist';
@@ -51,12 +50,10 @@ import Textarea from 'primevue/textarea';
 import ToggleButton from 'primevue/togglebutton';
 import ToggleSwitch from 'primevue/toggleswitch';
 import Toolbar from 'primevue/toolbar';
-import 'primeicons/primeicons.css';
-import '../css/v2/tokens.css';
-import '../css/v2/bits.css';
 
 import DateField from './components/DateField.vue';
 import PersonAvatar from './components/PersonAvatar.vue';
+import UiSegment from './components/ui/UiSegment.vue';
 import App from './App.vue';
 import { registerWorker } from './push';
 import router from './router';
@@ -70,7 +67,7 @@ app.use(pinia);
 app.use(router);
 app.use(PrimeVue, {
     license: import.meta.env.VITE_PRIMEVUE_LICENSE_KEY || undefined,
-    ripple: true,
+    ripple: false,
     theme: {
         preset: SmackPreset,
         options: {
@@ -118,7 +115,6 @@ const components = {
     ProgressBar,
     ScrollPanel,
     Select,
-    SelectButton,
     Skeleton,
     Tab,
     TabList,
@@ -129,6 +125,7 @@ const components = {
     Textarea,
     ToggleButton,
     ToggleSwitch,
+    UiSegment,
     Toolbar,
 };
 

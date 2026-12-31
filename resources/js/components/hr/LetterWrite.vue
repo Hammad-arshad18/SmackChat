@@ -217,14 +217,10 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
                 <small v-if="request && (request.addressed_to || request.purpose)">{{ [request.addressed_to ? `For ${request.addressed_to}` : '', request.purpose].filter(Boolean).join('. ') }}</small>
             </div></div>
         </template>
-        <form v-if="declining" class="form-stack" @submit.prevent="decline">
-            <div class="field"><label for="letter-note">Why (optional)</label><Textarea id="letter-note" v-model="note" rows="3" maxlength="500" auto-resize fluid /><p class="fine">{{ request?.user.name }} sees this.</p></div>
-            <div class="dialog-actions">
-                <Button label="Back" type="button" severity="secondary" text @click="declining = false" />
-                <Button label="Decline" type="submit" severity="danger" :loading="busy === 'decline'" />
-            </div>
+        <form v-if="declining" id="letter-decline" class="form-stack" @submit.prevent="decline">
+            <div class="field"><label for="letter-note">Why (optional)</label><Textarea id="letter-note" v-model="note" rows="3" maxlength="500" auto-resize fluid /><small>{{ request?.user.name }} sees this.</small></div>
         </form>
-        <form v-else class="letter-desk" @submit.prevent="issue">
+        <form v-else id="letter-write" class="desk" @submit.prevent="issue">
             <div class="form-stack">
                 <div v-if="!request" class="form-grid two">
                     <div v-if="!person" class="field"><label id="letter-person">Person</label><Select v-model="user" :options="people" option-label="label" option-value="value" filter aria-labelledby="letter-person" placeholder="Choose a person" fluid @change="startOver" /></div>
@@ -233,7 +229,7 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
                     <div class="field"><label for="letter-addressed">Addressed to (optional)</label><InputText id="letter-addressed" v-model="addressed" maxlength="160" placeholder="Such as a bank or an embassy" autocomplete="off" fluid @change="address" /></div>
                 </div>
 
-                <fieldset v-if="gaps.length" class="letter-gaps">
+                <fieldset v-if="gaps.length" class="gaps" :class="{ waits: open.length }">
                     <legend>{{ open.length || gaps.every((gap) => gap.optional) ? 'Fill in for this letter' : 'Filled in for this letter' }}</legend>
                     <div class="form-grid two">
                         <div v-for="gap in gaps" :key="gap.key" class="field" :class="{ wide: gap.kind === 'long' }">
@@ -248,13 +244,13 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
                 <LetterAi v-if="started" :key="`${user}-${template}`" v-model="body" :prompt="prompt" :text="text" :name="request?.name || name" :user-id="user" :letter="request?.ref" :addressed="addressed" :keep="[legal, about?.name, request?.addressed_to || addressed, office.workspace.name]" @busy="(on) => { helping = on; }" />
 
                 <div class="field">
-                    <span class="letter-label">Text</span>
+                    <span class="form-label">Text</span>
                     <LetterEditor v-model="body" :answers="answers" :disabled="drafting || helping || !started" @gap="toField" />
                 </div>
 
-                <details v-if="started" class="letter-more">
-                    <summary>Details on the page<span>{{ facts.length ? facts.map(labelOf).join(', ') : 'none' }}</span></summary>
-                    <div class="hr-places" role="group" aria-label="Details on the page"><button v-for="row in offered" :key="row.value" type="button" :aria-pressed="facts.includes(row.value)" @click="toggle(row.value)">{{ row.label }}</button></div>
+                <details v-if="started" class="more">
+                    <summary><i class="pi pi-chevron-right" aria-hidden="true" />Details on the page<span>{{ facts.length ? facts.map(labelOf).join(', ') : 'none' }}</span></summary>
+                    <div class="places" role="group" aria-label="Details on the page"><button v-for="row in offered" :key="row.value" type="button" :aria-pressed="facts.includes(row.value)" @click="toggle(row.value)">{{ row.label }}</button></div>
                     <div class="setting">
                         <div class="setting-copy"><label for="letter-countersign">The employee signs too</label><small>Adds a second line for their signature and the date.</small></div>
                         <div class="setting-control"><ToggleSwitch v-model="countersign" input-id="letter-countersign" /></div>
@@ -264,23 +260,160 @@ const decline = () => send('decline', `${base.value}/${request.value.ref}/decide
                         <div class="setting-control"><ToggleSwitch v-model="shared" input-id="letter-shared" /></div>
                     </div>
                 </details>
-
-                <div class="dialog-actions">
-                    <span class="fine push-left">{{ open.length ? `Still to fill in: ${open.map((gap) => gap.label).join(', ')}` : 'An issued letter cannot be changed, only withdrawn.' }}</span>
-                    <Button v-if="request" label="Decline" type="button" severity="danger" text :disabled="!!busy" @click="declining = true" />
-                    <Button v-else label="Cancel" type="button" severity="secondary" text @click="close" />
-                    <Button label="Issue letter" icon="pi pi-check" type="submit" :loading="busy === 'issue'" :disabled="drafting || helping || !text.trim() || (!request && (!user || !name.trim()))" />
-                </div>
             </div>
 
-            <figure class="design-preview letter-page" :aria-busy="drawing">
+            <figure class="paper" :aria-busy="drawing">
                 <canvas ref="page" role="img" :aria-label="`${request?.name || name || 'The letter'} as it prints`" />
                 <i v-if="drawing || drafting || helping" class="pi pi-spinner pi-spin" aria-hidden="true" />
-                <figcaption v-if="problem" class="design-problem">{{ problem }}</figcaption>
+                <figcaption v-if="problem" class="danger-text">{{ problem }}</figcaption>
                 <figcaption v-else-if="!body">Choose a person and a letter to see the page.</figcaption>
                 <figcaption v-else-if="bareHead"><RouterLink :to="`/w/${office.slug}/settings#workspace`" @click="close">Add your address and phone</RouterLink> for the head of the page.</figcaption>
                 <figcaption v-else>This is what will be printed.</figcaption>
             </figure>
         </form>
+        <template #footer>
+            <template v-if="declining">
+                <Button label="Back" severity="secondary" @click="declining = false" />
+                <Button label="Decline" type="submit" form="letter-decline" severity="danger" :loading="busy === 'decline'" />
+            </template>
+            <template v-else>
+                <span class="fine tell">{{ open.length ? `Still to fill in: ${open.map((gap) => gap.label).join(', ')}` : 'An issued letter cannot be changed, only withdrawn.' }}</span>
+                <Button v-if="request" label="Decline" severity="secondary" :disabled="!!busy" @click="declining = true" />
+                <Button v-else label="Cancel" severity="secondary" @click="close" />
+                <Button label="Issue letter" type="submit" form="letter-write" :loading="busy === 'issue'" :disabled="drafting || helping || !text.trim() || (!request && (!user || !name.trim()))" />
+            </template>
+        </template>
     </Dialog>
 </template>
+
+<style scoped>
+/* The form, and the page beside it. */
+.desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+}
+
+.gaps {
+    min-width: 0;
+    margin: 0;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.gaps.waits { border-color: var(--warn-line); background: var(--warn-soft); }
+
+.gaps legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 0;
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.gaps .form-grid { clear: both; }
+.gaps .wide { grid-column: 1 / -1; }
+
+.more { border-block: 1px solid var(--line); }
+
+.more summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 0;
+    color: var(--ink);
+    font-weight: 500;
+    list-style: none;
+    cursor: pointer;
+}
+
+.more summary::-webkit-details-marker { display: none; }
+.more summary .pi { color: var(--muted); font-size: 14px; transition: transform var(--motion-fast) ease; }
+.more[open] summary .pi { transform: rotate(90deg); }
+
+.more summary span {
+    flex: 1;
+    min-width: 0;
+    margin-left: 8px;
+    overflow: hidden;
+    color: var(--muted);
+    font-weight: 400;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Small words to press: a detail of the person that is on the page, or not. */
+.places {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 14px;
+}
+
+.places button {
+    height: var(--control-sm);
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    transition: background var(--motion-fast) ease;
+}
+
+.places button:hover { background: var(--hover); }
+
+.places button[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.paper {
+    position: sticky;
+    top: 0;
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+}
+
+/* A page before it is drawn has the shape of one. */
+.paper canvas {
+    height: min(64dvh, 760px);
+    max-width: 100%;
+    aspect-ratio: 210 / 297;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--surface-2);
+}
+
+.paper > .pi {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    color: var(--primary);
+}
+
+.paper figcaption { color: var(--muted); font-size: var(--type-sm); text-align: center; }
+.paper figcaption.danger-text { color: var(--danger); }
+
+.tell {
+    flex: 1;
+    align-self: center;
+    min-width: 0;
+    margin-right: auto;
+}
+
+@media (max-width: 1080px) {
+    .desk { grid-template-columns: minmax(0, 1fr); }
+    .paper { position: relative; }
+    .paper canvas { width: 100%; height: auto; }
+}
+</style>

@@ -1,9 +1,6 @@
 import { ref } from 'vue';
 import api from '@/api';
-import { useRefresh } from '@/refresh';
-
-/** Loads a page about recruitment, and again when something changed. `load` says whether it worked. */
-export const useRecruitmentRefresh = (load) => useRefresh('smack-recruitment', load);
+import { downloadFile } from '@/download';
 
 /** What a candidate's file can be. app/Models/CandidateFile.php has the same list. */
 export const CV_ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp';
@@ -46,3 +43,14 @@ export function useRecruitmentOptions(office) {
 
     return { options, loadOptions };
 }
+
+/** Where an interview stands: over is not done, because the panel still has to say what they thought. */
+export function interviewState(interview) {
+    if (interview.status === 'cancelled') return { label: 'Cancelled', severity: 'secondary' };
+    if (interview.status === 'done') return { label: 'Done', severity: 'success' };
+
+    return new Date(interview.starts_at) <= new Date() ? { label: 'Waiting for feedback', severity: 'warn' } : { label: 'Planned', severity: 'info' };
+}
+
+/** An interview as a file for the calendar of whoever takes part. */
+export const downloadInterview = (office, interview) => downloadFile(`/workspaces/${office.slug}/recruitment/interviews/${interview.ref}/ics`, 'interview.ics');

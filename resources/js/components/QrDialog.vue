@@ -1,6 +1,7 @@
 <script setup>
 import QrCode from '@/components/QrCode.vue';
 
+/** A QR code to scan with a phone, and the words that go with it. */
 defineProps({
     visible: { type: Boolean, default: false },
     value: { type: String, default: '' },
@@ -15,15 +16,27 @@ defineEmits(['update:visible']);
 <template>
     <Dialog :visible="visible" modal :style="{ width: '24rem' }" class="smack-dialog" @update:visible="$emit('update:visible', $event)">
         <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-qrcode" /></span>
-                <div><strong>{{ title }}</strong><small>{{ detail }}</small></div>
-            </div>
+            <div class="dialog-title"><div><strong>{{ title }}</strong><small v-if="detail">{{ detail }}</small></div></div>
         </template>
-        <div class="qr-sheet">
+        <div class="sheet">
             <QrCode v-if="value" :value="value" :label="title" />
             <strong v-if="caption">{{ caption }}</strong>
             <slot />
         </div>
     </Dialog>
 </template>
+
+<style scoped>
+.sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 10px;
+    text-align: center;
+}
+
+.sheet > strong {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+</style>

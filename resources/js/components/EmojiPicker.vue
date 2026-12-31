@@ -1,8 +1,10 @@
 <script setup>
+/** Every emoji by its group, with a field to find one. For a reaction the usual ones stand first. */
 import { computed, ref } from 'vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
 import { emojiCategories, quickReactions } from '@/lib/emojis';
 
-const props = defineProps({
+defineProps({
     forReactions: { type: Boolean, default: false },
 });
 
@@ -31,64 +33,110 @@ function selectEmoji(emoji) {
 </script>
 
 <template>
-    <div class="emoji-picker-container" :class="{ 'for-reactions': forReactions }">
-        <div v-if="forReactions" class="quick-reactions-row">
-            <span class="quick-title">Quick</span>
-            <div class="quick-emojis">
-                <button
-                    v-for="emoji in quickReactions"
-                    :key="emoji"
-                    type="button"
-                    class="emoji-btn quick-btn"
-                    @click="selectEmoji(emoji)"
-                >
-                    {{ emoji }}
-                </button>
-            </div>
+    <div class="emoji-picker">
+        <div v-if="forReactions" class="grid usual">
+            <button v-for="emoji in quickReactions" :key="emoji" type="button" @click="selectEmoji(emoji)">{{ emoji }}</button>
+        </div>
+        <UiSearch v-model="query" placeholder="Search emoji" />
+        <div class="groups">
+            <button type="button" :aria-pressed="activeCategory === 'all'" @click="activeCategory = 'all'">All</button>
+            <button v-for="cat in emojiCategories" :key="cat.id" type="button" :aria-pressed="activeCategory === cat.id" @click="activeCategory = cat.id">{{ cat.label }}</button>
         </div>
 
-        <div class="emoji-filter-bar">
-            <InputText v-model="query" placeholder="Search emoji…" aria-label="Search emoji" class="emoji-search-input" fluid />
-            <div class="category-pills">
-                <button
-                    type="button"
-                    class="category-pill"
-                    :class="{ active: activeCategory === 'all' }"
-                    @click="activeCategory = 'all'"
-                >
-                    All
-                </button>
-                <button
-                    v-for="cat in emojiCategories"
-                    :key="cat.id"
-                    type="button"
-                    class="category-pill"
-                    :class="{ active: activeCategory === cat.id }"
-                    @click="activeCategory = cat.id"
-                >
-                    {{ cat.label }}
-                </button>
-            </div>
-        </div>
-
-        <div class="emoji-scroll-area">
-            <div v-for="cat in filteredCategories" :key="cat.id" class="emoji-category-section">
-                <div class="category-header">{{ cat.label }}</div>
-                <div class="emoji-grid-expanded">
-                    <button
-                        v-for="emoji in cat.emojis"
-                        :key="emoji"
-                        type="button"
-                        class="emoji-btn"
-                        @click="selectEmoji(emoji)"
-                    >
-                        {{ emoji }}
-                    </button>
+        <div class="list">
+            <section v-for="cat in filteredCategories" :key="cat.id">
+                <h3>{{ cat.label }}</h3>
+                <div class="grid">
+                    <button v-for="emoji in cat.emojis" :key="emoji" type="button" @click="selectEmoji(emoji)">{{ emoji }}</button>
                 </div>
-            </div>
-            <div v-if="!filteredCategories.length" class="emoji-empty">
-                No matching emojis
-            </div>
+            </section>
+            <p v-if="!filteredCategories.length" class="fine">No emoji matches.</p>
         </div>
     </div>
 </template>
+
+<style scoped>
+.emoji-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 19rem;
+    max-width: calc(100vw - 48px);
+}
+
+.emoji-picker > .find { flex: none; }
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.grid button {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: var(--type-xl);
+    line-height: 1;
+    cursor: pointer;
+}
+
+.grid button:hover { background: var(--hover-strong); }
+
+.usual {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+}
+
+.groups {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.groups button {
+    flex: none;
+    height: 26px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.groups button:hover { color: var(--ink); }
+
+.groups button[aria-pressed="true"] {
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.list {
+    position: relative;
+    display: grid;
+    gap: 10px;
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
+.list h3 {
+    padding: 2px 0;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+}
+
+@media (pointer: coarse) {
+    .grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .grid button { height: 40px; }
+    .groups button { height: 36px; }
+}
+</style>

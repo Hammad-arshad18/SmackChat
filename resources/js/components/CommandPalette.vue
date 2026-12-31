@@ -127,10 +127,9 @@ async function punch(action) {
         const result = await office.punch(action);
         toast.add({
             severity: 'success',
-            summary: action === 'check_in' ? 'On the clock' : 'Shift filed',
-            detail: action === 'check_in' ? 'Your day has started.' : `${result.day.work_label} landed in Timesheets.`,
-            life: 3200,
-            confetti: action === 'check_in',
+            summary: { check_in: 'Checked in', check_out: 'Checked out', break_in: 'On a break', break_out: 'Back to work' }[action],
+            detail: action === 'check_out' ? `${result.day.work_label} of work is in Timesheets.` : '',
+            life: 2800,
         });
     } catch (error) {
         toast.add({ severity: 'warn', summary: 'Attendance', detail: errorText(error), life: 3500 });
@@ -176,7 +175,7 @@ const actionItems = computed(() => {
         },
         {
             label: 'Switch workspace',
-            icon: 'pi pi-box',
+            icon: 'pi pi-building',
             keywords: ['workspace', 'company', 'switch'],
             command: run(() => emit('workspaces')),
         },
@@ -224,7 +223,7 @@ const actionItems = computed(() => {
         }] : []),
         ...(office.hrTabs.length ? [{
             label: 'HR',
-            icon: 'pi pi-briefcase',
+            icon: 'pi pi-id-card',
             keywords: ['letters', 'certificate', 'expiry', 'visa', 'gratuity', 'offboarding', 'resignation', 'headcount'],
             command: run(() => go(`/w/${office.slug}/hr`)),
         }] : []),
@@ -236,7 +235,7 @@ const actionItems = computed(() => {
         }] : []),
         ...(office.workspace?.recruitment?.enabled && (office.workspace.recruitment.sees || office.workspace.recruitment.mine) ? [{
             label: 'Recruitment',
-            icon: 'pi pi-user-plus',
+            icon: 'pi pi-briefcase',
             keywords: ['hiring', 'job opening', 'candidates', 'cv', 'resume', 'interview', 'vacancy'],
             command: run(() => go(`/w/${office.slug}/recruitment`)),
         }] : []),
@@ -248,7 +247,7 @@ const actionItems = computed(() => {
         }] : []),
         {
             label: 'Schedule',
-            icon: 'pi pi-calendar',
+            icon: 'pi pi-calendar-plus',
             keywords: ['office hours', 'floor clock', 'working week'],
             command: run(() => go(`/w/${office.slug}/hours`)),
         },
@@ -322,7 +321,7 @@ const model = computed(() => {
             label: 'Messages',
             items: results.value.map((result) => ({
                 label: result.snippet,
-                snippet: `${result.channel.label} · ${result.message.user?.name || 'Someone'}`,
+                snippet: `${result.channel.label}, ${result.message.user?.name || 'Someone'}`,
                 icon: 'pi pi-comment',
                 keywords: [result.channel.label, result.message.user?.name, result.message.text],
                 meta: 'Message',
@@ -353,8 +352,7 @@ const model = computed(() => {
         .map((person) => ({
             label: person.name,
             snippet: person.status_text || person.title || (person.online ? 'Online now' : 'Away'),
-            avatar: person.avatar_color,
-            initial: person.name.slice(0, 1),
+            person,
             online: person.online,
             keywords: [person.email, person.title, person.role],
             meta: person.online ? 'Online' : 'Away',
@@ -386,7 +384,7 @@ const model = computed(() => {
         <CommandMenu
             v-model:search="query"
             :model="model"
-            placeholder="Search messages, people, or jump somewhere…"
+            placeholder="Search messages, people and pages"
             empty-message="Type to search across the workspace."
             empty-filter-message="Nothing matched. Try a person, a channel, or a message."
             aria-label="Command palette"
@@ -400,11 +398,11 @@ const model = computed(() => {
                         v-bind="searchInputProps(inputProps)"
                         class="cmd-input"
                         autofocus
-                        placeholder="Search messages, people, or jump somewhere…"
+                        placeholder="Search messages, people and pages"
                     />
                     <span v-if="searching" class="cmd-spinner"><i class="pi pi-spin pi-spinner" /></span>
                     <kbd v-else class="cmd-hotkey">⌘K</kbd>
-                    <button type="button" class="cmd-close" aria-label="Close search" @click="ui.commandOpen = false">
+                    <button type="button" class="icon-btn cmd-close" aria-label="Close search" @click="ui.commandOpen = false">
                         <i class="pi pi-times" />
                     </button>
                 </div>
@@ -415,18 +413,15 @@ const model = computed(() => {
             </template>
 
             <template #item="{ item, props }">
-                <a v-ripple class="cmd-item" v-bind="props.action">
-                    <span v-if="item.avatar" class="cmd-avatar" :style="{ background: item.avatar }">
-                        {{ item.initial }}
-                        <i v-if="item.online" class="online-dot" />
-                    </span>
+                <a class="cmd-item" v-bind="props.action">
+                    <span v-if="item.person" class="presence-avatar" :class="{ online: item.online }"><PersonAvatar :person="item.person" /></span>
                     <span v-else class="cmd-icon"><i :class="item.icon" /></span>
                     <span class="cmd-copy">
                         <strong>{{ item.label }}</strong>
                         <small v-if="item.snippet">{{ item.snippet }}</small>
                     </span>
                     <span v-if="item.meta" class="cmd-meta">{{ item.meta }}</span>
-                    <kbd v-if="item.shortcut" class="cmd-shortcut">{{ item.shortcut }}</kbd>
+                    <kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>
                 </a>
             </template>
 

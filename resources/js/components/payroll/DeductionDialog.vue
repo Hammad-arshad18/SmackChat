@@ -1,7 +1,8 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
 import DeductionDays from '@/components/payroll/DeductionDays.vue';
+import UiFacts from '@/components/ui/UiFacts.vue';
 import { payMoney } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -14,6 +15,21 @@ const toast = useToast();
 const busy = ref('');
 const note = ref('');
 watch(request, (row) => { if (row) note.value = ''; });
+const facts = computed(() => {
+    const row = request.value;
+    const money = (amount) => payMoney(amount, row.currency);
+
+    return [
+        { label: 'Reason', value: row.reason },
+        { label: 'Asked by', value: row.asked_by },
+        { label: 'Payroll', value: row.payroll },
+        { label: 'Deduction', value: row.label },
+        { label: 'Worked out from', value: row.days.length ? '' : row.how },
+        { label: 'By the rules', value: row.was === null ? 'Not there any more' : money(row.was) },
+        { label: 'Taken now', value: row.taken === null || row.taken === row.was ? '' : money(row.taken) },
+        { label: 'If you approve', value: row.removes ? 'Removed' : money(row.amount) },
+    ];
+});
 
 async function decide(approve) {
     const row = request.value;
@@ -36,23 +52,18 @@ async function decide(approve) {
 <template>
     <Dialog :visible="!!request" modal :style="{ width: '30rem' }" class="smack-dialog" :header="request ? `${request.removes ? 'Remove a deduction' : 'Smaller deduction'} for ${request.user.name}` : ''" @update:visible="request = null">
         <div v-if="request" class="form-stack">
-            <p class="leave-reason">{{ request.reason }}</p>
-            <div class="detail-rows">
-                <div><span>Deduction</span><strong>{{ request.label }}</strong></div>
-                <div><span>Payroll</span><strong>{{ request.payroll }}</strong></div>
-                <div v-if="request.how && !request.days.length"><span>Worked out from</span><strong>{{ request.how }}</strong></div>
-                <div><span>By the rules</span><strong>{{ request.was === null ? 'Not there any more' : payMoney(request.was, request.currency) }}</strong></div>
-                <div v-if="request.taken !== null && request.taken !== request.was"><span>Taken now</span><strong>{{ payMoney(request.taken, request.currency) }}</strong></div>
-                <div><span>If you approve</span><strong>{{ request.removes ? 'Removed' : payMoney(request.amount, request.currency) }}</strong></div>
-                <div v-if="request.asked_by"><span>Asked by</span><strong>{{ request.asked_by }}</strong></div>
-            </div>
+            <UiFacts :items="facts" />
             <DeductionDays v-if="request.days.length" :key="request.id" :line="request" opened />
             <p v-if="request.loan" class="fine">What is not taken stays on the loan.</p>
             <div class="field"><label for="deduction-note">Note for whoever asked (optional)</label><InputText id="deduction-note" v-model="note" maxlength="500" fluid /></div>
         </div>
         <template #footer>
-            <Button label="Decline" severity="danger" text :loading="busy === 'no'" @click="decide(false)" />
-            <Button label="Approve" icon="pi pi-check" :disabled="request?.was === null" :loading="busy === 'yes'" @click="decide(true)" />
+            <Button label="Decline" severity="secondary" class="no" :loading="busy === 'no'" @click="decide(false)" />
+            <Button label="Approve" :disabled="request?.was === null" :loading="busy === 'yes'" @click="decide(true)" />
         </template>
     </Dialog>
 </template>
+
+<style scoped>
+.no.p-button.p-component { color: var(--danger); }
+</style>

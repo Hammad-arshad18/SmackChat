@@ -1,0 +1,209 @@
+/* ==========================================================================
+   SmackChat design system
+   White and light grey, evergreen as the only accent, hairlines instead of shadows.
+   Every colour, size and corner of the app is one of these names. The dark theme gives
+   the same names other values, so a component never asks which theme is on.
+   `.app-light` is for a piece that shows the light theme while the dark one is on (AppearanceSettings.vue).
+   ========================================================================== */
+
+:root,
+.app-light {
+    /* Grounds, from the page outwards. */
+    --canvas: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #fafbfb;
+    --surface-3: #edefef;
+    --surface-4: #e3e6e6;
+    --side: #f6f7f7;
+    --hover: #f8f9f9;
+    --hover-strong: #eceeee;
+    --selected: #eef6f2;
+    /* The chosen part of a segmented row, raised on its track. */
+    --raised: #ffffff;
+
+    /* Words. */
+    --ink: #15191b;
+    --text: #15191b;
+    --muted: #566067;
+    --muted-strong: #434c52;
+    --faint: #8a949a;
+
+    /* Lines: around things, between rows, around controls, around a field. */
+    --line: #e3e6e6;
+    --line-soft: #eef0f0;
+    --line-strong: #d3d8d8;
+    --line-field: #c8cfcf;
+
+    /* The accent. `--on-primary` is what is written on it. */
+    --primary: #0e5e46;
+    --primary-strong: #0a4a37;
+    --primary-soft: #e7f2ed;
+    --primary-fill: #dcede5;
+    --on-primary: #ffffff;
+
+    /* What each state looks like. `-soft` is its ground, `-ink` words on that ground. */
+    --bar: #1a7f5e;
+    --bar-over: #0e5e46;
+    --bar-soft: #9ccbb8;
+    --bar-rest: #c9d3cf;
+    --bar-track: #e9ecec;
+    --success: #1a7f5e;
+    --leave: #2c5fcc;
+    --leave-soft: #dfe8fa;
+    --leave-ink: #1e3f85;
+    --warn: #b25e09;
+    --warn-ink: #8f4a05;
+    --warn-soft: #fdf8ef;
+    --warn-line: #ebd3ae;
+    --danger: #c0362c;
+    --danger-ink: #a32b22;
+    --danger-soft: #fbe9e7;
+    --danger-line: #efc4bf;
+    /* Not in, not started, switched off. */
+    --off: #9aa3a8;
+    /* The line of the current time. */
+    --now: var(--ink);
+
+    /* People without a photo: a ground and its letters, by who they are (PersonAvatar.vue). */
+    --face-1: #f3e3e8;
+    --face-1-ink: #7c2d49;
+    --face-2: #e7f2ed;
+    --face-2-ink: #0e5e46;
+    --face-3: #e4ecf7;
+    --face-3-ink: #264f86;
+    --face-4: #f6ebdc;
+    --face-4-ink: #7a4b0d;
+    --face-5: #ece7f6;
+    --face-5-ink: #54398e;
+    --face-6: #e2f0f2;
+    --face-6-ink: #1c5c66;
+
+    /* Only what floats above the page has a shadow. */
+    --float: 0 8px 24px rgba(21, 25, 27, 0.14);
+    --float-high: 0 16px 48px rgba(21, 25, 27, 0.2);
+    --lift: 0 1px 2px rgba(21, 25, 27, 0.16);
+    --scrim: rgba(21, 25, 27, 0.36);
+
+    --radius-sm: 6px;
+    --radius-md: 8px;
+
+    --gap-1: 4px;
+    --gap-2: 8px;
+    --gap-3: 12px;
+    --gap-4: 16px;
+    --gap-5: 20px;
+    --gap-6: 24px;
+    --gap-7: 32px;
+    --gap-8: 48px;
+
+    /* xs only inside a mark (letters of a face, a month on a date). Text begins at sm. */
+    --type-xs: 11px;
+    --type-sm: 12px;
+    --type-base: 13px;
+    --type-md: 14px;
+    --type-lg: 15px;
+    --type-xl: 18px;
+    --type-2xl: 20px;
+    --type-3xl: 28px;
+
+    --control: 32px;
+    --control-sm: 28px;
+    --bar-height: 52px;
+    --side-width: 236px;
+    /* From the edge of the page to what is on it. */
+    --edge: 24px;
+
+    /* The same figures as lib/motion.js. */
+    --motion-fast: 120ms;
+    --motion-base: 220ms;
+    --motion-slow: 300ms;
+    --curve-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --curve-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+    --font-body: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    color-scheme: light;
+}
+
+.app-dark {
+    --canvas: #121516;
+    --surface: #121516;
+    --surface-2: #171b1c;
+    --surface-3: #22282a;
+    --surface-4: #2c3335;
+    --side: #0c0f10;
+    --hover: #181c1e;
+    --hover-strong: #20262a;
+    --selected: #16251f;
+    --raised: #343c3f;
+
+    --ink: #eceff0;
+    --text: #e3e7e8;
+    --muted: #9ca7ac;
+    --muted-strong: #bac3c7;
+    --faint: #7b868b;
+
+    --line: #262c2e;
+    --line-soft: #1e2325;
+    --line-strong: #3a4245;
+    --line-field: #465054;
+
+    --primary: #57c29c;
+    --primary-strong: #7ad3b3;
+    --primary-soft: #17302a;
+    --primary-fill: #1d3d34;
+    --on-primary: #06231a;
+
+    --bar: #36a27c;
+    --bar-over: #6fd0af;
+    --bar-soft: #24594a;
+    --bar-rest: #3d474a;
+    --bar-track: #262d2f;
+    --success: #45b48c;
+    --leave: #8fb1f7;
+    --leave-soft: #1f2e4f;
+    --leave-ink: #bed2fb;
+    --warn: #e2a252;
+    --warn-ink: #f0bd7d;
+    --warn-soft: #271e12;
+    --warn-line: #57421f;
+    --danger: #f1877e;
+    --danger-ink: #f6a79f;
+    --danger-soft: #3a1f1c;
+    --danger-line: #6b322c;
+    --off: #6d777c;
+
+    --face-1: #40262f;
+    --face-1-ink: #efb3c7;
+    --face-2: #1b372e;
+    --face-2-ink: #8fd6bb;
+    --face-3: #20304a;
+    --face-3-ink: #adc8f2;
+    --face-4: #3e2f1a;
+    --face-4-ink: #eac58d;
+    --face-5: #302746;
+    --face-5-ink: #cbb9f3;
+    --face-6: #1a363b;
+    --face-6-ink: #9bd4de;
+
+    --float: 0 8px 28px rgba(0, 0, 0, 0.55);
+    --float-high: 0 18px 56px rgba(0, 0, 0, 0.65);
+    --lift: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --scrim: rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+}
+
+/* What floats needs its own ground in the dark, where a shadow alone is not seen. */
+.app-dark :is(.p-dialog, .p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-datepicker-panel, .p-autocomplete-overlay, .dynaura-root, .floats) {
+    --surface: #1a1f21;
+    --surface-2: #1f2527;
+    --hover: #22282b;
+    --line: #2e3538;
+    --line-soft: #283033;
+}
+
+@media (max-width: 700px) {
+    :root {
+        --edge: 16px;
+    }
+}

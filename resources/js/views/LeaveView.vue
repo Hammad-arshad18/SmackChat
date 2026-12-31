@@ -1,15 +1,23 @@
 <script setup>
-import UiDateLeaf from '@/components/ui/UiDateLeaf.vue';
-import UiEmpty from '@/components/ui/UiEmpty.vue';
-import UiPageHead from '@/components/ui/UiPageHead.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
 import LeaveRequestDialog from '@/components/LeaveRequestDialog.vue';
-import { LEAVE_STATUS, leaveDates, payLabel } from '@/lib/leave';
+import AwayLine from '@/components/leave/AwayLine.vue';
+import LeaveBalances from '@/components/leave/LeaveBalances.vue';
+import LeavePeek from '@/components/leave/LeavePeek.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiPick from '@/components/ui/UiPick.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiState from '@/components/ui/UiState.vue';
+import UiStepper from '@/components/ui/UiStepper.vue';
+import { LEAVE_STATUS, LEAVE_TONES, leaveDates, payLabel } from '@/lib/leave';
 import { createPoll } from '@/lib/poll';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -19,6 +27,8 @@ const office = useOfficeStore();
 const auth = useAuthStore();
 const toast = useToast();
 const confirm = useConfirm();
+const route = useRoute();
+const router = useRouter();
 
 const thisYear = Number(isoDateInZone(office.workspace.timezone).slice(0, 4));
 const year = ref(thisYear);
@@ -35,6 +45,34 @@ const person = (id) => office.members.find((member) => member.id === id);
 const away = computed(() => (data.value?.away || []).filter((row) => person(row.user_id)));
 const today = computed(() => isoDateInZone(office.workspace.timezone));
 
+/** The owner and admins have everyone's requests, an approver those of the people they decide for. */
+const decides = ref(office.manages);
+const tab = computed(() => (decides.value && route.query.tab === 'requests' ? 'requests' : 'mine'));
+const tabs = computed(() => [
+    { value: 'mine', label: 'Your leave' },
+    { value: 'requests', label: office.manages ? 'Everyone’s requests' : 'Requests you decide on', count: data.value?.all.length },
+]);
+
+/** The request that is open beside the list. A request has no ref, so it is not in the address. */
+const openId = ref(null);
+const opened = computed(() => (data.value?.[tab.value === 'mine' ? 'mine' : 'all'] || []).find((row) => row.id === openId.value) || null);
+const rowClass = (row) => ({ 'is-open': row.id === openId.value });
+const pay = (row) => (row.status === 'approved' ? payLabel(row.paid_days, row.unpaid_days).replace(/^h/, 'H') : '');
+
+function showTab(value) {
+    openId.value = null;
+    router.replace({ query: { ...route.query, tab: value === 'mine' ? undefined : value } });
+}
+
+/** What of everyone's requests is shown. */
+const search = ref('');
+const show = ref('all');
+const statuses = [{ value: 'all', label: 'Any' }, ...Object.entries(LEAVE_STATUS).map(([value, { label }]) => ({ value, label }))];
+const kind = ref('all');
+const kinds = computed(() => [{ value: 'all', label: 'Any' }, ...[...new Set((data.value?.all || []).map((row) => row.type))].map((type) => ({ value: type, label: type }))]);
+const listed = computed(() => (data.value?.all || []).filter((row) => (show.value === 'all' || row.status === show.value) && (kind.value === 'all' || row.type === kind.value)
+    && (!search.value.trim() || row.user.name.toLowerCase().includes(search.value.trim().toLowerCase()))));
+
 const quiet = () => load(true);
 onMounted(async () => {
     window.addEventListener('smack-leave', quiet);
@@ -46,7 +84,13 @@ onBeforeUnmount(() => {
     window.removeEventListener('smack-leave', quiet);
     poll.stop();
 });
-watch(year, () => load());
+watch(year, () => {
+    // One year's days never stand under the next one.
+    data.value = null;
+    failed.value = '';
+    openId.value = null;
+    load();
+});
 
 async function load(silent = false) {
     const wanted = year.value;
@@ -54,6 +98,7 @@ async function load(silent = false) {
         const { data: next } = await api.get(`/workspaces/${office.slug}/leave`, { params: { year: wanted } });
         if (wanted !== year.value) return true;
         data.value = next;
+        decides.value = office.manages || next.all.length > 0;
         failed.value = '';
 
         return true;
@@ -65,14 +110,6 @@ async function load(silent = false) {
     }
 }
 
-function detail(row) {
-    return [
-        row.status === 'approved' ? payLabel(row.paid_days, row.unpaid_days) : '',
-        row.reason,
-        row.note ? `${row.decided_by || 'Approver'}: ${row.note}` : '',
-    ].filter(Boolean).join(' · ');
-}
-
 function cancel(row) {
     confirm.require({
         header: row.status === 'approved' ? 'Cancel this leave?' : 'Withdraw this request?',
@@ -82,7 +119,7 @@ function cancel(row) {
         acceptLabel: row.status === 'approved' ? 'Cancel leave' : 'Withdraw',
         rejectLabel: 'Keep it',
         acceptProps: { severity: 'danger' },
-        rejectProps: { severity: 'secondary', text: true },
+        rejectProps: { severity: 'secondary' },
         accept: async () => {
             try {
                 await api.post(`/workspaces/${office.slug}/leave/requests/${row.id}/cancel`);
@@ -97,117 +134,108 @@ function cancel(row) {
 </script>
 
 <template>
-    <div class="page leave-page">
-        <UiPageHead title="Time off" lead="What you have left, what you asked for, and who is away.">
-            <template #meta>Leave <span class="dot-sep">·</span> {{ year }}</template>
-            <div class="month-switcher">
-                <Button icon="pi pi-chevron-left" text rounded aria-label="Previous year" @click="year -= 1" />
-                <button type="button" class="month-label" @click="year = thisYear">{{ year }}</button>
-                <Button icon="pi pi-chevron-right" text rounded aria-label="Next year" :disabled="year > thisYear" @click="year += 1" />
-            </div>
-            <Button label="Ask for leave" icon="pi pi-plus" :disabled="!data?.types.length" @click="asking = true" />
-        </UiPageHead>
+    <UiSplit>
+        <UiBar>
+            <UiSegment v-if="decides" :model-value="tab" :options="tabs" aria-label="Whose leave" @update:model-value="showTab" />
+            <template #end>
+                <UiStepper :label="String(year)" what="year" @step="(way) => { if (way < 0 || year <= thisYear) year += way; }" @now="year = thisYear" />
+                <Button label="Ask for leave" icon="pi pi-plus" :disabled="!data?.types.length" @click="asking = true" />
+            </template>
+        </UiBar>
 
-        <section v-if="failed" class="panel">
-            <p>{{ failed }}</p>
-            <Button label="Try again" size="small" severity="secondary" outlined @click="load()" />
-        </section>
-        <Skeleton v-else-if="!data" height="16rem" border-radius="22px" />
+        <UiEmpty v-if="failed" kind="state" icon="pi pi-exclamation-circle" title="Leave did not load">
+            {{ failed }}
+            <template #action><Button label="Try again" icon="pi pi-refresh" severity="secondary" @click="load()" /></template>
+        </UiEmpty>
+        <div v-else-if="!data" class="part"><Skeleton height="16rem" border-radius="8px" /></div>
 
-        <template v-else>
-            <ApprovalsHint :count="data.to_decide.length" />
-            <div v-if="data.balances.length" class="stat-strip">
-                <div v-for="row in data.balances" :key="row.type_id" class="stat-card leave-balance">
-                    <div>
-                        <small>{{ row.name }}</small>
-                        <strong v-if="row.remaining === null">No limit</strong>
-                        <strong v-else>{{ Math.max(0, row.remaining) }} <span class="muted">of {{ row.quota + row.carried }} left</span></strong>
-                        <small>
-                            {{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} waiting</template><template v-if="row.lent"> · {{ row.lent }} taken in {{ year + 1 }}</template><template v-if="row.carried"> · {{ row.carried }} from {{ year - 1 }}</template><template v-if="row.remaining < 0"> · {{ -row.remaining }} over</template>
-                        </small>
-                    </div>
+        <template v-else-if="tab === 'mine'">
+            <div v-if="data.to_decide.length" class="part"><ApprovalsHint :count="data.to_decide.length" /></div>
+            <LeaveBalances v-if="data.balances.length" :balances="data.balances" :year="year" />
+            <UiEmpty v-else kind="state" icon="pi pi-calendar-minus" title="No leave types are set up yet">
+                <RouterLink v-if="office.can('leave.manage')" class="text-link" :to="`/w/${office.slug}/settings#leave`">Add them in Settings</RouterLink>
+                <template v-else>The owner or an admin adds them in Settings.</template>
+            </UiEmpty>
+
+            <section class="block" aria-labelledby="mine-title">
+                <header>
+                    <h2 id="mine-title" class="section-title">Your requests</h2>
+                    <p v-if="data.approver" class="muted">{{ data.approver.id === auth.user.id ? 'You decide on your own' : `${data.approver.name} decides` }}</p>
+                </header>
+                <div v-if="data.mine.length" class="table-wrap">
+                    <DataTable :value="data.mine" data-key="id" class="opens" :row-class="rowClass" @row-click="openId = $event.data.id">
+                        <Column header="Dates"><template #body="{ data: row }"><button type="button" class="who" :aria-label="`${row.type}, ${leaveDates(row.start_date, row.end_date, row.half)}`" @click.stop="openId = row.id"><span class="two-lines"><strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}</strong><small class="narrow">{{ row.type }}</small></span></button></template></Column>
+                        <Column field="type" header="Type" class="roomy" header-class="roomy" />
+                        <Column header="Pay" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ pay(row) }}</template></Column>
+                        <Column header="Status"><template #body="{ data: row }"><UiState :tone="LEAVE_TONES[row.status]">{{ LEAVE_STATUS[row.status].label }}</UiState></template></Column>
+                        <Column header="" class="num roomy" header-class="roomy"><template #body="{ data: row }"><Button v-if="row.can_cancel" :aria-label="`${row.status === 'pending' ? 'Withdraw' : 'Cancel'} ${leaveDates(row.start_date, row.end_date, row.half)}`" :label="row.status === 'pending' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" @click.stop="cancel(row)" /></template></Column>
+                    </DataTable>
                 </div>
-            </div>
-            <section v-else class="panel">
-                <div class="empty-mini">
-                    <i class="pi pi-calendar-minus" />
-                    <p>
-                        No leave types are set up yet.
-                        <RouterLink v-if="office.can('leave.manage')" class="text-link" :to="`/w/${office.slug}/settings#leave`">Add them in Settings</RouterLink>
-                        <template v-else>The owner or an admin adds them in Settings.</template>
-                    </p>
-                </div>
+                <UiEmpty v-else icon="pi pi-calendar">You have not asked for leave in {{ year }}.</UiEmpty>
             </section>
 
-            <div class="attendance-grid leave-grid">
-                <div class="leave-main">
-                    <section class="panel">
-                        <header class="card-head">
-                            <div><p class="card-kicker">You</p><h2>Your requests</h2></div>
-                            <span v-if="data.approver" class="fine">{{ data.approver.id === auth.user.id ? 'You decide your own' : `Goes to ${data.approver.name}` }}</span>
-                        </header>
-                        <ul v-if="data.mine.length" class="leave-list">
-                            <li v-for="row in data.mine" :key="row.id">
-                                <UiDateLeaf :date="row.start_date" :now="row.status === 'approved' && row.start_date <= today && row.end_date >= today" />
-                                <div class="setting-copy">
-                                    <strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}</strong>
-                                    <small>{{ [row.type, detail(row)].filter(Boolean).join(' · ') }}</small>
-                                </div>
-                                <Tag :value="LEAVE_STATUS[row.status].label" :severity="LEAVE_STATUS[row.status].severity" />
-                                <Button v-if="row.can_cancel" :aria-label="`${row.status === 'pending' ? 'Withdraw' : 'Cancel'} ${leaveDates(row.start_date, row.end_date, row.half)}`" :label="row.status === 'pending' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" text @click="cancel(row)" />
-                            </li>
-                        </ul>
-                        <UiEmpty v-else icon="pi pi-calendar">You have not asked for leave in {{ year }}.</UiEmpty>
-                    </section>
-                </div>
-
-                <section class="panel leave-away">
-                    <header class="card-head">
-                        <div><p class="card-kicker">Next 30 days</p><h2>Who is away</h2></div>
-                    </header>
-                    <ul v-if="away.length" class="leave-list">
-                        <li v-for="row in away" :key="`${row.user_id}-${row.from}`">
-                            <PersonAvatar :person="person(row.user_id)" />
-                            <div class="setting-copy">
-                                <strong>{{ person(row.user_id).name }}</strong>
-                                <small>{{ row.type }} · {{ leaveDates(row.from, row.until, row.half) }}</small>
-                            </div>
-                            <Tag v-if="row.from <= today" value="Today" severity="info" />
-                        </li>
-                    </ul>
-                    <UiEmpty v-else icon="pi pi-users">Nobody has leave coming up.</UiEmpty>
-                </section>
-            </div>
-
-            <section v-if="office.manages || data.all.length" class="panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">{{ office.manages ? 'Everyone' : 'You approve for' }}</p><h2>{{ office.manages ? 'All requests' : 'Their requests' }} in {{ year }}</h2></div>
-                </header>
-                <DataTable :value="data.all" data-key="id" paginator :rows="10" :always-show-paginator="false" removable-sort scrollable class="attendance-table">
-                    <Column field="user.name" header="Person" sortable>
-                        <template #body="{ data: row }">
-                            <div class="table-person"><PersonAvatar :person="row.user" /><span><strong>{{ row.user.name }}</strong><small>{{ row.type }}</small></span></div>
-                        </template>
-                    </Column>
-                    <Column field="start_date" header="Dates" sortable>
-                        <template #body="{ data: row }">{{ leaveDates(row.start_date, row.end_date, row.half) }}</template>
-                    </Column>
-                    <Column header="Details"><template #body="{ data: row }"><span class="leave-detail">{{ detail(row) || '—' }}</span></template></Column>
-                    <Column field="status" header="Status" sortable>
-                        <template #body="{ data: row }"><Tag :value="LEAVE_STATUS[row.status].label" :severity="LEAVE_STATUS[row.status].severity" /></template>
-                    </Column>
-                    <Column header="">
-                        <template #body="{ data: row }">
-                            <Button v-if="row.can_decide" :aria-label="`Review ${row.user.name}, ${leaveDates(row.start_date, row.end_date, row.half)}`" label="Review" size="small" text @click="deciding = row" />
-                            <Button v-else-if="row.can_cancel && row.status === 'approved'" :aria-label="`Cancel ${row.user.name}, ${leaveDates(row.start_date, row.end_date, row.half)}`" label="Cancel" size="small" severity="secondary" text @click="cancel(row)" />
-                        </template>
-                    </Column>
-                    <template #empty><div class="table-empty"><i class="pi pi-calendar" /><p>No requests in {{ year }}.</p></div></template>
-                </DataTable>
+            <section class="block" aria-labelledby="away-title">
+                <header><h2 id="away-title" class="section-title">Who is away</h2><p class="muted">The next 30 days</p></header>
+                <div v-if="away.length" class="lines"><AwayLine :rows="away" :person-of="person" :today="today" /></div>
+                <UiEmpty v-else icon="pi pi-users">Nobody has leave coming up.</UiEmpty>
             </section>
         </template>
 
-        <LeaveRequestDialog v-model:visible="asking" :types="data?.types || []" :balances="data?.balances" :approver="data?.approver" @sent="load(true)" />
-        <LeaveDecisionDialog v-model:request="deciding" @decided="load(true)" />
-    </div>
+        <template v-else>
+            <UiBar v-if="data.all.length > 1">
+                <UiSearch v-model="search" placeholder="Find a person" />
+                <UiPick v-if="kinds.length > 2" v-model="kind" label="Type" :options="kinds" none="all" />
+                <UiPick v-model="show" label="Status" :options="statuses" none="all" />
+                <span class="count-note">{{ listed.length }} in {{ year }}</span>
+            </UiBar>
+            <div v-if="data.to_decide.length" class="part"><ApprovalsHint :count="data.to_decide.length" /></div>
+            <div class="table-wrap">
+                <DataTable :value="listed" data-key="id" paginator :rows="25" :always-show-paginator="false" removable-sort class="opens" :row-class="rowClass" @row-click="openId = $event.data.id">
+                    <Column field="user.name" header="Name" sortable>
+                        <template #body="{ data: row }"><button type="button" class="who" :aria-label="`${row.user.name}, ${leaveDates(row.start_date, row.end_date, row.half)}`" @click.stop="openId = row.id"><PersonAvatar :person="row.user" /><span class="two-lines"><strong>{{ row.user.name }}</strong><small class="narrow">{{ row.type }}</small></span></button></template>
+                    </Column>
+                    <Column field="type" header="Type" sortable class="roomy" header-class="roomy" />
+                    <Column field="start_date" header="Dates" sortable><template #body="{ data: row }">{{ leaveDates(row.start_date, row.end_date, row.half) }}</template></Column>
+                    <Column header="Pay" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ pay(row) }}</template></Column>
+                    <Column field="status" header="Status" sortable><template #body="{ data: row }"><UiState :tone="LEAVE_TONES[row.status]">{{ LEAVE_STATUS[row.status].label }}</UiState></template></Column>
+                    <template #empty><UiEmpty kind="state" icon="pi pi-calendar" :title="data.all.length ? 'No requests match these filters' : `No requests in ${year}`" /></template>
+                </DataTable>
+            </div>
+        </template>
+
+        <template v-if="opened" #peek>
+            <LeavePeek :key="opened.id" :request="opened" :mine="tab === 'mine'" @close="openId = null" @review="deciding = opened" @cancel="cancel(opened)" />
+        </template>
+    </UiSplit>
+
+    <LeaveRequestDialog v-model:visible="asking" :types="data?.types || []" :balances="data?.balances" :approver="data?.approver" @sent="load(true)" />
+    <LeaveDecisionDialog v-model:request="deciding" @decided="load(true)" />
 </template>
+
+<style scoped>
+.part { padding: 0 var(--edge) 14px; }
+
+.block { margin-top: 28px; }
+
+.block > header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 0 var(--edge) 10px;
+}
+
+.block > .empty-mini { padding-inline: var(--edge); border-top: 1px solid var(--line); }
+
+.lines {
+    --row-edge: var(--edge);
+    border-block: 1px solid var(--line);
+}
+
+.narrow { display: none; }
+
+@media (max-width: 700px) {
+    :deep(.roomy) { display: none; }
+    .who:has(.two-lines) { min-width: 132px; }
+    .narrow { display: block; }
+}
+</style>

@@ -34,8 +34,8 @@ export const useUiStore = defineStore('ui', {
             reduceMotion: Boolean(saved.reduceMotion),
             // What the device asks for. The switch above is the person's own, in Settings.
             deviceStill: prefersStill(),
-            // Whether the page on the screen is in the V2 look (`meta.v2` of its route).
-            v2: false,
+            // What the page on the screen calls itself in the top bar (usePageName in page.js).
+            page: null,
             commandOpen: false,
             shortcutsOpen: false,
             mediaPreview: null,
@@ -43,8 +43,10 @@ export const useUiStore = defineStore('ui', {
                 messageSounds: Boolean(saved.messageSounds),
                 desktopNotifications: Boolean(saved.desktopNotifications),
                 ringtone: savedRingtone(saved.ringtone),
-                // Whether the whole menu is shown, or only its front.
-                menuOpen: Boolean(saved.menuOpen),
+                // The parts of the sidebar that are folded: channels, directs, workplace.
+                navFolded: Array.isArray(saved.navFolded) ? saved.navFolded : [],
+                // The formatting row under the field for a message.
+                formatBar: Boolean(saved.formatBar),
                 // Tock's button on every page, and where it was left.
                 assistantButton: Boolean(saved.assistantButton),
                 assistantSpot: saved.assistantSpot || null,
@@ -86,9 +88,15 @@ export const useUiStore = defineStore('ui', {
         setDeviceStill(value) {
             this.deviceStill = Boolean(value);
         },
-        applySkin(v2) {
-            this.v2 = Boolean(v2);
-            document.documentElement.classList.toggle('v2', this.v2);
+        setPage(page) {
+            this.page = page;
+        },
+        clearPage(id) {
+            if (this.page?.id === id) this.page = null;
+        },
+        toggleNavPart(key) {
+            const folded = this.preferences.navFolded;
+            this.setPreference('navFolded', folded.includes(key) ? folded.filter((one) => one !== key) : [...folded, key]);
         },
         setPreference(key, value) {
             this.preferences[key] = value;

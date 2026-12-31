@@ -1,51 +1,43 @@
 <script setup>
 /**
- * The bar above every page of a workspace: where you are, search, the clock, the bell, the theme
- * and what can be made from anywhere. The dialogs it opens belong to Shell.vue, which hears
- * `channel` and `dm`.
+ * The bar above every page: what is open, and at the right the person's own shift with its buttons
+ * and the bell. A page that knows more than its route does says so with usePageName (page.js).
  */
 import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { errorText } from '@/api';
 import BellPanel from '@/components/BellPanel.vue';
 import { ASSISTANT } from '@/lib/assistant';
 import { pageName } from '@/lib/frame';
 import { ensurePush, pushActive } from '@/push';
+import { useShift } from '@/shift';
 import { useNoticeStore } from '@/stores/notices';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import { useToast } from '@/toast';
 
-const emit = defineEmits(['menu', 'channel', 'dm']);
+defineEmits(['menu']);
 const route = useRoute();
-const router = useRouter();
 const toast = useToast();
 const office = useOfficeStore();
 const notices = useNoticeStore();
 const ui = useUiStore();
+const shift = useShift();
 const bell = ref(null);
-const createMenu = ref(null);
 
-const SHIFT = {
-    idle: 'Not checked in',
-    open: 'On the clock',
-    on_break: 'On a break',
-    completed: 'Day complete',
-};
+const ICONS = { public: 'pi pi-hashtag', private: 'pi pi-lock', attendance: 'pi pi-clipboard' };
+const channel = computed(() => office.channels.find((item) => item.slug === route.params.channel));
+const page = computed(() => {
+    const named = pageName(route, { channel: channel.value, assistant: ASSISTANT });
 
-const page = computed(() => pageName(route, {
-    channel: office.channels.find((item) => item.slug === route.params.channel),
-    assistant: ASSISTANT,
-}));
-const shiftState = computed(() => office.today?.status || 'idle');
+    return {
+        title: named.title,
+        icon: route.params.channel ? ICONS[channel.value?.type] : '',
+        note: channel.value?.topic || '',
+        ...(ui.page || {}),
+    };
+});
 const bellCount = computed(() => office.totalUnread + notices.unread);
-const createItems = computed(() => [
-    { label: 'New channel', icon: 'pi pi-hashtag', command: () => emit('channel') },
-    { label: 'New direct message', icon: 'pi pi-send', command: () => emit('dm') },
-    { label: 'Invite someone', icon: 'pi pi-user-plus', command: () => router.push(`/w/${office.slug}/members`) },
-    { separator: true },
-    { label: 'Workspace settings', icon: 'pi pi-cog', command: () => router.push(`/w/${office.slug}/settings`) },
-]);
 
 watch(() => route.fullPath, () => bell.value?.hide?.());
 
@@ -62,243 +54,169 @@ async function markAllRead() {
     try {
         await Promise.all([office.totalUnread ? office.markAllRead() : null, notices.read()]);
         bell.value?.hide?.();
-        toast.add({ severity: 'success', summary: 'All caught up', life: 2000 });
+        toast.add({ severity: 'success', summary: 'Everything is marked as read', life: 2000 });
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Read state', detail: errorText(error), life: 3000 });
+        toast.add({ severity: 'error', summary: 'Notifications', detail: errorText(error), life: 3000 });
     }
 }
 </script>
 
 <template>
     <header class="topbar">
-        <div class="topbar-left">
-            <Button icon="pi pi-bars" text rounded class="mobile-menu" aria-label="Open navigation" @click="emit('menu')" />
-            <div class="crumbs">
-                <span>{{ office.workspace.name }}</span>
-                <i class="pi pi-angle-right" aria-hidden="true" />
-                <strong>{{ page.title }}</strong>
-                <span class="crumb-type">{{ page.kind || 'Workspace' }}</span>
-            </div>
+        <button type="button" class="icon-btn menu-btn" aria-label="Open navigation" @click="$emit('menu')"><i class="pi pi-bars" aria-hidden="true" /></button>
+        <div class="where">
+            <h1>
+                <template v-if="page.parent"><RouterLink :to="page.to">{{ page.parent }}</RouterLink><span class="slash" aria-hidden="true">/</span></template>
+                <i v-if="page.icon" :class="page.icon" aria-hidden="true" />
+                <span class="name">{{ page.title }}</span>
+            </h1>
+            <span v-if="page.note" class="note">{{ page.note }}</span>
         </div>
 
-        <button type="button" class="top-search" @click="ui.openCommand()">
-            <i class="pi pi-search" aria-hidden="true" />
-            <span>Search messages, people, actions…</span>
-            <kbd>⌘K</kbd>
+        <div class="shift">
+            <RouterLink :to="`/w/${office.slug}/attendance`" class="shift-state" :class="`is-${shift.tone.value}`" v-tooltip.bottom="shift.note.value || undefined">{{ shift.said.value }}</RouterLink>
+            <Button
+                v-for="action in shift.actions.value"
+                :key="action.punch"
+                :label="action.label"
+                :severity="action.main ? undefined : 'secondary'"
+                :class="{ 'is-leaving': action.punch === 'check_out' }"
+                :loading="shift.busy.value === action.punch"
+                :disabled="Boolean(shift.busy.value)"
+                @click="shift.punch(action.punch)"
+            />
+        </div>
+        <button type="button" class="icon-btn bell" :aria-label="bellCount ? `Notifications, ${bellCount} new` : 'Notifications'" @click="openBell">
+            <i class="pi pi-bell" aria-hidden="true" /><span v-if="bellCount" class="bell-dot" aria-hidden="true" />
         </button>
 
-        <div class="top-actions">
-            <RouterLink :to="`/w/${office.slug}/attendance`" class="shift-pill" :class="`state-${shiftState}`">
-                <span class="live-dot" :class="{ pulsing: shiftState === 'open' || shiftState === 'on_break' }" />
-                <span>{{ SHIFT[shiftState] }}</span>
-                <em v-if="office.today?.work_label && shiftState === 'completed'">{{ office.today.work_label }}</em>
-            </RouterLink>
-
-            <OverlayBadge v-if="bellCount" :value="bellCount" severity="danger" class="notify-badge">
-                <Button icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openBell" />
-            </OverlayBadge>
-            <Button v-else icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openBell" />
-
-            <Button
-                :icon="ui.isDark ? 'pi pi-sun' : 'pi pi-moon'"
-                text
-                rounded
-                class="theme-toggle"
-                aria-label="Toggle theme"
-                @click="ui.toggleTheme()"
-            />
-
-            <Button icon="pi pi-plus" rounded aria-label="Create" @click="createMenu.toggle($event)" />
-            <Menu ref="createMenu" :model="createItems" popup />
-        </div>
-
-        <Popover ref="bell">
-            <BellPanel @close="bell?.hide?.()" @read="markAllRead" />
-        </Popover>
+        <Popover ref="bell" class="bell-popover"><BellPanel @close="bell?.hide?.()" @read="markAllRead" /></Popover>
     </header>
 </template>
 
 <style scoped>
-/* As it was in app.css, where these rules came from. */
 .topbar {
-    min-height: 66px;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 10px 20px;
-    background: color-mix(in srgb, var(--canvas) 86%, transparent);
-    border-bottom: 1px solid var(--line);
-    backdrop-filter: blur(18px);
     z-index: 3;
-}
-
-.topbar-left {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 8px;
     min-width: 0;
+    min-height: var(--bar-height);
+    padding: 0 16px 0 var(--edge);
+    border-bottom: 1px solid var(--line);
+    background: var(--canvas);
 }
 
-.crumbs {
+.menu-btn { display: none; }
+
+.where {
     display: flex;
-    align-items: center;
-    gap: 7px;
+    flex: 1;
+    align-items: baseline;
+    gap: 12px;
     min-width: 0;
-    font-size: 0.78rem;
-    color: var(--muted);
 }
 
-.crumbs > span:first-child {
-    max-width: 150px;
+h1 {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--type-lg);
+    white-space: nowrap;
+}
+
+h1 .pi { color: var(--muted); }
+
+.name,
+.note {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.crumbs strong {
-    color: var(--text);
-    font-weight: 650;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.crumbs i {
-    font-size: 0.62rem;
-    color: var(--line-strong);
-}
-
-.crumb-type {
-    font-size: 0.6rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 800;
-    color: var(--muted);
-    border: 1px solid var(--line);
-    padding: 2px 6px;
-    border-radius: 999px;
-}
-
-.top-search {
-    flex: 1;
-    max-width: 420px;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 9px 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 0.78rem;
-    transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.top-search:hover {
-    border-color: var(--line-strong);
-    box-shadow: var(--shadow-sm);
-}
-
-.top-search span {
-    flex: 1;
-    text-align: left;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.top-search kbd {
-    color: var(--muted);
-    background: var(--surface-3);
-    border-color: var(--line);
-}
-
-.top-actions {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    margin-left: auto;
-}
-
-.top-actions .notify-badge,
-.top-actions .notify-btn {
-    display: inline-flex;
-    flex: none;
-}
-
-.top-actions .notify-btn {
-    color: var(--ink);
-}
-
-.shift-pill {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    text-decoration: none;
-    font-size: 0.7rem;
-    font-weight: 650;
-    color: var(--muted);
-    white-space: nowrap;
-    margin-right: 6px;
-}
-
-.shift-pill.state-open,
-.shift-pill.state-on_break {
-    border-color: color-mix(in srgb, var(--success) 35%, var(--line));
-    color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 8%, var(--surface));
-}
-
-.shift-pill.state-completed {
-    border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
-    color: var(--primary);
-}
-
-.shift-pill em {
-    font-style: normal;
+h1 a {
     color: var(--muted);
     font-weight: 500;
+    text-decoration: none;
 }
 
-html:not(.app-dark) .top-search span {
-    color: var(--muted-strong);
+h1 a:hover { color: var(--ink); }
+
+.slash {
+    color: var(--faint);
+    font-weight: 400;
 }
 
-html:not(.app-dark) .crumbs,
-html:not(.app-dark) .crumb-type {
-    color: var(--muted-strong);
+.note {
+    flex: 0 10 auto;
+    min-width: 0;
+    color: var(--muted);
 }
 
-html:not(.app-dark) .crumbs strong {
-    color: var(--ink);
+.shift {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
 }
 
-@media (max-width: 860px) {
-    .top-search { display: none; }
-    .topbar { padding: 9px 14px; gap: 10px; }
-    .crumbs > span:first-child { display: none; }
+.shift-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
 }
 
-@media (max-width: 700px) {
-    .top-actions .shift-pill { display: none; }
-    .crumb-type { display: none; }
+.shift-state::before {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--off);
+    content: "";
 }
 
-@media (max-width: 480px) {
-    .top-actions .theme-toggle { display: none; }
+.shift-state.is-in::before { background: var(--bar); }
+.shift-state.is-warn::before { background: var(--warn); }
+
+.bell { position: relative; }
+
+.bell-dot {
+    position: absolute;
+    top: 6px;
+    right: 7px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--canvas);
+    border-radius: 50%;
+    background: var(--danger);
 }
 
 @media (max-width: 1080px) {
     .topbar {
-        min-width: 0;
-        padding-top: calc(9px + env(safe-area-inset-top));
-        padding-left: calc(14px + env(safe-area-inset-left));
-        padding-right: calc(14px + env(safe-area-inset-right));
+        min-height: calc(var(--bar-height) + env(safe-area-inset-top));
+        padding: env(safe-area-inset-top) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
     }
+
+    .menu-btn { display: grid; }
+}
+
+@media (max-width: 860px) {
+    .note { display: none; }
+}
+
+/* On a phone one button of the shift stays. The rest is on Today. */
+@media (max-width: 640px) {
+    .shift .is-leaving,
+    .shift-state { display: none; }
+}
+
+@media (pointer: coarse) {
+    .bell-dot { top: 9px; right: 10px; }
 }
 </style>

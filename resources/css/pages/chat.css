@@ -1,0 +1,96 @@
+/* What the chat shares with the feed and the settings. The rest of the chat has its styles in its components. */
+
+/* How words are written in a message or a post (MessageBody.vue). */
+.rt-bold { font-weight: 600; }
+.rt-italic { font-style: italic; }
+.rt-under { text-decoration: underline; }
+.rt-strike { text-decoration: line-through; }
+
+.rt-code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.88em;
+}
+
+.msg-content a,
+.poll a {
+    color: var(--primary);
+}
+
+/* A person named with an @. */
+.mention {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 500;
+}
+
+/* The people an @ can name, over the field it is written in. */
+.mention-menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 8px;
+    z-index: 12;
+    display: grid;
+    min-width: 280px;
+    max-width: calc(100% - 16px);
+    padding: 4px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--float);
+}
+
+.mention-menu button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.mention-menu button:is(:hover, .active) { background: var(--hover-strong); }
+
+.mention-menu .p-avatar.p-component {
+    width: 24px;
+    height: 24px;
+    font-size: 10px;
+}
+
+.mention-menu button > span {
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.mention-menu button > small {
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The model of the on-device AI on its way to this device. */
+.ai-download-row {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--muted-strong);
+    font-size: var(--type-sm);
+}
+
+.ai-download-bar.p-progressbar.p-component { height: 4px; }

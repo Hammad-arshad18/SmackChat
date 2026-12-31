@@ -2,6 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
+import AccessNote from '@/components/settings/AccessNote.vue';
+import ModuleSection from '@/components/settings/ModuleSection.vue';
+import SettingRow from '@/components/settings/SettingRow.vue';
+import SettingsSave from '@/components/settings/SettingsSave.vue';
+import SettingsSection from '@/components/settings/SettingsSection.vue';
+import SettingsWait from '@/components/settings/SettingsWait.vue';
+import UiFacts from '@/components/ui/UiFacts.vue';
 import { currencies } from '@/lib/payroll';
 import { linesOf } from '@/lib/supplies';
 import { useOfficeStore } from '@/stores/office';
@@ -80,7 +87,7 @@ function turnOff() {
     confirm.require({
         header: 'Turn supplies requests off?',
         message: 'The page is hidden for everyone, and nobody can ask or approve. Nothing is deleted: turn it on again and it is all there.',
-        rejectProps: { label: 'Keep it on', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it on', severity: 'secondary' },
         acceptProps: { label: 'Turn off', severity: 'danger' },
         accept: () => save('enabled', { enabled: false }, 'Supplies requests are off. Nothing was deleted.'),
     });
@@ -89,63 +96,48 @@ const people = (names) => (names.length ? names.join(', ') : 'Nobody yet');
 </script>
 
 <template>
-    <section v-if="failed" class="panel settings-card"><p>{{ failed }}</p></section>
-    <Skeleton v-else-if="!data" height="12rem" border-radius="22px" />
-    <template v-else>
-        <section class="panel settings-card">
-            <header class="settings-card-head">
-                <div>
-                    <h2>Supplies requests</h2>
-                    <p>Everyone can ask for office supplies. A request is approved and signed digitally, paid for, issued, and can be printed as a form.</p>
-                </div>
-                <Tag :value="data.enabled ? 'On' : 'Off'" :severity="data.enabled ? 'success' : 'secondary'" />
-            </header>
-            <div class="setting">
-                <div class="setting-copy"><label id="supplies-approver">Who approves</label><small>{{ office.isOwner ? 'You can always decide too. Nobody else decides on their own request: that one comes to you.' : 'Only the owner can change this.' }}</small></div>
-                <div class="setting-control"><Select v-if="office.isOwner" :model-value="data.approver_id ?? OWNER" :options="approvers" option-label="label" option-value="value" filter aria-labelledby="supplies-approver" class="asset-currency" :loading="busy === 'approver'" @update:model-value="(id) => save('approver', { approver_id: id || null }, 'The approver is saved.')" /><strong v-else>{{ data.approver }}</strong></div>
-            </div>
-            <div class="setting">
-                <div class="setting-copy"><label for="supplies-cashier">Cashier step</label><small>The amount released is entered on each approved request and printed in numbers and words.</small></div>
-                <div class="setting-control"><ToggleSwitch :model-value="data.cashier" input-id="supplies-cashier" :disabled="busy === 'cashier'" @update:model-value="(on) => save('cashier', { cashier: on }, on ? 'The cashier step is on.' : 'The cashier step is off.')" /></div>
-            </div>
-            <div v-if="data.cashier" class="setting">
-                <div class="setting-copy"><label id="supplies-currency">Currency</label><small>What the cashier usually pays in. Another can be chosen each time.</small></div>
-                <div class="setting-control"><Select :model-value="data.currency" :options="allCurrencies" option-label="label" option-value="value" filter aria-labelledby="supplies-currency" class="asset-currency" :loading="busy === 'currency'" @update:model-value="(currency) => save('currency', { currency }, 'Currency saved.')" /></div>
-            </div>
-            <div class="settings-card-foot">
-                <template v-if="data.enabled">
-                    <span>{{ data.requests === 1 ? '1 request' : `${data.requests} requests` }}</span>
-                    <Button label="Turn off" size="small" severity="secondary" text :loading="busy === 'enabled'" @click="turnOff" />
-                </template>
-                <Button v-else label="Turn on supplies requests" icon="pi pi-check" :loading="busy === 'enabled'" @click="save('enabled', { enabled: true }, 'Supplies requests are on.')" />
-            </div>
-        </section>
-        <section class="panel settings-card">
-            <h2>Request number</h2>
+    <SettingsWait v-if="!data" :failed="failed" @retry="load" />
+    <div v-else class="parts">
+        <ModuleSection
+            title="Supplies requests"
+            about="Everyone can ask for office supplies. A request is approved and signed digitally, paid for, issued, and can be printed as a form."
+            :on="data.enabled"
+            :count="data.requests === 1 ? '1 request' : `${data.requests} requests`"
+            turn-on="Turn on supplies requests"
+            :busy="busy === 'enabled'"
+            @on="save('enabled', { enabled: true }, 'Supplies requests are on.')"
+            @off="turnOff"
+        >
+            <SettingRow label="Who approves" :help="office.isOwner ? 'You can always decide too. Nobody else decides on their own request: that one comes to you.' : 'Only the owner can change this.'" label-id="supplies-approver" :wide="office.isOwner">
+                <Select v-if="office.isOwner" :model-value="data.approver_id ?? OWNER" :options="approvers" option-label="label" option-value="value" filter aria-labelledby="supplies-approver" :loading="busy === 'approver'" @update:model-value="(id) => save('approver', { approver_id: id || null }, 'The approver is saved.')" />
+                <span v-else>{{ data.approver }}</span>
+            </SettingRow>
+            <SettingRow label="Cashier step" help="The amount released is entered on each approved request and printed in numbers and words." for="supplies-cashier">
+                <ToggleSwitch :model-value="data.cashier" input-id="supplies-cashier" :disabled="busy === 'cashier'" @update:model-value="(on) => save('cashier', { cashier: on }, on ? 'The cashier step is on.' : 'The cashier step is off.')" />
+            </SettingRow>
+            <SettingRow v-if="data.cashier" label="Currency" help="What the cashier usually pays in. Another can be chosen each time." label-id="supplies-currency" wide>
+                <Select :model-value="data.currency" :options="allCurrencies" option-label="label" option-value="value" filter aria-labelledby="supplies-currency" :loading="busy === 'currency'" @update:model-value="(currency) => save('currency', { currency }, 'Currency saved.')" />
+            </SettingRow>
+        </ModuleSection>
+        <SettingsSection title="Request number">
+            <template #about>The next request is {{ prefix.trim() }}{{ number }}. Requests that were made keep their number.</template>
             <form class="form-stack" @submit.prevent="save('numbering', { prefix: prefix.trim(), next_number: number }, 'Numbering saved.')">
                 <div class="form-grid two">
                     <div class="field"><label for="supplies-prefix">Starts with</label><InputText id="supplies-prefix" v-model="prefix" maxlength="30" placeholder="ABC/IOSRF/" autocomplete="off" fluid /></div>
                     <div class="field"><label for="supplies-number">Next number</label><InputNumber v-model="number" input-id="supplies-number" :min="1" :max="9999999" :use-grouping="false" fluid @input="({ value }) => { number = value; }" /></div>
                 </div>
-                <p class="fine">The next request is <strong>{{ prefix.trim() }}{{ number }}</strong>. Requests that were made keep their number.</p>
-                <div class="settings-card-foot"><Button label="Save" type="submit" size="small" :loading="busy === 'numbering'" :disabled="!numbering || !number" /></div>
+                <SettingsSave :changed="numbering" :ready="Boolean(number)" :busy="busy === 'numbering'" />
             </form>
-        </section>
-        <section class="panel settings-card">
-            <h2>Usual items</h2>
+        </SettingsSection>
+        <SettingsSection title="Usual items" about="People add these with one press, and can still type anything else.">
             <form class="form-stack" @submit.prevent="save('items', { usual_items: items }, 'The list is saved.')">
-                <div class="field"><label for="supplies-usual">One on each line</label><Textarea id="supplies-usual" v-model="usual" rows="8" auto-resize fluid /><p class="fine">People add these with one press, and can still type anything else.</p></div>
-                <div class="settings-card-foot"><Button label="Save" type="submit" size="small" :loading="busy === 'items'" :disabled="!itemsChanged" /></div>
+                <div class="field"><label for="supplies-usual">One on each line</label><Textarea id="supplies-usual" v-model="usual" rows="8" auto-resize fluid /></div>
+                <SettingsSave :changed="itemsChanged" :busy="busy === 'items'" />
             </form>
-        </section>
-        <section class="panel settings-card">
-            <h2>Who does the rest</h2>
-            <div class="detail-rows">
-                <div v-if="data.cashier"><span>Release money</span><strong>{{ people(data.cashiers) }}</strong></div>
-                <div><span>Issue items</span><strong>{{ people(data.issuers) }}</strong></div>
-            </div>
-            <p class="asset-who">The owner and admins can do both. The owner gives them to other people under Access.</p>
-            <div v-if="office.isOwner" class="settings-card-foot"><Button label="Open Access" icon="pi pi-key" size="small" severity="secondary" outlined @click="$router.push(`/w/${office.slug}/members/access`)" /></div>
-        </section>
-    </template>
+        </SettingsSection>
+        <AccessNote title="Who does the rest">
+            <UiFacts :items="[data.cashier && { label: 'Release money', value: people(data.cashiers) }, { label: 'Issue items', value: people(data.issuers) }]" />
+            <p>The owner and admins can do both. The owner gives them to other people under Access.</p>
+        </AccessNote>
+    </div>
 </template>

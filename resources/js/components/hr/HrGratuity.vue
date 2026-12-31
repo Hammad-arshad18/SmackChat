@@ -1,14 +1,23 @@
 <script setup>
+import UiBar from '@/components/ui/UiBar.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiFacts from '@/components/ui/UiFacts.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiPeek from '@/components/ui/UiPeek.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiStat from '@/components/ui/UiStat.vue';
+import UiStats from '@/components/ui/UiStats.vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
+import HrWait from '@/components/hr/HrWait.vue';
 import { shortDay } from '@/lib/employees';
 import { payMoney } from '@/lib/payroll';
 import { useRefresh } from '@/refresh';
 import { useOfficeStore } from '@/stores/office';
 import { isoDateInZone } from '@/time';
 
-/** End-of-service pay on a day: of everyone, and of one person in detail. The server works it out like a final settlement. */
+/** End-of-service pay on a day: of everyone, and of one person beside the list. The server works it out like a final settlement. */
 const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
@@ -62,19 +71,22 @@ function show(user) {
     open.value = user;
     loadOne();
 }
-function close() {
-    open.value = null;
-    if (route.query.person) router.replace({ query: { tab: 'gratuity' } });
-}
+/** Who is open is in the address. Another page can send someone here with a person and their last day. */
+const select = (user) => router.replace({ query: { tab: 'gratuity', person: user?.ref, on: user ? on.value : undefined } });
 watch(on, () => {
     // Not the figures of another day under this one.
     data.value = data.value?.set_up === false ? data.value : null;
     detail.value = null;
     load();
     loadOne();
+    if (open.value) select(open.value);
 });
 watch(() => route.query.person, async (ref) => {
-    if (!ref) return;
+    if (!ref) {
+        open.value = null;
+
+        return;
+    }
     const member = office.members.find((row) => row.ref === ref);
     if (member) return show(member);
     try {
@@ -88,52 +100,95 @@ const yearsOf = (years) => (years === 1 ? '1 year' : `${years} years`);
 </script>
 
 <template>
-    <section class="panel asset-panel">
-        <div class="asset-filters">
-            <div class="hr-day"><label for="gratuity-on">If they leave on</label><DateField v-model="on" input-id="gratuity-on" /></div>
-            <InputText v-if="data?.people.length" v-model="words" class="asset-search" type="search" placeholder="Person" aria-label="Search people" maxlength="120" />
-        </div>
-        <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!data" height="14rem" border-radius="14px" />
-        <div v-else-if="!data.set_up" class="empty-mini">
-            <i class="pi pi-calculator" />
-            <p>Say first how end-of-service pay is worked out: how many days of pay for each year. It is in Settings, Payroll, under “When someone leaves”.</p>
-            <Button v-if="office.can('payroll.setup')" label="Open payroll settings" size="small" @click="router.push(`/w/${office.slug}/settings#payroll`)" />
-        </div>
-        <template v-else>
-            <div class="stat-strip hr-stats">
-                <div v-for="row in data.totals" :key="row.currency" class="stat-card"><div><strong>{{ payMoney(row.amount, row.currency) }}</strong><small>For everyone paid in {{ row.currency }}</small></div></div>
-            </div>
-            <DataTable v-if="data.people.length" :value="rows" data-key="user_id" paginator :rows="20" :always-show-paginator="false" removable-sort scrollable class="attendance-table pay-table hr-table" @row-click="({ data: row }) => show(row.user)">
-                <Column field="name" header="Person" sortable><template #body="{ data: row }"><button type="button" class="hr-link" @click.stop="show(row.user)">{{ row.name }}</button></template></Column>
-                <Column field="since" header="Since" sortable><template #body="{ data: row }">{{ shortDay(row.since) }}<i v-if="!row.since_known" class="pi pi-exclamation-circle hr-warn" role="img" aria-label="No start date" v-tooltip.top="'No start date in their details, so the day they joined SmackChat counts'" /></template></Column>
-                <Column field="years" header="Years" sortable class="num" />
-                <Column field="amount" header="Basic pay" class="num"><template #body="{ data: row }">{{ basisOf(row) }}</template></Column>
-                <Column field="service.amount" header="Gratuity" sortable class="num"><template #body="{ data: row }"><strong>{{ row.service ? payMoney(row.service.amount, row.currency) : '—' }}</strong></template></Column>
-            </DataTable>
-            <div v-else class="empty-mini"><i class="pi pi-wallet" /><p>Nobody has a salary in Payroll yet.</p></div>
-            <p v-if="data.no_salary.length" class="fine">Not counted, because they have no salary on that day: {{ data.no_salary.join(', ') }}.</p>
-            <p class="fine">An estimate by your own payroll rules, with the salary set for that day. Check the rules against the law that applies to you.</p>
-        </template>
+    <UiBar>
+        <div class="day"><label for="gratuity-on">If they leave on</label><DateField v-model="on" input-id="gratuity-on" /></div>
+        <UiSearch v-if="data?.people.length" v-model="words" placeholder="Find a person" />
+        <span v-if="data?.set_up" class="count-note">{{ rows.length === 1 ? '1 person' : `${rows.length} people` }}</span>
+    </UiBar>
 
-        <Dialog :visible="!!open" modal :style="{ width: '30rem' }" class="smack-dialog" @update:visible="close">
-            <template #header><div class="dialog-title"><div><strong>{{ person?.name }}</strong><small>If they leave on {{ shortDay(on) }}</small></div></div></template>
-            <p v-if="detailFailed">{{ detailFailed }}</p>
-            <Skeleton v-else-if="!detail" height="10rem" border-radius="14px" />
-            <p v-else-if="!detail.estimate">They have no salary in Payroll on that day.</p>
-            <div v-else class="form-stack">
-                <div class="detail-rows">
-                    <div><span>Start date</span><strong>{{ shortDay(detail.estimate.since) }}</strong></div>
-                    <div><span>Time here</span><strong>{{ yearsOf(detail.estimate.years) }}</strong></div>
-                    <div><span>Basic pay</span><strong>{{ basisOf(detail.estimate) }}</strong></div>
-                    <div><span>Gratuity<small v-if="detail.estimate.service?.how">{{ detail.estimate.service.how }}</small></span><strong>{{ payMoney(detail.estimate.service?.amount || 0, detail.estimate.currency) }}</strong></div>
-                    <div><span>Unused leave<small>{{ detail.estimate.unused_days }} days</small></span><strong>{{ payMoney(detail.estimate.leave?.amount || 0, detail.estimate.currency) }}</strong></div>
-                    <div class="hr-total"><span>Together</span><strong>{{ payMoney(detail.estimate.total, detail.estimate.currency) }}</strong></div>
+    <HrWait v-if="failed || !data" :failed="failed" @again="load" />
+    <UiEmpty v-else-if="!data.set_up" kind="state" icon="pi pi-calculator" title="Say first how it is worked out">
+        How many days of pay each year of service is worth is in Settings, Payroll, under “When someone leaves”.
+        <template v-if="office.can('payroll.setup')" #action><Button label="Open payroll settings" @click="router.push(`/w/${office.slug}/settings#payroll`)" /></template>
+    </UiEmpty>
+    <template v-else>
+        <UiStats v-if="data.totals.length" class="totals"><UiStat v-for="row in data.totals" :key="row.currency" :label="`Everyone paid in ${row.currency}`" :value="payMoney(row.amount, row.currency)" :note="`If all of them leave on ${shortDay(on)}`" /></UiStats>
+        <div class="table-wrap">
+            <DataTable :value="rows" data-key="user_id" paginator :rows="50" :always-show-paginator="false" removable-sort class="opens" :table-style="{ minWidth: '620px' }" :row-class="(row) => ({ 'is-open': row.user_id === open?.id })" @row-click="({ data: row }) => select(row.user)">
+                <Column field="name" header="Name" sortable><template #body="{ data: row }"><button type="button" class="who" @click.stop="select(row.user)"><PersonAvatar :person="row.user" /><span class="two-lines"><strong>{{ row.name }}</strong><small>{{ row.user.title }}</small></span></button></template></Column>
+                <Column field="since" header="Since" sortable class="roomy" header-class="roomy"><template #body="{ data: row }">{{ shortDay(row.since) }}<i v-if="!row.since_known" class="pi pi-exclamation-circle guess" role="img" aria-label="No start date" v-tooltip.top="'No start date in their details, so the day they joined SmackChat counts'" /></template></Column>
+                <Column field="years" header="Years" sortable class="num roomy" header-class="num roomy" />
+                <Column field="amount" header="Basic pay" class="num roomy" header-class="num roomy"><template #body="{ data: row }">{{ basisOf(row) }}</template></Column>
+                <Column field="service.amount" header="Gratuity" sortable class="num" header-class="num"><template #body="{ data: row }"><strong>{{ row.service ? payMoney(row.service.amount, row.currency) : '' }}</strong></template></Column>
+                <template #empty>{{ words ? 'Nobody matches.' : 'Nobody has a salary in Payroll yet.' }}</template>
+            </DataTable>
+        </div>
+        <p v-if="data.no_salary.length" class="fine note">Not counted, because they have no salary on that day: {{ data.no_salary.join(', ') }}.</p>
+        <p class="fine note">An estimate by your own payroll rules, with the salary set for that day. Check the rules against the law that applies to you.</p>
+    </template>
+
+    <Teleport to="#hr-peek" defer>
+        <UiPeek v-if="open" :key="open.id" title="Gratuity estimate" @close="select(null)">
+            <div class="peek-part first"><div class="record-head"><PersonAvatar :person="person" size="xlarge" /><div><h2>{{ person.name }}</h2><p>If they leave on {{ shortDay(on) }}</p></div></div></div>
+            <div v-if="detailFailed" class="peek-part"><UiNotice tone="danger">{{ detailFailed }}</UiNotice></div>
+            <div v-else-if="!detail" class="peek-part"><Skeleton height="10rem" /></div>
+            <div v-else-if="!detail.estimate" class="peek-part"><p>They have no salary in Payroll on that day.</p></div>
+            <template v-else>
+                <div class="peek-part">
+                    <h3>What they would get</h3>
+                    <div class="sums">
+                        <div><span>Gratuity<small v-if="detail.estimate.service?.how">{{ detail.estimate.service.how }}</small></span><span>{{ payMoney(detail.estimate.service?.amount || 0, detail.estimate.currency) }}</span></div>
+                        <div><span>Unused leave<small>{{ detail.estimate.unused_days }} days</small></span><span>{{ payMoney(detail.estimate.leave?.amount || 0, detail.estimate.currency) }}</span></div>
+                        <div class="total"><span>Together</span><span>{{ payMoney(detail.estimate.total, detail.estimate.currency) }}</span></div>
+                    </div>
+                    <p class="fine">Pay for the last month, loans and expenses are not in it. The final settlement in Payroll adds them.</p>
                 </div>
-                <p v-if="!detail.set_up" class="settings-note"><i class="pi pi-info-circle" aria-hidden="true" /><span>End-of-service pay is not set up in Settings, Payroll, so it counts as nothing here.</span></p>
-                <p v-if="!detail.estimate.since_known" class="settings-note"><i class="pi pi-exclamation-circle" aria-hidden="true" /><span>There is no start date in their details, so the day they joined SmackChat counts. <RouterLink :to="`/w/${office.slug}/members/${detail.user.ref}`">Enter it</RouterLink> for a right figure.</span></p>
-                <p class="fine">Pay for the last month, loans and expenses are not in it. The final settlement in Payroll adds them.</p>
-            </div>
-        </Dialog>
-    </section>
+                <div class="peek-part">
+                    <h3>Worked out from</h3>
+                    <UiFacts :items="[{ label: 'Start date', value: shortDay(detail.estimate.since) }, { label: 'Time here', value: yearsOf(detail.estimate.years) }, { label: 'Basic pay', value: basisOf(detail.estimate) }]" />
+                    <UiNotice v-if="!detail.set_up" class="later">End-of-service pay is not set up in Settings, Payroll, so it counts as nothing here.</UiNotice>
+                    <UiNotice v-if="!detail.estimate.since_known" tone="warn" class="later">There is no start date in their details, so the day they joined SmackChat counts. <RouterLink :to="`/w/${office.slug}/members/${detail.user.ref}`">Enter it</RouterLink> for a right figure.</UiNotice>
+                </div>
+            </template>
+        </UiPeek>
+    </Teleport>
 </template>
+
+<style scoped>
+.day {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.day label { font-weight: 500; white-space: nowrap; }
+.day :deep(.p-datepicker) { width: 150px; }
+
+/* The table under it brings the line. */
+.totals.stat-strip { border-bottom: 0; }
+
+.guess {
+    margin-left: 6px;
+    color: var(--warn);
+    font-size: 14px;
+    vertical-align: -2px;
+}
+
+.note { padding: 12px var(--edge) 0; }
+.note + .note { padding-top: 4px; }
+
+.sums { margin-bottom: 10px; }
+.sums > div > span:last-child { white-space: nowrap; }
+
+.sums small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.later { margin-top: 10px; }
+
+@media (max-width: 700px) {
+    .day :deep(.p-datepicker) { width: 176px; }
+}
+</style>

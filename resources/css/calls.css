@@ -1,0 +1,7 @@
+/* A call is docked at the bottom of a phone, over the field for a message: the field moves up by as much. CallDock.vue says how high it is. */
+@media (max-width: 640px) {
+    body:has(.call-dock:not(.expanded, .stage)) .composer-dock,
+    body:has(.call-dock.minimized) .composer-dock {
+        padding-bottom: calc(var(--call-dock-h, 0px) + 16px + env(safe-area-inset-bottom));
+    }
+}

@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import api, { errorText } from '@/api';
 import { acceptWithHeic, withoutHeicToast } from '@/lib/heic';
 import FeedEditor from '@/components/feed/FeedEditor.vue';
+import FileMark from '@/components/feed/FileMark.vue';
 import ScheduleTime from '@/components/feed/ScheduleTime.vue';
-import { documentKind, documentText, postBlock, scheduleLabel } from '@/lib/feed';
+import { documentText, postBlock, scheduleLabel } from '@/lib/feed';
 import { sizeLabel } from '@/lib/files';
 import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
 import { prepare } from '@/pictures';
-import { useAuthStore } from '@/stores/auth';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -22,7 +22,6 @@ const AT_ONCE = 2;
 
 const office = useOfficeStore();
 const feed = useFeedStore();
-const auth = useAuthStore();
 const toast = useToast();
 /** What is written, as the editor makes it. Null while it is empty. */
 const words = ref(null);
@@ -48,7 +47,6 @@ const accept = computed(() => {
 
     return wantsPictures.value ? acceptWithHeic(list) : list;
 });
-const firstName = computed(() => (auth.user?.name || '').split(' ')[0] || 'you');
 async function choose(pictures) {
     wantsPictures.value = pictures;
     await nextTick();
@@ -109,6 +107,15 @@ async function upload(item) {
     } finally {
         next();
     }
+}
+
+/** Under the name of a file: how far it is, what went wrong, or how large it is. */
+function stateOf(item) {
+    if (item.status === 'failed') return item.error;
+    if (item.status === 'done') return sizeLabel(item.size);
+    if (item.status === 'waiting') return 'Waiting';
+
+    return item.progress < 100 ? `${item.progress}%` : 'Checking';
 }
 
 function retry(item) {
@@ -205,55 +212,135 @@ onMounted(() => window.addEventListener('pagehide', leave));
 
 <template>
     <section
-        class="feed-compose"
-        :class="{ dragging, filled: files.length }"
         aria-label="Make a post"
         @dragover.prevent="dragging = true"
         @dragleave.self="dragging = false"
         @drop="dropped"
         @paste="pasted"
     >
-        <div class="feed-compose-top">
-            <PersonAvatar :person="auth.user" size="large" />
-            <FeedEditor v-model="words" dark label="Your post" :placeholder="`What's new, ${firstName}?`" @files="add" />
-        </div>
-
-        <ul v-if="files.length" class="feed-compose-files">
-            <li v-for="item in files" :key="item.key" class="feed-compose-file" :class="[item.status, { paper: !item.preview }]">
-                <img v-if="item.preview" :src="item.preview" alt="">
-                <template v-else>
-                    <i :class="documentKind(item.extension).icon" aria-hidden="true" />
-                    <strong>{{ item.name }}</strong>
-                </template>
-                <span v-if="item.status === 'failed'" class="feed-compose-state" role="alert">{{ item.error }}</span>
-                <span v-else-if="item.status !== 'done'" class="feed-compose-state">{{ item.status !== 'uploading' ? 'Waiting' : item.progress < 100 ? `${item.progress}%` : 'Checking' }}</span>
-                <span v-else-if="!item.preview" class="feed-compose-state quiet">{{ sizeLabel(item.size) }}</span>
-                <span v-if="item.status === 'uploading'" class="feed-compose-bar" :style="{ width: `${item.progress}%` }" aria-hidden="true" />
-                <button v-if="item.status === 'failed'" type="button" class="feed-compose-retry" :aria-label="`Try ${item.name} again`" @click="retry(item)"><i class="pi pi-refresh" aria-hidden="true" /></button>
-                <button type="button" class="feed-compose-remove" :aria-label="`Remove ${item.name}`" :disabled="posting" @click="take(item)"><i class="pi pi-times" aria-hidden="true" /></button>
-            </li>
-        </ul>
-        <p v-if="dragging" class="feed-compose-drop"><i class="pi pi-download" aria-hidden="true" /> Drop them here</p>
-
-        <div class="feed-compose-foot">
-            <input ref="chooser" type="file" class="sr-only" multiple :accept="accept" tabindex="-1" aria-hidden="true" @change="chosen">
-            <button type="button" class="feed-compose-add pictures" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-images" aria-hidden="true" /> Pictures</button>
-            <button type="button" class="feed-compose-add papers" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-file" aria-hidden="true" /> Documents</button>
-            <span class="feed-compose-hint" aria-live="polite">{{ files.length ? (block || `${files.length} of ${most}`) : '' }}</span>
-            <span v-if="when" class="feed-compose-when">
-                <i class="pi pi-clock" aria-hidden="true" /> {{ scheduleLabel(when) }}
-                <button type="button" aria-label="Post it now instead" title="Post it now instead" :disabled="posting" @click="when = null"><i class="pi pi-times" aria-hidden="true" /></button>
-            </span>
-            <div class="feed-compose-send">
-                <button type="button" class="feed-compose-post" :disabled="Boolean(block) || posting" @click="submit">
-                    <i :class="posting ? 'pi pi-spin pi-spinner' : when ? 'pi pi-clock' : 'pi pi-arrow-up'" aria-hidden="true" /> {{ when ? 'Schedule' : 'Post' }}
-                </button>
-                <button type="button" class="feed-compose-later" :class="{ idle: Boolean(block) }" aria-label="Schedule for later" title="Schedule for later" aria-haspopup="dialog" :disabled="posting" @click="(event) => whenPop.toggle(event)">
-                    <i class="pi pi-chevron-down" aria-hidden="true" />
-                </button>
+        <FeedEditor v-model="words" class="box" :class="{ dragging }" label="Your post" placeholder="Write a post" @files="add">
+            <ul v-if="files.length" class="files">
+                <li v-for="item in files" :key="item.key" :class="item.status">
+                    <img v-if="item.preview" :src="item.preview" alt="">
+                    <FileMark v-else :extension="item.extension" />
+                    <span class="two-lines"><strong :title="item.name">{{ item.name }}</strong><small :role="item.status === 'failed' ? 'alert' : undefined" :title="item.error || undefined">{{ stateOf(item) }}</small></span>
+                    <button v-if="item.status === 'failed'" type="button" class="icon-btn tiny" :aria-label="`Try ${item.name} again`" @click="retry(item)"><i class="pi pi-refresh" aria-hidden="true" /></button>
+                    <button type="button" class="icon-btn tiny" :aria-label="`Remove ${item.name}`" :disabled="posting" @click="take(item)"><i class="pi pi-times" aria-hidden="true" /></button>
+                    <span v-if="item.status === 'uploading'" class="progress" :style="{ width: `${item.progress}%` }" aria-hidden="true" />
+                </li>
+            </ul>
+            <p v-if="dragging" class="line"><i class="pi pi-download" aria-hidden="true" /> Drop the files here</p>
+            <div v-if="files.length || when" class="line">
+                <span v-if="when" class="when">
+                    <i class="pi pi-clock" aria-hidden="true" /> {{ scheduleLabel(when) }}
+                    <button type="button" class="icon-btn tiny" aria-label="Post it now instead" title="Post it now instead" :disabled="posting" @click="when = null"><i class="pi pi-times" aria-hidden="true" /></button>
+                </span>
+                <span class="count" aria-live="polite">{{ files.length ? (block || `${files.length} of ${most} files`) : '' }}</span>
             </div>
-        </div>
+
+            <template #start>
+                <input ref="chooser" type="file" class="sr-only" multiple :accept="accept" tabindex="-1" aria-hidden="true" @change="chosen">
+                <button type="button" class="icon-btn" aria-label="Add pictures" v-tooltip.bottom="'Pictures'" :disabled="files.length >= most" @click="choose(true)"><i class="pi pi-image" aria-hidden="true" /></button>
+                <button type="button" class="icon-btn" aria-label="Add documents" v-tooltip.bottom="'Documents'" :disabled="files.length >= most" @click="choose(false)"><i class="pi pi-paperclip" aria-hidden="true" /></button>
+            </template>
+            <template #end>
+                <div class="send">
+                    <Button :label="when ? 'Schedule' : 'Post'" :loading="posting" :disabled="Boolean(block) || posting" @click="submit" />
+                    <Button icon="pi pi-chevron-down" :class="{ idle: Boolean(block) }" aria-label="Schedule for later" title="Schedule for later" aria-haspopup="dialog" :disabled="posting" @click="(event) => whenPop.toggle(event)" />
+                </div>
+            </template>
+        </FeedEditor>
 
         <Popover ref="whenPop"><ScheduleTime :at="when" @pick="setTime" /></Popover>
     </section>
 </template>
+
+<style scoped>
+.box.dragging { border: 1px dashed var(--primary); }
+
+.files {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 6px 14px;
+    list-style: none;
+}
+
+.files li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    padding: 6px 8px 6px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.files img {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+}
+
+.files .failed { border-color: var(--danger-line); }
+.files .failed small { color: var(--danger); }
+
+.progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--bar);
+    transition: width var(--motion-base) ease;
+}
+
+.line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 4px 14px;
+    color: var(--muted);
+}
+
+.when {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink);
+    font-weight: 500;
+}
+
+.when > .pi {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.count:empty { display: none; }
+
+.send { display: flex; gap: 1px; }
+.send > .p-button.p-component:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+
+.send > .p-button.p-component:last-child {
+    width: 28px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+/* As quiet as the button beside it while there is nothing to post. It still opens. */
+.send > .p-button.p-component.idle { opacity: 0.6; }
+
+.icon-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+@media (pointer: coarse) {
+    .send > .p-button.p-component:last-child { width: 36px; }
+}
+</style>

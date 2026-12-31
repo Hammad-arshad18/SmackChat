@@ -2,7 +2,6 @@ import { ASSISTANT } from '@/lib/assistant';
 import { createRouter, createWebHistory } from 'vue-router';
 import { isStandalone } from '@/push';
 import { useAuthStore } from '@/stores/auth';
-import { useUiStore } from '@/stores/ui';
 import { applySeo, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from '@/seo';
 
 const router = createRouter({
@@ -21,7 +20,6 @@ const router = createRouter({
             component: () => import('@/views/AuthView.vue'),
             meta: {
                 guest: true,
-                v2: true,
                 title: 'Sign in — SmackChat',
                 description: 'Sign in to SmackChat to message your team, track attendance, and see who\'s in today.',
             },
@@ -209,9 +207,6 @@ router.beforeEach(async (to) => {
 router.afterEach((to, from, failure) => {
     // Someone who chose to stay is still on the page they were on.
     if (failure) return;
-
-    // The look follows the page: see resources/css/v2/tokens.css.
-    useUiStore().applySkin(to.matched.some((record) => record.meta?.v2));
 
     const nearestWithMeta = [...to.matched].reverse().find((record) => record.meta?.title || record.meta?.noindex);
     const noindex = to.matched.some((record) => record.meta?.noindex);

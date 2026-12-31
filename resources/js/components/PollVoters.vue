@@ -36,21 +36,18 @@ watch(visible, (open) => {
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '26rem' }" class="smack-dialog">
         <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-chart-bar" /></span>
-                <div><strong>Who voted</strong><small>{{ poll.question }}</small></div>
-            </div>
+            <div class="dialog-title"><div><strong>Who voted</strong><small>{{ poll.question }}</small></div></div>
         </template>
-        <div v-if="problem" class="poll-voters" role="alert">
+        <div v-if="problem" class="voters" role="alert">
             <p>{{ problem }}</p>
-            <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load" />
+            <div><Button label="Try again" severity="secondary" @click="load" /></div>
         </div>
         <p v-else-if="!votes" class="fine" role="status">Loading the names…</p>
-        <div v-else class="poll-voters">
+        <div v-else class="voters">
             <section v-for="option in poll.options" :key="option.key">
                 <h3><span>{{ option.text }}</span> <span>{{ votes[option.key]?.length || 0 }}</span></h3>
                 <ul v-if="votes[option.key]?.length">
-                    <li v-for="person in votes[option.key]" :key="person.id">
+                    <li v-for="person in votes[option.key]" :key="person.id" class="who">
                         <PersonAvatar :person="person" />
                         <span>{{ person.name }}</span>
                     </li>
@@ -60,3 +57,29 @@ watch(visible, (open) => {
         </div>
     </Dialog>
 </template>
+
+<style scoped>
+.voters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+h3 {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    font-size: var(--type-base);
+    overflow-wrap: anywhere;
+}
+
+ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+</style>

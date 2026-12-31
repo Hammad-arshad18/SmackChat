@@ -8,6 +8,9 @@ export const LEAVE_STATUS = {
     cancelled: { label: 'Cancelled', severity: 'secondary' },
 };
 
+/** The same for UiState, where a dot stands before the word. */
+export const LEAVE_TONES = { pending: 'warn', approved: 'in', rejected: 'danger', cancelled: 'off' };
+
 export const DAY_PARTS = [
     { label: 'Full day', value: null },
     { label: 'Morning', value: 'morning' },

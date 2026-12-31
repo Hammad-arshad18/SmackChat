@@ -85,8 +85,3 @@ export function eventText(event) {
         default: return 'Follow-up';
     }
 }
-
-export const EVENT_ICONS = {
-    added: 'pi-plus', given: 'pi-user', returned: 'pi-replay', moved: 'pi-building', problem: 'pi-exclamation-triangle', solved: 'pi-check',
-    went_out: 'pi-sign-out', came_back: 'pi-sign-in', cancelled: 'pi-times', retired: 'pi-ban', restored: 'pi-undo', note: 'pi-comment',
-};

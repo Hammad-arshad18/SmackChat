@@ -3,13 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { errorText } from '@/api';
 import AssistantSlip from '@/components/AssistantSlip.vue';
 import AssistantText from '@/components/AssistantText.vue';
-import TockMark from '@/components/TockMark.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { ASSISTANT } from '@/lib/assistant';
 import { createPoll } from '@/lib/poll';
 import { useAssistantStore } from '@/stores/assistant';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { greeting } from '@/time';
 import { useToast } from '@/toast';
 
 /**
@@ -40,7 +39,6 @@ const field = ref(null);
 const atEnd = ref(true);
 
 const setup = computed(() => office.workspace.assistant || {});
-const firstName = computed(() => auth.user.name.split(' ')[0]);
 const empty = computed(() => !assistant.messages.length && !loading.value);
 const usedUp = computed(() => assistant.leftToday === 0);
 const canSend = computed(() => Boolean(assistant.draft.trim()) && !loading.value && !assistant.writing && !assistant.writtenElsewhere && !usedUp.value);
@@ -173,69 +171,276 @@ function toEnd() {
 </script>
 
 <template>
-    <div class="assistant-chat" :class="{ compact }">
-        <div ref="scroller" class="assistant-scroll" @scroll.passive="onScroll">
-            <div ref="inner" class="assistant-talk" :aria-busy="assistant.writingHere || loading">
-                <div v-if="loading" class="assistant-loading" aria-label="Loading"><Skeleton width="46%" height="2.4rem" /><Skeleton height="6rem" /></div>
+    <div class="chat" :class="{ compact }">
+        <div ref="scroller" class="scroll" @scroll.passive="onScroll">
+            <div ref="inner" class="talk" :class="{ empty }" :aria-busy="assistant.writingHere || loading">
+                <div v-if="loading" class="line" aria-label="Loading"><Skeleton class="face" width="34px" height="34px" border-radius="50%" /><div class="said"><Skeleton width="30%" height="13px" /><Skeleton height="13px" /><Skeleton width="70%" height="13px" /></div></div>
 
-                <div v-else-if="empty" class="assistant-welcome">
-                    <TockMark :size="compact ? 52 : 68" />
-                    <h1 class="display-title">{{ greeting() }}, {{ firstName }}.</h1>
-                    <p>I'm {{ ASSISTANT }}. Ask me about your hours, leave, people, schedule and whatever else your company uses here, or hand me a small job. You confirm every change before it happens.</p>
-                    <ul>
+                <div v-else-if="empty" class="start">
+                    <h2>Ask {{ ASSISTANT }}</h2>
+                    <p>It looks up your hours, leave, people, schedule and whatever else your company uses here, and can prepare small jobs for you. You confirm every change before it happens.</p>
+                    <ul class="rows">
                         <li v-for="idea in ideas" :key="idea.title">
-                            <button type="button" :disabled="Boolean(assistant.writing) || usedUp" @click="send(idea.text)">
+                            <button type="button" class="row-link" :disabled="Boolean(assistant.writing) || usedUp" @click="send(idea.text)">
                                 <i :class="idea.icon" aria-hidden="true" />
-                                <strong>{{ idea.title }}</strong>
-                                <span>{{ idea.text }}</span>
+                                <span class="two-lines"><strong>{{ idea.title }}</strong><small>{{ idea.text }}</small></span>
                             </button>
                         </li>
                     </ul>
                 </div>
 
                 <template v-for="(message, index) in assistant.messages" v-else :key="message.id">
-                    <div v-if="message.role === 'user'" class="assistant-asked"><span class="sr-only">You asked: </span>{{ message.text }}</div>
-                    <article v-else class="assistant-answer" aria-label="Answer">
-                        <ul v-if="message.steps.length" class="assistant-steps" aria-label="Looked up for this answer">
-                            <li v-for="step in message.steps" :key="step"><i class="pi pi-check" aria-hidden="true" />{{ step }}</li>
-                        </ul>
-                        <AssistantText v-if="message.text" :text="message.text" />
-                        <p v-if="message.status === 'writing'" class="assistant-thinking"><TockMark :size="26" thinking />{{ message.text ? 'Working on it' : 'Thinking' }}</p>
-                        <AssistantSlip v-for="action in message.actions" :key="action.ref" :action="action" />
-                        <p v-if="message.status === 'stopped'" class="fine">You stopped this answer.</p>
-                        <div v-if="message.status === 'failed'" class="assistant-failed" role="alert">
-                            <span>{{ message.problem || 'This answer was not finished.' }}</span>
-                            <Button v-if="index === assistant.messages.length - 1" label="Try again" icon="pi pi-refresh" size="small" severity="secondary" outlined :disabled="usedUp" @click="retry(index)" />
+                    <div v-if="message.role === 'user'" class="line">
+                        <PersonAvatar :person="auth.user" />
+                        <div class="said"><strong class="by">{{ auth.user.name }}</strong><p class="asked">{{ message.text }}</p></div>
+                    </div>
+                    <article v-else class="line" aria-label="Answer">
+                        <span class="tock-face" aria-hidden="true"><i class="tock-icon" /></span>
+                        <div class="said">
+                            <strong class="by">{{ ASSISTANT }}</strong>
+                            <div v-if="message.steps.length" class="steps-line">
+                                <i class="pi pi-search" aria-hidden="true" />
+                                <ul aria-label="Looked up for this answer"><li v-for="step in message.steps" :key="step">{{ step }}</li></ul>
+                            </div>
+                            <AssistantText v-if="message.text" :text="message.text" />
+                            <p v-if="message.status === 'writing'" class="busy"><i class="pi pi-spin pi-spinner" aria-hidden="true" /> {{ message.text ? 'Working on it' : 'Thinking' }}</p>
+                            <AssistantSlip v-for="action in message.actions" :key="action.ref" :action="action" />
+                            <p v-if="message.status === 'stopped'" class="muted">You stopped this answer.</p>
+                            <UiNotice v-if="message.status === 'failed'" tone="danger" role="alert">
+                                {{ message.problem || 'This answer was not finished.' }}
+                                <template v-if="index === assistant.messages.length - 1" #end><Button label="Try again" size="small" severity="secondary" :disabled="usedUp" @click="retry(index)" /></template>
+                            </UiNotice>
+                            <button v-if="message.text && message.status !== 'writing'" type="button" class="icon-btn tiny" aria-label="Copy answer" v-tooltip.top="'Copy'" @click="copy(message.text)"><i class="pi pi-copy" aria-hidden="true" /></button>
                         </div>
-                        <button v-if="message.text && message.status !== 'writing'" type="button" class="icon-btn ghost tiny assistant-copy" aria-label="Copy answer" v-tooltip.top="'Copy'" @click="copy(message.text)"><i class="pi pi-copy" /></button>
                     </article>
                 </template>
                 <span class="sr-only" role="status">{{ assistant.writingHere ? `${ASSISTANT} is answering.` : assistant.messages.length ? 'The answer is ready.' : '' }}</span>
             </div>
         </div>
 
-        <div class="assistant-dock composer-dock">
-            <p v-if="assistant.writing && !assistant.writingHere" class="assistant-problem calm">Your last question is still being answered. Wait for it, or stop it to ask something here.</p>
-            <p v-if="problem" class="assistant-problem" role="alert">{{ problem }}</p>
-            <form class="assistant-field" @submit.prevent="send()">
+        <div class="dock composer-dock">
+            <UiNotice v-if="assistant.writing && !assistant.writingHere">Your last question is still being answered. Wait for it, or stop it to ask something here.</UiNotice>
+            <UiNotice v-if="problem" tone="danger" role="alert">{{ problem }}</UiNotice>
+            <UiNotice v-if="usedUp" tone="warn">You have used all your messages for today. You can ask again tomorrow.</UiNotice>
+            <form class="field-box" @submit.prevent="send()">
                 <textarea
                     ref="field"
                     v-model="assistant.draft"
                     rows="1"
                     :maxlength="LONGEST"
-                    :placeholder="usedUp ? 'That was your last message for today' : `Ask ${ASSISTANT} anything`"
+                    :placeholder="`Ask ${ASSISTANT}`"
                     :disabled="usedUp"
                     :aria-label="`Message to ${ASSISTANT}`"
                     aria-describedby="assistant-privacy"
                     @keydown.enter="onEnter"
                 />
-                <Button v-if="assistant.writing" type="button" icon="pi pi-stop" rounded severity="secondary" aria-label="Stop" v-tooltip.top="'Stop'" @click="assistant.stop()" />
-                <Button v-else type="submit" icon="pi pi-arrow-up" rounded aria-label="Send" :disabled="!canSend" />
+                <div class="under">
+                    <span v-if="assistant.leftToday !== null && assistant.leftToday <= 10 && !usedUp" class="muted">{{ assistant.leftToday }} left today</span>
+                    <Button v-if="assistant.writing" type="button" label="Stop" icon="pi pi-stop" severity="secondary" @click="assistant.stop()" />
+                    <Button v-else type="submit" label="Send" icon="pi pi-send" :disabled="!canSend" />
+                </div>
             </form>
-            <p id="assistant-privacy" class="assistant-privacy">
-                <span>{{ setup.provider }} {{ setup.model }}. What you write here and what is looked up for it goes to {{ setup.company }}. {{ ASSISTANT }} cannot read your SmackChat messages.</span>
-                <span v-if="assistant.leftToday !== null && assistant.leftToday <= 10" class="assistant-left">{{ assistant.leftToday }} left today</span>
-            </p>
+            <p id="assistant-privacy" class="fine">{{ setup.provider }} {{ setup.model }}. What you write here and what is looked up for it goes to {{ setup.company }}. {{ ASSISTANT }} cannot read your SmackChat messages.</p>
         </div>
     </div>
 </template>
+
+<style scoped>
+.chat {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    --pad: var(--edge);
+}
+
+.chat.compact { --pad: 16px; }
+
+.scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.talk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 20px;
+    padding: 20px var(--pad) 24px;
+}
+
+.line {
+    display: flex;
+    gap: 12px;
+    min-width: 0;
+    max-width: 800px;
+}
+
+.line > .p-avatar.p-component,
+.tock-face {
+    width: 34px;
+    height: 34px;
+}
+
+.tock-face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    color: var(--ink);
+    font-size: 16px;
+}
+
+.face.p-skeleton.p-component { flex: none; }
+.compact .line { gap: 10px; }
+
+.compact .line > .p-avatar.p-component,
+.compact .tock-face {
+    width: 28px;
+    height: 28px;
+    font-size: var(--type-xs);
+}
+
+.compact .tock-face { font-size: 14px; }
+
+.said {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    justify-items: start;
+    gap: 8px;
+    min-width: 0;
+}
+
+.said > .notice { width: 100%; }
+.by + .notice { margin-top: 6px; }
+
+.by {
+    margin-bottom: -6px;
+    color: var(--ink);
+    line-height: 1.5;
+}
+
+.asked {
+    font-size: var(--type-md);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.steps-line {
+    display: flex;
+    gap: 7px;
+    color: var(--muted);
+}
+
+.steps-line .pi {
+    margin-top: 2px;
+    font-size: 14px;
+}
+
+.steps-line ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.steps-line li { display: inline; }
+.steps-line li:not(:last-child)::after { content: ", "; }
+
+.busy {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+}
+
+.busy .pi { font-size: 14px; }
+
+.icon-btn.tiny { margin-left: -5px; }
+
+/* Nothing asked yet: what it is for, and questions to begin with. */
+.start { max-width: 640px; }
+
+.start p {
+    margin: 4px 0 16px;
+    color: var(--muted);
+    line-height: 1.5;
+}
+
+.start ul {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    list-style: none;
+}
+
+.start .row-link > .pi { color: var(--muted); }
+
+.start .row-link:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.dock {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 var(--pad) calc(14px + env(safe-area-inset-bottom));
+}
+
+.field-box {
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+
+.field-box:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+textarea {
+    display: block;
+    width: 100%;
+    max-height: 32dvh;
+    padding: 12px 14px 4px;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--text);
+    font-size: var(--type-md);
+    line-height: 1.5;
+    resize: none;
+    field-sizing: content;
+}
+
+textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+.under {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 4px 7px 7px;
+}
+
+@media (max-width: 700px) {
+    /* Smaller text makes an iPhone zoom in on the field. */
+    textarea { font-size: 16px; }
+}
+</style>

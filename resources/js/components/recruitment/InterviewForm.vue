@@ -20,7 +20,7 @@ const { options, loadOptions } = useRecruitmentOptions(office);
 const busy = ref(false);
 const form = reactive({ day: '', time: '10:00', minutes: 45, kind: 'video', place: '', note: '', panel: [], tell: true, subject: '', body: '' });
 const zone = computed(() => office.workspace.timezone);
-const people = computed(() => (options.value?.people ?? []).map((person) => ({ value: person.id, label: person.title ? `${person.name} · ${person.title}` : person.name })));
+const people = computed(() => (options.value?.people ?? []).map((person) => ({ value: person.id, label: person.title ? `${person.name}, ${person.title}` : person.name })));
 const mails = computed(() => props.application.can.email);
 const startsAt = computed(() => (form.day && form.time ? `${form.day} ${form.time}` : ''));
 /** The same moment as the server will keep, to say it in words. */
@@ -80,7 +80,7 @@ async function save() {
 
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '40rem' }" class="smack-dialog">
-        <template #header><div class="dialog-title"><div><strong>{{ interview ? `Interview ${interview.round}` : 'Plan an interview' }}</strong><small>{{ application.candidate.name }} · {{ application.opening.title }}</small></div></div></template>
+        <template #header><div class="dialog-title"><div><strong>{{ interview ? `Interview ${interview.round}` : 'Plan an interview' }}</strong><small>{{ application.candidate.name }}, {{ application.opening.title }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
             <div class="form-grid two">
                 <div class="field"><label for="interview-day">Day</label><DateField v-model="form.day" input-id="interview-day" /></div>
@@ -93,7 +93,7 @@ async function save() {
             <div class="field"><label id="interview-panel">Interviewers</label><MultiSelect v-model="form.panel" :options="people" option-label="label" option-value="value" filter display="chip" :selection-limit="8" aria-labelledby="interview-panel" placeholder="Choose colleagues" fluid /><p class="fine">They are told, see the CV, and say what they thought. They do not see contacts, notes or the offer.</p></div>
             <div class="field"><label for="interview-note">For the interviewers (optional)</label><Textarea id="interview-note" v-model="form.note" rows="2" maxlength="2000" auto-resize fluid /></div>
             <template v-if="mails">
-                <div class="setting recruit-tell">
+                <div class="setting">
                     <div class="setting-copy"><label for="interview-tell">Email {{ application.candidate.name }}</label><small>{{ interview ? 'Turn this on when the time or place changed. ' : '' }}To {{ application.candidate.email }}, with the time as a calendar file. A reply comes to you.</small></div>
                     <div class="setting-control"><ToggleSwitch v-model="form.tell" input-id="interview-tell" /></div>
                 </div>
@@ -104,7 +104,7 @@ async function save() {
             </template>
             <p v-else class="fine">{{ application.candidate.email ? 'Emails to candidates are turned off, so tell them yourself.' : 'There is no email for this candidate, so tell them yourself.' }}</p>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button :label="interview ? 'Save' : 'Plan interview'" type="submit" :loading="busy" :disabled="!startsAt || !form.panel.length || (mails && form.tell && (!form.subject.trim() || !form.body.trim()))" />
             </div>
         </form>

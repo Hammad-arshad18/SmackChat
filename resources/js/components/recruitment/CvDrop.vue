@@ -92,7 +92,7 @@ async function save() {
     <Dialog v-model:visible="visible" modal :style="{ width: '52rem' }" class="smack-dialog" :closable="!busy">
         <template #header><div class="dialog-title"><div><strong>Add CVs</strong><small>{{ opening ? `Each file becomes a candidate for ${opening.title}.` : 'Each file becomes a candidate.' }}</small></div></div></template>
         <div class="form-stack">
-            <div :class="['recruit-drop', { over }]" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="dropped">
+            <div :class="['drop', { over }]" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="dropped">
                 <input ref="picker" type="file" multiple class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose CVs" @change="picked">
                 <i class="pi pi-upload" aria-hidden="true" />
                 <p>Drop CVs here, or <button type="button" class="text-link" @click="picker.click()">choose files</button></p>
@@ -104,25 +104,92 @@ async function save() {
                     <div v-if="!opening" class="field"><label id="drop-opening">Consider them for (optional)</label><Select v-model="chosen" :options="openings" option-label="title" option-value="ref" show-clear filter aria-labelledby="drop-opening" placeholder="Only add to the pool" fluid /></div>
                     <div class="field"><label id="drop-source">Where they came from (optional)</label><Select v-model="source" :options="SOURCES" option-label="label" option-value="value" show-clear aria-labelledby="drop-source" fluid /></div>
                 </div>
-                <ul class="recruit-rows">
+                <ul class="files">
                     <li v-for="row in rows" :key="row.id" :class="row.state">
-                        <div class="recruit-row-file"><i :class="['pi', row.state === 'done' ? 'pi-check-circle' : row.state === 'failed' ? 'pi-exclamation-circle' : 'pi-file']" aria-hidden="true" /><span>{{ row.file.name }}</span>
-                            <Button v-if="row.state !== 'done' && !busy" icon="pi pi-times" text rounded size="small" severity="secondary" :aria-label="`Leave out ${row.file.name}`" @click="remove(row)" />
+                        <div class="file"><i :class="['pi', row.state === 'done' ? 'pi-check-circle' : row.state === 'failed' ? 'pi-exclamation-circle' : 'pi-file']" aria-hidden="true" /><span>{{ row.file.name }}</span>
+                            <Button v-if="row.state !== 'done' && !busy" icon="pi pi-times" text size="small" severity="secondary" :aria-label="`Leave out ${row.file.name}`" @click="remove(row)" />
                         </div>
-                        <div v-if="row.state !== 'done'" class="recruit-row-fields">
+                        <div v-if="row.state !== 'done'" class="fields">
                             <InputText v-model="row.name" maxlength="120" placeholder="Name" :aria-label="`Name in ${row.file.name}`" :disabled="busy || Boolean(row.ref)" :invalid="!row.name.trim()" fluid />
                             <InputText v-model="row.email" type="email" maxlength="190" placeholder="Email" :aria-label="`Email in ${row.file.name}`" :disabled="busy || Boolean(row.ref)" fluid />
                             <InputText v-model="row.phone" maxlength="40" placeholder="Phone" :aria-label="`Phone in ${row.file.name}`" :disabled="busy || Boolean(row.ref)" fluid />
                         </div>
-                        <small v-if="row.problem" class="asset-problem">{{ row.ref ? 'They were added, but not the file: ' : '' }}{{ row.problem }}</small>
+                        <small v-if="row.problem" class="danger-text">{{ row.ref ? 'They were added, but not the file: ' : '' }}{{ row.problem }}</small>
                     </li>
                 </ul>
                 <p class="fine">Check each name and email: they were read from the file and can be wrong. Someone whose email is in the pool already keeps their profile and gets the new CV.</p>
             </template>
             <div class="dialog-actions">
-                <Button label="Close" type="button" severity="secondary" text :disabled="busy" @click="visible = false" />
-                <Button :label="left.length === 1 ? 'Add 1 candidate' : `Add ${left.length} candidates`" :loading="busy" :disabled="!ready || reading" @click="save" />
+                <Button label="Close" type="button" severity="secondary" :disabled="busy" @click="visible = false" />
+                <Button :label="left.length === 1 ? 'Add 1 candidate' : left.length ? `Add ${left.length} candidates` : 'Add candidates'" :loading="busy" :disabled="!ready || reading" @click="save" />
             </div>
         </div>
     </Dialog>
 </template>
+
+<style scoped>
+.drop {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 24px 18px;
+    border: 1px dashed var(--line-field);
+    border-radius: var(--radius-md);
+    color: var(--muted);
+    text-align: center;
+}
+
+.drop.over {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+}
+
+.drop .pi { font-size: 18px; }
+.drop p { color: var(--text); }
+.drop small { max-width: 30rem; }
+
+.files {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+}
+
+.files > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-sm);
+}
+
+.file > .pi { color: var(--muted); }
+.done .file > .pi { color: var(--success); }
+.failed .file > .pi { color: var(--danger); }
+
+.file > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.9fr);
+    gap: 8px;
+}
+
+@media (max-width: 640px) {
+    .fields { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

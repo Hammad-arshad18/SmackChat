@@ -166,7 +166,7 @@ function undo() {
 
 <template>
     <div v-if="engines.length" class="recruit-ai">
-        <button v-if="!open" type="button" class="recruit-ai-open" @click="show"><i class="pi pi-sparkles" aria-hidden="true" /> {{ filled ? 'Improve with AI' : 'Write with AI' }}</button>
+        <Button v-if="!open" :label="filled ? 'Improve with AI' : 'Write with AI'" icon="pi pi-sparkles" type="button" size="small" severity="secondary" class="open" @click="show" />
         <section v-else class="feed-ai" :aria-label="`Write the ${words.noun} with AI`" @keydown.esc.stop="close">
             <div class="feed-ai-ask" role="group">
                 <i class="pi pi-sparkles" aria-hidden="true" />
@@ -190,7 +190,7 @@ function undo() {
                 <button v-for="action in RECRUIT_AI_ACTIONS" :key="action.value" type="button" @click="run(action.value)">{{ action.label }}</button>
             </div>
             <div v-else-if="fromTitle || words.ideas.length" class="feed-ai-chips ideas" role="group" aria-label="Ways to start">
-                <button v-if="fromTitle" type="button" class="recruit-ai-start" @click="run('write')">{{ words.start }}</button>
+                <button v-if="fromTitle" type="button" @click="run('write')">{{ words.start }}</button>
                 <button v-for="idea in words.ideas" :key="idea.label" type="button" @click="suggest(idea)">{{ idea.label }}</button>
             </div>
             <p v-else-if="kind !== 'email'" class="feed-ai-note">Enter the job title above, or say what the job is about.</p>
@@ -216,3 +216,14 @@ function undo() {
         </section>
     </div>
 </template>
+
+<style scoped>
+/* The panel itself has the look of the feed's AI (.feed-ai in pages/feed.css). */
+.recruit-ai {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+}
+
+.open { justify-self: start; }
+</style>

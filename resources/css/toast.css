@@ -1,0 +1,98 @@
+/* The pop-up that says what happened (dynaura, see toast.js): a plain card with a line around it. Its colours are given in toast.js. */
+.dynaura-root.dynaura-root {
+    --dynaura-font: var(--font-body);
+    --dynaura-spring: var(--curve-out);
+    --dynaura-duration: var(--motion-base);
+    font-size: var(--type-base);
+    line-height: 1.45;
+}
+
+/* Its corners are worked out from its height in the script, and would be round. */
+.dynaura-root .dynaura-island,
+.dynaura-root .dynaura-island[data-expanded="true"] {
+    border-radius: var(--radius-md) !important;
+    box-shadow: 0 0 0 1px var(--dynaura-ring), var(--float);
+    animation-name: toast-in;
+}
+
+.dynaura-root .dynaura-island[data-open="false"] {
+    animation: toast-out var(--motion-base) ease both;
+}
+
+.dynaura-root .dynaura-row,
+.dynaura-root .dynaura-island[data-expanded="true"] .dynaura-row {
+    gap: 10px;
+    min-height: 40px;
+    max-width: min(380px, 92vw);
+    padding: 9px 16px 9px 12px;
+}
+
+.dynaura-root .dynaura-title {
+    color: var(--ink);
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.dynaura-root .dynaura-badge:not(.dynaura-avatar) {
+    width: 18px;
+    height: 22px;
+    background: none;
+}
+
+/* A face without a photo gets colours of its own there. Here it is one of ours. */
+.dynaura-root .dynaura-face {
+    background: var(--face-3) !important;
+    color: var(--face-3-ink);
+}
+
+.dynaura-root .dynaura-face:first-child:last-child { box-shadow: none; }
+
+.dynaura-root .dynaura-body {
+    padding: 0 16px 12px 12px;
+    filter: none;
+    transform: none;
+}
+
+.dynaura-root .dynaura-island[data-expanded="true"] .dynaura-row { padding-bottom: 2px; }
+.dynaura-root .dynaura-desc { padding-inline-start: 28px; line-height: 1.45; }
+.dynaura-root .dynaura-island:has(.dynaura-row .dynaura-avatar:not([hidden])) .dynaura-desc { padding-inline-start: 38px; }
+
+.dynaura-root .dynaura-actions { margin: 10px 0 0 28px; }
+.dynaura-root .dynaura-actions:not(:has(> .dynaura-button:not([hidden]))) { display: none; }
+
+.dynaura-root .dynaura-button {
+    padding: 4px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+}
+
+.dynaura-root .dynaura-button:hover { background: var(--hover-strong); }
+.dynaura-root .dynaura-button:active { transform: none; }
+
+/* Nothing pops, blurs or rolls. */
+.dynaura-root :is(.dynaura-badge, .dynaura-title, .dynaura-face) { animation: none; }
+
+.dynaura-root .dynaura-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+}
+
+.dynaura-root .dynaura-strip { transition: none; }
+
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+
+@keyframes toast-out {
+    to {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}

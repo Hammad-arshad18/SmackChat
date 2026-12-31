@@ -1,12 +1,16 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
-import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
+import SettingRow from '@/components/settings/SettingRow.vue';
+import SettingsSection from '@/components/settings/SettingsSection.vue';
+import SettingsWait from '@/components/settings/SettingsWait.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { ASSISTANT } from '@/lib/assistant';
+import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { firstPage, isPdf, PdfError } from '@/lib/pdf';
 import { useOfficeStore } from '@/stores/office';
+import { useToast } from '@/toast';
 
 /** The company's letterhead under its payslips: upload it, let the company's AI fit the payslip to it, look, and use it. */
 const office = useOfficeStore();
@@ -152,7 +156,7 @@ function remove(row) {
     confirm.require({
         header: row.active ? 'Go back to the standard payslip?' : 'Delete this letterhead?',
         message: row.active ? 'Payslips are printed without your letterhead again. The figures stay the same.' : 'It is not in use. The payslips stay as they are.',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: row.active ? 'Remove letterhead' : 'Delete', severity: 'danger' },
         accept: () => run('remove', async () => { data.value = (await api.delete(url(`/${row.id}`))).data; }),
     });
@@ -160,66 +164,54 @@ function remove(row) {
 </script>
 
 <template>
-    <section class="panel settings-card">
-        <header class="settings-card-head design-head">
-            <div>
-                <h2>Payslip design</h2>
-                <p>Put payslips on your own letterhead. Colours, margins and style are fitted to it{{ ai?.enabled ? `, by ${ai.provider} if you like` : '' }}, and you see it before it is used.</p>
-            </div>
+    <SettingsSection title="Payslip design" :about="`Put payslips on your own letterhead. Colours, margins and style are fitted to it${ai?.enabled ? `, by ${ai.provider} if you like` : ''}, and you see it before it is used.`">
+        <template #end>
             <input ref="picker" type="file" :accept="`.pdf,.jpg,.jpeg,.png,.doc,.docx,${HEIC_ACCEPT}`" aria-label="Letterhead" hidden @change="pick">
-            <Button v-if="data" :label="used ? 'New letterhead' : 'Upload letterhead'" icon="pi pi-upload" size="small" :severity="used ? 'secondary' : undefined" :outlined="!!used" :loading="busy === 'upload'" @click="picker.click()" />
-        </header>
-        <p v-if="failed">{{ failed }} <Button label="Try again" size="small" text @click="load" /></p>
-        <template v-else-if="data">
-            <div class="setting">
-                <div class="setting-copy">
-                    <strong>{{ used ? 'Your letterhead' : 'Standard payslip' }}</strong>
-                    <small>{{ used ? 'On every payslip, older ones too when they are opened again.' : 'With your logo and company name. A PDF, or a picture of the whole page, works best for a letterhead.' }}</small>
-                </div>
-                <div class="setting-control">
-                    <template v-if="used">
-                        <Button label="Change" size="small" severity="secondary" outlined aria-label="Change the payslip design" @click="edit(used)" />
-                        <Button label="Remove" size="small" severity="secondary" text aria-label="Remove the letterhead" @click="remove(used)" />
-                    </template>
-                    <Tag v-else value="In use" severity="secondary" />
-                </div>
-            </div>
-            <div v-if="waiting" class="setting">
-                <div class="setting-copy"><strong>New letterhead</strong><small>Not used yet. Look at it and choose.</small></div>
-                <div class="setting-control">
-                    <Button label="Open" size="small" aria-label="Open the new letterhead" @click="edit(waiting)" />
-                    <Button label="Delete" size="small" severity="secondary" text aria-label="Delete the new letterhead" @click="remove(waiting)" />
-                </div>
-            </div>
+            <Button v-if="data" :label="used ? 'New letterhead' : 'Upload letterhead'" icon="pi pi-upload" size="small" severity="secondary" :loading="busy === 'upload'" @click="picker.click()" />
+        </template>
+        <SettingsWait v-if="!data" :failed="failed" class="waits" @retry="load" />
+        <template v-else>
+            <SettingRow :label="used ? 'Your letterhead' : 'Standard payslip'" :help="used ? 'On every payslip, older ones too when they are opened again.' : 'With your logo and company name. A PDF, or a picture of the whole page, works best for a letterhead.'">
+                <UiState tone="in">In use</UiState>
+                <template v-if="used">
+                    <Button label="Change" size="small" severity="secondary" aria-label="Change the payslip design" @click="edit(used)" />
+                    <Button label="Remove" size="small" severity="danger" text aria-label="Remove the letterhead" @click="remove(used)" />
+                </template>
+            </SettingRow>
+            <SettingRow v-if="waiting" label="New letterhead" help="Not used yet. Look at it and choose.">
+                <UiState tone="warn">Waiting</UiState>
+                <Button label="Open" size="small" severity="secondary" aria-label="Open the new letterhead" @click="edit(waiting)" />
+                <Button label="Delete" size="small" severity="danger" text aria-label="Delete the new letterhead" @click="remove(waiting)" />
+            </SettingRow>
         </template>
 
         <Dialog v-model:visible="open" modal :style="{ width: '62rem' }" class="smack-dialog" header="Payslip on your letterhead">
-            <div class="design-studio">
-                <figure class="design-preview" :aria-busy="drawing">
+            <div class="studio">
+                <figure class="preview" :aria-busy="drawing">
                     <canvas ref="page" role="img" aria-label="A made-up payslip on your letterhead" />
                     <i v-if="drawing || busy === 'ask'" class="pi pi-spinner pi-spin" aria-hidden="true" />
-                    <figcaption :class="{ 'design-problem': previewProblem }">{{ previewProblem || 'A made-up payslip. The letterhead is on every page.' }}</figcaption>
+                    <figcaption :class="{ 'danger-text': previewProblem }">{{ previewProblem || 'A made-up payslip. The letterhead is on every page.' }}</figcaption>
                 </figure>
 
-                <div class="design-choices">
-                    <section class="design-ai">
+                <div class="choices">
+                    <section class="ask">
                         <template v-if="ai.enabled">
                             <div class="field">
                                 <label for="design-wish">Anything it should know? (optional)</label>
                                 <Textarea id="design-wish" v-model="wish" maxlength="300" rows="2" auto-resize placeholder="Use the gold from our logo, and keep it simple" fluid />
                             </div>
-                            <Button :label="`Design it with ${ai.provider}`" icon="pi pi-sparkles" :loading="busy === 'ask'" @click="ask" />
+                            <Button :label="`Design it with ${ai.provider}`" severity="secondary" :loading="busy === 'ask'" @click="ask" />
                             <small>{{ ai.sees ? 'The letterhead' : 'The size of its empty area and its main colour' }} and what you type are sent to {{ ai.company }}, on your own account. No names and no salaries. It counts as one of your {{ ASSISTANT }} messages today.</small>
                         </template>
                         <small v-else>It was fitted to the empty part of your letterhead. To have an AI design it too, turn on {{ ASSISTANT }} in Settings with your own Claude, ChatGPT or OpenCode key.</small>
                     </section>
 
-                    <div class="field"><label id="design-look">Style</label><SelectButton v-model="design.look" :options="LOOKS" option-label="label" option-value="value" :allow-empty="false" size="small" aria-labelledby="design-look" /></div>
-                    <div class="field"><label id="design-font">Letters</label><SelectButton v-model="design.font" :options="FONTS" option-label="label" option-value="value" :allow-empty="false" size="small" aria-labelledby="design-font" /></div>
-                    <div class="field"><label id="design-title">Title</label><SelectButton v-model="design.title" :options="TITLES" option-label="label" option-value="value" :allow-empty="false" size="small" aria-labelledby="design-title" /></div>
-                    <div class="design-row"><label for="design-accent">Colour</label><input id="design-accent" v-model="design.accent" type="color" class="design-colour"></div>
-                    <div class="design-row"><label for="design-company">Print the company name</label><ToggleSwitch v-model="design.company" input-id="design-company" /></div>
-                    <fieldset class="design-margins">
+                    <div class="field"><label id="design-look">Style</label><UiSegment v-model="design.look" :options="LOOKS" size="sm" aria-labelledby="design-look" /></div>
+                    <div class="field"><label id="design-font">Letters</label><UiSegment v-model="design.font" :options="FONTS" size="sm" aria-labelledby="design-font" /></div>
+                    <div class="field"><label id="design-title">Title</label><UiSegment v-model="design.title" :options="TITLES" size="sm" aria-labelledby="design-title" /></div>
+                    <div class="row"><label for="design-accent">Colour</label><input id="design-accent" v-model="design.accent" type="color" class="colour"></div>
+                    <div class="row"><label for="design-company">Print the company name</label><ToggleSwitch v-model="design.company" input-id="design-company" /></div>
+                    <fieldset class="margins">
                         <legend>Space for the letterhead, in millimetres</legend>
                         <div v-for="side in MARGINS" :key="side.key" class="field">
                             <label :for="`design-${side.key}`">{{ side.label }}</label>
@@ -229,9 +221,113 @@ function remove(row) {
                 </div>
             </div>
             <template #footer>
-                <Button label="Cancel" text severity="secondary" @click="open = false" />
-                <Button :label="current?.active ? 'Save' : 'Use for payslips'" icon="pi pi-check" :loading="busy === 'use'" :disabled="busy === 'ask'" @click="use" />
+                <Button label="Cancel" severity="secondary" @click="open = false" />
+                <Button :label="current?.active ? 'Save' : 'Use for payslips'" :loading="busy === 'use'" :disabled="busy === 'ask'" @click="use" />
             </template>
         </Dialog>
-    </section>
+    </SettingsSection>
 </template>
+
+<style scoped>
+.waits { margin-top: 14px; }
+
+.studio {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+}
+
+.preview {
+    position: sticky;
+    top: 0;
+    margin: 0;
+}
+
+.preview canvas {
+    display: block;
+    width: 100%;
+    /* The shape of a page while there is none yet. */
+    aspect-ratio: 210 / 297;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+
+.preview[aria-busy="true"] canvas { opacity: 0.55; }
+
+.preview .pi-spinner {
+    position: absolute;
+    top: 38%;
+    left: calc(50% - 12px);
+    color: var(--primary);
+    font-size: 24px;
+}
+
+.preview figcaption {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    text-align: center;
+}
+
+.choices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.ask {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+.ask > .field { width: 100%; }
+
+.ask small {
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 500;
+}
+
+.colour {
+    width: 54px;
+    height: var(--control);
+    padding: 2px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.margins {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.margins legend {
+    margin-bottom: 8px;
+    padding: 0;
+    color: var(--muted-strong);
+    font-weight: 500;
+}
+
+@media (max-width: 760px) {
+    .studio { grid-template-columns: minmax(0, 1fr); }
+    .preview { position: static; }
+}
+</style>

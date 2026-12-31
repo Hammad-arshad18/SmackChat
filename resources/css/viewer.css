@@ -1,0 +1,20 @@
+/* The viewer of files is a dialog as large as the window. What is in it is in MediaPreview.vue. `!important` because every dialog is narrowed on a phone with it. */
+.p-dialog.viewer-dialog.p-component {
+    width: 100vw !important;
+    max-width: none !important;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.p-dialog.viewer-dialog.p-component .p-dialog-content {
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 0;
+    background: transparent;
+}

@@ -46,7 +46,7 @@ async function save() {
 
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '34rem' }" class="smack-dialog">
-        <template #header><div class="dialog-title"><div><strong>{{ chosen ? chosen.name : 'Someone leaves' }}</strong><small>{{ departure ? 'Dates and reason' : 'They keep their access until you remove them under People.' }}</small></div></div></template>
+        <template #header><div class="dialog-title"><div><strong>{{ chosen ? `${chosen.name} leaves` : 'Someone leaves' }}</strong><small>{{ departure ? 'Dates and reason' : 'They keep their access until you remove them under People.' }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
             <div v-if="!chosen" class="field"><label id="departure-person">Who leaves</label><Select v-model="form.user_id" :options="people" option-label="label" option-value="value" filter aria-labelledby="departure-person" placeholder="Choose a person" fluid /></div>
             <div class="form-grid two">
@@ -56,9 +56,9 @@ async function save() {
                 <div class="field"><label for="departure-ended">Employment ends (optional)</label><DateField v-model="form.ended_on" input-id="departure-ended" /></div>
                 <div class="field"><label for="departure-visa">Visa cancelled on (optional)</label><DateField v-model="form.visa_cancelled_on" input-id="departure-visa" /></div>
             </div>
-            <div class="field"><label for="departure-note">Note (optional)</label><Textarea id="departure-note" v-model="form.note" rows="2" maxlength="2000" auto-resize fluid /><p class="fine">Only people who manage leavers see it.</p></div>
+            <div class="field"><label for="departure-note">Note (optional)</label><Textarea id="departure-note" v-model="form.note" rows="2" maxlength="2000" auto-resize fluid /><small>Only people who manage leavers see it.</small></div>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button :label="departure ? 'Save' : 'Start'" type="submit" :loading="busy" :disabled="!form.reason || !form.last_day || (!departure && !form.user_id)" />
             </div>
         </form>

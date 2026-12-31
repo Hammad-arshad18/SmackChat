@@ -72,3 +72,104 @@ const Blocks = () => blocks.value.map(block);
 <template>
     <div class="assistant-text"><Blocks /></div>
 </template>
+
+<style scoped>
+.assistant-text {
+    min-width: 0;
+    max-width: 100%;
+    font-size: var(--type-md);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.assistant-text > :deep(*) { margin: 0 0 0.7em; }
+.assistant-text > :deep(:last-child) { margin-bottom: 0; }
+
+.assistant-text :deep(:is(h3, h4, h5, h6)) {
+    margin-top: 1.1em;
+    margin-bottom: 0.4em;
+    color: var(--ink);
+    font-size: var(--type-md);
+    font-weight: 600;
+}
+
+.assistant-text > :deep(:first-child) { margin-top: 0; }
+.assistant-text :deep(:is(ul, ol)) { padding-left: 1.4em; }
+.assistant-text :deep(li + li) { margin-top: 0.25em; }
+.assistant-text :deep(li > :is(ul, ol, p)) { margin: 0.25em 0 0; }
+
+.assistant-text :deep(a) {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.assistant-text :deep(a small) { color: var(--muted); }
+
+.assistant-text :deep(code) {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.9em;
+}
+
+.assistant-text :deep(pre) {
+    overflow-x: auto;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    font-size: var(--type-base);
+}
+
+.assistant-text :deep(pre code) {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+}
+
+.assistant-text :deep(blockquote) {
+    padding-left: 12px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted-strong);
+}
+
+.assistant-text :deep(blockquote p) { margin: 0; }
+
+.assistant-text :deep(hr) {
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+/* A wide table scrolls by itself, not the conversation. */
+.assistant-text :deep(.assistant-table) {
+    width: fit-content;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.assistant-text :deep(table) {
+    border-spacing: 0;
+    font-size: var(--type-base);
+}
+
+.assistant-text :deep(:is(th, td)) {
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--line-soft);
+    text-align: left;
+    vertical-align: top;
+}
+
+.assistant-text :deep(th) {
+    border-bottom-color: var(--line);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.assistant-text :deep(tr:last-child td) { border-bottom: 0; }
+</style>

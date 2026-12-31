@@ -1,4 +1,8 @@
 <script setup>
+/**
+ * Where a message is written: the field, its files, how it looks, who it names, and the AI on this
+ * device. The conversation, an open thread and an edit each have one.
+ */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useEditor, EditorContent } from '@tiptap/vue-3';
 import StarterKit from '@tiptap/starter-kit';
@@ -17,6 +21,10 @@ import {
     rewriteDraftLocally,
 } from '@/ai';
 import AgentAsk from '@/components/AgentAsk.vue';
+import AiDownloadDialog from '@/components/AiDownloadDialog.vue';
+import FileMark from '@/components/chat/FileMark.vue';
+import FormatBar from '@/components/composer/FormatBar.vue';
+import UiRing from '@/components/ui/UiRing.vue';
 import axios from 'axios';
 import api, { errorText } from '@/api';
 import { acceptWithHeic, withoutHeicToast } from '@/lib/heic';
@@ -24,6 +32,7 @@ import { sizeLabel } from '@/lib/files';
 import { warmAttachmentCache } from '@/lib/attachments';
 import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import EmojiPicker from '@/components/EmojiPicker.vue';
 
 const props = defineProps({
@@ -32,29 +41,32 @@ const props = defineProps({
     initial: { type: Object, default: null },
     submitLabel: { type: String, default: 'Send' },
     draftKey: { type: String, default: '' },
-    compact: { type: Boolean, default: false },
     channel: { type: String, default: '' },
     allowAttachments: { type: Boolean, default: true },
     contextMessages: { type: Array, default: () => [] },
     allowPoll: { type: Boolean, default: false },
+    // Only the field until someone writes in it, as in the column of a thread.
+    compact: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['send', 'typing', 'poll']);
 
 const office = useOfficeStore();
+const ui = useUiStore();
 const toast = useToast();
 // A phone or tablet with only an on-screen keyboard. A tablet with a
 // trackpad or mouse keeps desktop behaviour (Enter sends).
 const touchKeyboard = typeof window !== 'undefined'
     && window.matchMedia?.('(pointer: coarse)').matches
     && !window.matchMedia?.('(any-pointer: fine)').matches;
-const emojis = ['👍', '❤️', '😄', '🎉', '✅', '👀', '🚀', '🔥', '✨', '🙏', '💡', '☕', '🎯', '🙌', '😅', '🫡', '🧠', '📌', '💬', '⚡'];
 const emojiPop = ref(null);
 const linkPop = ref(null);
 const aiPop = ref(null);
 const writePop = ref(null);
 const writeBtn = ref(null);
 const agentAsk = ref(null);
+const writing = ref(false);
+const awake = ref(!props.compact);
 const agentPhase = ref('');
 const followupSteps = ref([]);
 const linkUrl = ref('');
@@ -210,6 +222,11 @@ const editor = useEditor({
             return true;
         },
     },
+    onFocus: () => {
+        writing.value = true;
+        awake.value = true;
+    },
+    onBlur: () => { writing.value = false; },
     onUpdate: ({ editor: current }) => {
         charCount.value = current.getText().length;
         saveDraft(current.getJSON());
@@ -259,6 +276,8 @@ onMounted(async () => {
 
 const canAttach = computed(() => props.allowAttachments && !!props.channel && !props.initial);
 const isEmpty = computed(() => charCount.value === 0 && !attachments.value.length);
+/** Shown only when it begins to matter. */
+const left = computed(() => 8000 - charCount.value);
 const canSend = computed(() => !isEmpty.value && !uploading.value && !aiBusy.value && charCount.value <= 8000);
 const aiReady = computed(() => ai.engine !== 'unavailable');
 const aiBadgeLabel = computed(() => aiReadyBadge());
@@ -282,28 +301,28 @@ const aiActions = computed(() => {
     const items = [];
 
     if (aiBadgeLabel.value) {
-        items.push({ label: aiBadgeLabel.value, disabled: true, class: 'composer-ai-badge' });
+        items.push({ label: aiBadgeLabel.value, disabled: true });
         items.push({ separator: true });
     }
 
     items.push(
         {
-            label: 'Make Professional',
+            label: 'Make professional',
             icon: 'pi pi-briefcase',
             command: () => runAiRewrite({ tone: 'more-formal', length: 'as-is', action: 'rewrite' }),
         },
         {
-            label: 'Make Shorter',
+            label: 'Make shorter',
             icon: 'pi pi-minus',
             command: () => runAiRewrite({ tone: 'as-is', length: 'shorter', action: 'rewrite' }),
         },
         {
-            label: 'More Casual',
+            label: 'More casual',
             icon: 'pi pi-sun',
             command: () => runAiRewrite({ tone: 'more-casual', length: 'as-is', action: 'rewrite' }),
         },
         {
-            label: 'Fix Grammar',
+            label: 'Fix grammar',
             icon: 'pi pi-check-circle',
             command: () => runAiRewrite({ tone: 'as-is', length: 'as-is', action: 'fix-grammar' }),
         },
@@ -334,9 +353,10 @@ function choose(index) {
     mentionCommand({ id: String(item.id), label: item.name });
 }
 
-function run(action) {
-    const chain = editor.value?.chain().focus();
-    chain?.[action]().run();
+function toggleFormat() {
+    ui.setPreference('formatBar', !ui.preferences.formatBar);
+    // On a phone this would bring up the keyboard.
+    if (!touchKeyboard) editor.value?.commands.focus();
 }
 
 function toggleEmoji(event) {
@@ -364,6 +384,19 @@ function insertEmoji(emoji) {
     emojiPop.value?.hide?.();
 }
 
+/** The same as typing an @: the names come up. It has to stand apart from the word before it. */
+function startMention() {
+    const { state } = editor.value;
+    const before = state.doc.textBetween(Math.max(0, state.selection.from - 1), state.selection.from, '\n');
+    editor.value.chain().focus().insertContent(/\S/.test(before) ? ' @' : '@').run();
+}
+
+/** With nothing to send, the button leads to the field. */
+function pressSend() {
+    if (isEmpty.value) focus();
+    else submit();
+}
+
 function insertText(text) {
     editor.value?.chain().focus().insertContent(text).run();
 }
@@ -377,6 +410,7 @@ function explainAiUnavailable(action = 'use on-device AI') {
     });
 }
 
+/** One button for all of it: with nothing written yet it asks what to write, otherwise it offers to change what is there. */
 function toggleAi(event) {
     if (aiBusy.value) {
         return;
@@ -388,12 +422,7 @@ function toggleAi(event) {
     }
 
     if (isEmpty.value) {
-        toast.add({
-            severity: 'info',
-            summary: 'AI Polish',
-            detail: 'Write a draft first, or use Ask AI to draft one from notes.',
-            life: 3200,
-        });
+        openWritePop(event);
         return;
     }
 
@@ -915,7 +944,7 @@ onBeforeUnmount(() => {
 <template>
     <div
         class="composer"
-        :class="{ compact, 'is-dragover': dragOver }"
+        :class="{ 'is-dragover': dragOver, asleep: !awake && isEmpty }"
         @dragenter.prevent="canAttach && (dragOver = true)"
         @dragover.prevent="canAttach && (dragOver = true)"
         @dragleave.prevent="dragOver = false"
@@ -926,6 +955,8 @@ onBeforeUnmount(() => {
             type="file"
             class="sr-only"
             multiple
+            tabindex="-1"
+            aria-hidden="true"
             :accept="acceptTypes"
             @change="onFilesSelected"
         />
@@ -936,6 +967,7 @@ onBeforeUnmount(() => {
                 :key="item.id"
                 type="button"
                 :class="{ active: index === mentionIndex }"
+                @pointermove="mentionIndex = index"
                 @mousedown.prevent="choose(index)"
             >
                 <PersonAvatar :person="item" />
@@ -950,274 +982,265 @@ onBeforeUnmount(() => {
 
         <Popover ref="linkPop">
             <form class="link-form" @submit.prevent="applyLink">
-                <p class="form-label">Link a URL</p>
-                <InputText v-model="linkUrl" placeholder="https://example.com" fluid autofocus />
-                <div class="link-actions">
-                    <Button label="Remove" text severity="secondary" size="small" type="button" @click="linkUrl = ''; applyLink()" />
-                    <Button label="Apply" size="small" type="submit" />
+                <div class="field">
+                    <label for="composer-link">Link to</label>
+                    <InputText id="composer-link" v-model="linkUrl" placeholder="https://example.com" fluid autofocus />
+                </div>
+                <div class="dialog-actions">
+                    <Button label="Remove" severity="secondary" type="button" @click="linkUrl = ''; applyLink()" />
+                    <Button label="Apply" type="submit" />
                 </div>
             </form>
         </Popover>
 
-        <Menu ref="aiPop" :model="aiActions" popup class="composer-ai-menu" />
+        <Menu ref="aiPop" :model="aiActions" popup />
 
-        <div v-if="attachments.length" class="composer-attachments">
-            <div
-                v-for="item in attachments"
-                :key="item.localId || item.id"
-                class="composer-attach-chip"
-                :class="{ uploading: item.uploading, failed: item.error }"
-            >
+        <Popover ref="writePop">
+            <div class="ask-here">
+                <AgentAsk
+                    ref="agentAsk"
+                    v-model:busy="aiBusy"
+                    v-model:phase="agentPhase"
+                    :messages="contextMessages"
+                    :channel-slug="channel"
+                    :get-draft="composerDraft"
+                    :set-draft="onAgentDraft"
+                    :initial-steps="followupSteps"
+                    @revert="onAgentRevert"
+                    @deliver="onAgentDeliver"
+                    @started="onAgentStarted"
+                    @close="onAgentClose"
+                />
+            </div>
+        </Popover>
+
+        <div v-if="attachments.length" class="files">
+            <div v-for="item in attachments" :key="item.localId || item.id" class="file" :class="{ failed: item.error }">
                 <img v-if="item.previewUrl || item.kind === 'image'" :src="item.previewUrl || item.url" :alt="item.name" />
-                <i v-else :class="item.kind === 'video' ? 'pi pi-video' : 'pi pi-file'" />
-                <span>
+                <FileMark v-else :file="item" />
+                <span class="two-lines">
                     <strong>{{ item.name }}</strong>
                     <small :role="item.error ? 'alert' : undefined">{{ uploadLabel(item) }}</small>
-                    <ProgressBar v-if="item.uploading" :value="item.progress" :show-value="false" class="composer-attach-bar" />
                 </span>
-                <button v-if="item.error" type="button" aria-label="Retry upload" :disabled="uploading" @click="uploadFile(item)">
-                    <i class="pi pi-refresh" />
-                </button>
-                <button type="button" aria-label="Remove attachment" @click="removeAttachment(item)">
-                    <i class="pi pi-times" />
-                </button>
+                <button v-if="item.error" type="button" class="icon-btn" aria-label="Retry upload" :disabled="uploading" @click="uploadFile(item)"><i class="pi pi-refresh" aria-hidden="true" /></button>
+                <button type="button" class="icon-btn" aria-label="Remove attachment" @click="removeAttachment(item)"><i class="pi pi-times" aria-hidden="true" /></button>
+                <span v-if="item.uploading" class="file-done" :style="{ width: `${item.progress}%` }" />
             </div>
         </div>
 
-        <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-            <div class="ai-download-copy">
-                <i class="pi pi-cloud-download" />
-                <span>{{ ai.downloadLabel }}</span>
-            </div>
+        <div v-if="ai.modelState === 'downloading'" class="ai-download-row model">
+            <span>{{ ai.downloadLabel }}</span>
             <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
         </div>
 
-        <Popover ref="writePop" class="composer-write-pop" :pt="{ root: { class: 'composer-write-pop' } }">
-            <AgentAsk
-                ref="agentAsk"
-                v-model:busy="aiBusy"
-                v-model:phase="agentPhase"
-                :messages="contextMessages"
-                :channel-slug="channel"
-                :get-draft="composerDraft"
-                :set-draft="onAgentDraft"
-                :initial-steps="followupSteps"
-                @revert="onAgentRevert"
-                @deliver="onAgentDeliver"
-                @started="onAgentStarted"
-                @close="onAgentClose"
-            />
-        </Popover>
+        <EditorContent :editor="editor" class="composer-input" :class="{ 'is-ai-streaming': aiBusy }" />
 
-        <div class="composer-shell">
-            <div class="composer-toolbar">
-                <Button
-                    icon="pi pi-face-smile"
-                    text
-                    rounded
-                    size="small"
-                    aria-label="Emoji"
-                    v-tooltip.top="'Emoji'"
-                    @click="toggleEmoji"
-                />
-                <Button
-                    v-if="canAttach"
-                    icon="pi pi-paperclip"
-                    text
-                    rounded
-                    size="small"
-                    class="composer-attach-btn"
-                    aria-label="Attach media"
-                    v-tooltip.top="'Attach images, video, or files'"
-                    :disabled="attachments.length >= maxFiles || uploading"
-                    @click="pickFiles"
-                />
-                <Button
-                    v-if="allowPoll"
-                    icon="pi pi-chart-bar"
-                    text
-                    rounded
-                    size="small"
-                    aria-label="Create a poll"
-                    v-tooltip.top="'Create a poll'"
-                    @click="emit('poll')"
-                />
-                <span class="toolbar-divider" />
-                <Button
-                    icon="pi pi-bold"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('bold') ? 'secondary' : undefined"
-                    aria-label="Bold"
-                    v-tooltip.top="'Bold — ⌘B'"
-                    @click="run('toggleBold')"
-                />
-                <Button
-                    icon="pi pi-italic"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('italic') ? 'secondary' : undefined"
-                    aria-label="Italic"
-                    v-tooltip.top="'Italic — ⌘I'"
-                    @click="run('toggleItalic')"
-                />
-                <Button
-                    icon="pi pi-underline"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('underline') ? 'secondary' : undefined"
-                    aria-label="Underline"
-                    @click="run('toggleUnderline')"
-                />
-                <Button
-                    icon="pi pi-stop"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('strike') ? 'secondary' : undefined"
-                    aria-label="Strikethrough"
-                    @click="run('toggleStrike')"
-                />
-                <span class="toolbar-divider" />
-                <Button
-                    icon="pi pi-list"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('bulletList') ? 'secondary' : undefined"
-                    aria-label="Bullet list"
-                    @click="run('toggleBulletList')"
-                />
-                <Button
-                    icon="pi pi-sort-numeric-down"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('orderedList') ? 'secondary' : undefined"
-                    aria-label="Numbered list"
-                    @click="run('toggleOrderedList')"
-                />
-                <Button
-                    icon="pi pi-comment"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('blockquote') ? 'secondary' : undefined"
-                    aria-label="Quote"
-                    @click="run('toggleBlockquote')"
-                />
-                <Button
-                    icon="pi pi-code"
-                    text
-                    rounded
-                    size="small"
-                    :severity="editor?.isActive('code') || editor?.isActive('codeBlock') ? 'secondary' : undefined"
-                    aria-label="Code"
-                    @click="run('toggleCode')"
-                />
-                <Button icon="pi pi-link" text rounded size="small" aria-label="Link" @click="toggleLink" />
-                <span class="toolbar-divider" />
-                <Button
-                    v-if="aiReady"
-                    ref="writeBtn"
-                    icon="pi pi-pen-to-square"
-                    text
-                    rounded
-                    size="small"
-                    class="composer-ai-btn"
-                    :severity="aiBusy && agentPhase ? 'secondary' : undefined"
-                    :loading="aiBusy && !!agentPhase"
-                    :disabled="aiBusy"
-                    aria-label="Ask AI"
-                    v-tooltip.top="aiBadgeLabel || 'Ask AI · on-device'"
-                    @click="openWritePop"
-                />
-                <Button
-                    v-if="aiReady"
-                    icon="pi pi-sparkles"
-                    text
-                    rounded
-                    size="small"
-                    class="composer-ai-btn"
-                    :severity="aiBusy && aiMode === 'polish' ? 'secondary' : undefined"
-                    :loading="aiBusy && aiMode === 'polish'"
-                    :disabled="aiBusy"
-                    aria-label="AI rewrite"
-                    v-tooltip.top="aiBadgeLabel || (isEmpty ? 'AI rewrite · write a draft first' : 'AI rewrite · on-device')"
-                    @click="toggleAi"
-                />
-                <Button
-                    v-if="previousDraftBeforeAi && !aiBusy"
-                    label="Undo AI"
-                    text
-                    size="small"
-                    class="composer-ai-undo"
-                    aria-label="Undo AI"
-                    @click="undoAi"
-                />
-                <span v-if="aiBadgeLabel" class="ai-ready-badge">{{ aiBadgeLabel }}</span>
-                <span class="composer-hint">
-                    <template v-if="aiStatusLabel">{{ aiStatusLabel }}</template>
-                    <template v-else-if="touchKeyboard">Tap send when you're ready</template>
-                    <template v-else>{{ canAttach ? 'Drop files here · Shift + Enter for a new line' : 'Shift + Enter for a new line' }}</template>
-                </span>
-            </div>
+        <FormatBar v-if="ui.preferences.formatBar" class="when-awake" :editor="editor" @link="toggleLink" />
 
-            <EditorContent :editor="editor" class="composer-input" :class="{ 'is-ai-streaming': aiBusy }" />
-            <div v-if="dragOver" class="composer-drop-hint">
-                <i class="pi pi-cloud-upload" />
-                <span>Drop files to attach</span>
-            </div>
+        <div class="composer-row when-awake">
+            <button v-if="canAttach" type="button" class="icon-btn" aria-label="Attach files" v-tooltip.top="'Attach files'" :disabled="attachments.length >= maxFiles || uploading" @click="pickFiles"><i class="pi pi-paperclip" aria-hidden="true" /></button>
+            <button type="button" class="icon-btn" aria-label="Formatting" :aria-expanded="ui.preferences.formatBar" :aria-pressed="ui.preferences.formatBar" v-tooltip.top="ui.preferences.formatBar ? 'Hide formatting' : 'Formatting'" @mousedown.prevent @click="toggleFormat"><i class="pi pi-text-size" aria-hidden="true" /></button>
+            <button v-if="members.length" type="button" class="icon-btn" aria-label="Mention someone" v-tooltip.top="'Mention someone'" @mousedown.prevent @click="startMention"><i class="pi pi-at" aria-hidden="true" /></button>
+            <button type="button" class="icon-btn" aria-label="Emoji" v-tooltip.top="'Emoji'" @click="toggleEmoji"><i class="pi pi-face-smile" aria-hidden="true" /></button>
+            <button v-if="allowPoll" type="button" class="icon-btn" aria-label="Create a poll" v-tooltip.top="'Create a poll'" @click="emit('poll')"><i class="pi pi-chart-bar" aria-hidden="true" /></button>
+            <button v-if="aiReady" ref="writeBtn" type="button" class="icon-btn" aria-label="Write with AI" v-tooltip.top="aiBadgeLabel ? `Write with AI. ${aiBadgeLabel}` : 'Write with AI, on this device'" :disabled="aiBusy" @click="toggleAi">
+                <i :class="aiBusy ? 'pi pi-spin pi-spinner' : 'pi pi-sparkles'" aria-hidden="true" />
+            </button>
+            <button v-if="previousDraftBeforeAi && !aiBusy" type="button" class="icon-btn" aria-label="Undo AI" v-tooltip.top="'Undo what the AI wrote'" @click="undoAi"><i class="pi pi-undo" aria-hidden="true" /></button>
+
+            <span class="composer-says">
+                <span v-if="aiStatusLabel" role="status">{{ aiStatusLabel }}</span>
+                <span v-else-if="left < 1000" :class="{ over: left < 0 }" role="status">{{ left < 0 ? `${-left} too many` : `${left} left` }}</span>
+                <span v-else-if="writing && !isEmpty && !touchKeyboard && !compact" class="hint">Shift + Enter for a new line</span>
+            </span>
+
+            <Button type="button" :label="submitLabel" :icon="initial ? undefined : 'pi pi-send'" class="send" :disabled="!isEmpty && !canSend" :loading="uploading" @click="pressSend" />
         </div>
 
-        <div class="composer-send">
-            <span class="composer-count" :class="{ limit: charCount > 7500 }">{{ charCount }}/8000</span>
-            <Button
-                :label="submitLabel"
-                icon="pi pi-arrow-up"
-                :disabled="!canSend"
-                :loading="uploading"
-                rounded
-                class="send-button"
-                @click="submit"
-            />
-        </div>
+        <div v-if="dragOver" class="drop-here"><i class="pi pi-paperclip" aria-hidden="true" />Drop files to attach</div>
 
-        <Dialog v-model:visible="downloadConfirm" modal :style="{ width: '28rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-download" /></span>
-                    <div><strong>Download Offline AI</strong><small>One-time setup · stays on this device</small></div>
-                </div>
-            </template>
-            <div class="ai-download-dialog">
-                <p>
-                    Download Offline AI ({{ ai.modelSizeHint }})? Downloads once to this device so you can
-                    rewrite, draft, summarize, and run agent actions on E2E messages privately offline.
-                    If the full model cannot run here, a smaller one is used automatically.
-                </p>
-                <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-                    <div class="ai-download-copy">
-                        <i class="pi pi-cloud-download" />
-                        <span>{{ ai.downloadLabel }}</span>
-                    </div>
-                    <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
-                </div>
-                <div class="link-actions">
-                    <Button label="Not now" text severity="secondary" size="small" :disabled="downloadBusy" @click="cancelDownload" />
-                    <Button
-                        label="Download Once & Enable"
-                        icon="pi pi-download"
-                        size="small"
-                        :loading="downloadBusy"
-                        :disabled="ai.modelState === 'downloading'"
-                        @click="confirmDownload"
-                    />
-                </div>
-            </div>
-        </Dialog>
+        <AiDownloadDialog v-model:visible="downloadConfirm" :busy="downloadBusy" @confirm="confirmDownload" @cancel="cancelDownload" />
     </div>
 </template>
+
+<style scoped>
+.composer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    transition: border-color var(--motion-fast) ease;
+}
+
+.composer:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.asleep .when-awake { display: none; }
+
+.composer-input :deep(.ProseMirror) {
+    min-height: 44px;
+    max-height: 220px;
+    overflow: auto;
+    padding: 11px 14px;
+    outline: none;
+    color: var(--text);
+    font-size: var(--type-md);
+    line-height: 1.55;
+}
+
+.asleep .composer-input :deep(.ProseMirror) {
+    min-height: 38px;
+    padding: 9px 12px;
+    font-size: var(--type-base);
+}
+
+.composer-input :deep(.ProseMirror p.is-editor-empty:first-child::before) {
+    float: left;
+    height: 0;
+    color: var(--muted);
+    content: attr(data-placeholder);
+    pointer-events: none;
+}
+
+.composer-input :deep(.ProseMirror pre) {
+    margin: 4px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    font-family: var(--mono);
+    font-size: var(--type-sm);
+}
+
+.composer-input :deep(.ProseMirror :not(pre) > code) {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.88em;
+}
+
+.composer-input :deep(.ProseMirror blockquote) {
+    margin: 4px 0;
+    padding-left: 10px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted-strong);
+}
+
+.composer-input :deep(.ProseMirror :is(ul, ol)) { margin: 2px 0; padding-left: 20px; }
+.composer-input :deep(.ProseMirror a) { color: var(--primary); }
+.composer-input.is-ai-streaming :deep(.ProseMirror) { color: var(--muted-strong); }
+
+.composer-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px 6px;
+}
+
+.composer-row .icon-btn:disabled { opacity: 0.45; cursor: default; }
+.composer-row .icon-btn[aria-expanded="true"] { background: var(--hover-strong); color: var(--ink); }
+
+.composer-says {
+    flex: 1;
+    min-width: 0;
+    padding: 0 10px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.over { color: var(--danger); font-weight: 600; }
+.send { flex: none; }
+
+.files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 10px 0;
+}
+
+.file {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(100%, 260px);
+    padding: 6px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+}
+
+.file.failed {
+    max-width: 100%;
+    border-color: var(--danger-line);
+}
+
+.file.failed small { color: var(--danger-ink); white-space: normal; }
+.file .icon-btn { width: 28px; height: 28px; }
+
+.file img {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 4px;
+    object-fit: cover;
+}
+
+/* How much of it has arrived. */
+.file-done {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--primary);
+    transition: width var(--motion-base) var(--curve-out);
+}
+
+.model { margin: 10px 10px 0; }
+
+.link-form {
+    display: grid;
+    gap: 12px;
+    width: 18rem;
+}
+
+.ask-here { width: min(92vw - 24px, 25rem); }
+
+.drop-here {
+    position: absolute;
+    inset: 0;
+    z-index: 13;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: inherit;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 500;
+    pointer-events: none;
+}
+
+@media (max-width: 700px) {
+    /* An iPhone zooms the page into a field with smaller letters. */
+    .composer-input :deep(.ProseMirror),
+    .asleep .composer-input :deep(.ProseMirror) { font-size: 16px; }
+    .composer-input :deep(.ProseMirror) { max-height: 150px; }
+    .hint { display: none; }
+}
+
+@media (pointer: coarse) {
+    .composer-row { gap: 0; }
+    .composer-row .icon-btn { min-width: 37px; width: 37px; }
+}
+</style>

@@ -51,24 +51,41 @@ async function save() {
 <template>
     <Dialog :visible="!!access" modal :style="{ width: '30rem' }" class="smack-dialog" @update:visible="emit('close')">
         <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-building" /></span>
-                <div><strong>Machines {{ person?.name }} can use</strong><small>They are taken off the machines of any office you leave out.</small></div>
-            </div>
+            <div class="dialog-title"><div><strong>Machines {{ person?.name }} can use</strong><small>They are taken off the machines of any office you leave out.</small></div></div>
         </template>
-        <ul class="machine-offices">
+        <ul>
             <li v-for="row in offices" :key="row.id">
                 <Checkbox binary :model-value="chosen.includes(row.id)" :input-id="`machine-office-${row.id}`" :disabled="busy" @update:model-value="toggle(row, $event)" />
-                <label :for="`machine-office-${row.id}`">
-                    {{ row.name }}
-                    <small v-if="row.same_as.length">Shares a BioTime area with {{ names(row.same_as) }}, so they go together.</small>
-                </label>
+                <label :for="`machine-office-${row.id}`">{{ row.name }}<small v-if="row.same_as.length">Shares a BioTime area with {{ names(row.same_as) }}, so they go together.</small></label>
             </li>
         </ul>
         <p v-if="!chosen.length" class="fine">Choose at least one. To take someone off every machine, remove them in Settings, Attendance.</p>
         <template #footer>
-            <Button label="Cancel" text severity="secondary" @click="emit('close')" />
-            <Button label="Save" icon="pi pi-check" :loading="busy" :disabled="!chosen.length" @click="save" />
+            <Button label="Cancel" severity="secondary" @click="emit('close')" />
+            <Button label="Save" :loading="busy" :disabled="!chosen.length" @click="save" />
         </template>
     </Dialog>
 </template>
+
+<style scoped>
+ul {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    list-style: none;
+}
+
+li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+}
+
+li + li { border-top: 1px solid var(--line-soft); }
+label { flex: 1; min-width: 0; cursor: pointer; }
+small { display: block; color: var(--muted); font-size: var(--type-sm); }
+.fine { margin-top: 10px; }
+</style>

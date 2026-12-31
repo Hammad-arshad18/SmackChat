@@ -4,11 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="theme-color" content="#0d1117">
-    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#121516" media="(prefers-color-scheme: dark)">
+    <meta name="color-scheme" content="light dark">
     <meta name="application-name" content="SmackChat">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="SmackChat">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="format-detection" content="telephone=no">
@@ -47,10 +48,7 @@
     <link rel="icon" href="/brand/logo-mark-64.png" type="image/png" sizes="64x64">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/smack-apple-touch.png">
-    <link rel="manifest" href="/manifest.webmanifest?v=9">
-
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=bricolage-grotesque:400,500,600,700,800|hanken-grotesk:400,500,600,700|inter:400,500,600,700" rel="stylesheet">
+    <link rel="manifest" href="/manifest.webmanifest?v=10">
 
     <script type="application/ld+json" nonce="{{ $cspNonce ?? '' }}">
         {!! json_encode([

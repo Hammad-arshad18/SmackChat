@@ -65,3 +65,22 @@ watch(() => props.file.ref, () => { if (src.value) load(); });
         <i v-else-if="failed" class="pi pi-image" aria-hidden="true" />
     </span>
 </template>
+
+<style scoped>
+.feed-picture {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--surface-3);
+    color: var(--faint);
+}
+
+img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+</style>
