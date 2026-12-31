@@ -151,9 +151,14 @@ export function mentionsIn(text, picked) {
 
 /**
  * How long an open page waits after hearing that the feed changed. Everyone hears it at the same
- * moment, so each tab takes a time of its own, and the server is asked a little at a time.
+ * moment, so each tab takes a time of its own, and the server is asked a little at a time: the
+ * more people a company has, the longer the time they share. Never under 1.2 seconds: the server
+ * says a burst of changes once a second, and a page that looked sooner would miss the rest of it.
  */
-export const refreshDelay = (random = Math.random()) => 2000 + Math.round(random * 10000);
+export const refreshDelay = (people = Infinity, random = Math.random()) => 1200 + Math.round(random * Math.min(10000, Math.max(800, people * 40)));
+
+/** How often an open feed looks by itself: seldom while live events arrive, often when there are none. */
+export const feedPollWait = (live, hidden) => (hidden ? null : (live ? 120000 : 10000));
 
 /** Why a post cannot be sent yet, or '' when it can. A post is words, files, or both. */
 export function postBlock(files, most, hasWords = false) {
