@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\Cache;
  */
 class FeedNotices
 {
-    /** Open pages wait longer than this before they look, so what is not said twice is not missed. */
-    private const QUIET_SECONDS = 2;
+    /** Open pages wait longer than this before they look (`refreshDelay`), so what is not said twice is not missed. */
+    private const QUIET_SECONDS = 1;
 
     public function __construct(private AblyPublisher $ably, private Notices $notices) {}
 

@@ -8,7 +8,8 @@ import PostCard from '@/components/feed/PostCard.vue';
 import ScheduledPosts from '@/components/feed/ScheduledPosts.vue';
 import FeedPicture from '@/components/feed/FeedPicture.vue';
 import { openFiles } from '@/feedFiles';
-import { documentKind, feedDigest } from '@/lib/feed';
+import { documentKind, feedDigest, feedPollWait } from '@/lib/feed';
+import { realtimeConnected } from '@/realtime';
 import { useRefresh } from '@/refresh';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
@@ -53,7 +54,8 @@ async function sync() {
 
     return worked;
 }
-useRefresh('smack-feed', sync);
+// Without a live line nothing says that someone reacted or commented, so the open page looks itself.
+useRefresh('smack-feed', sync, ({ hidden }) => feedPollWait(realtimeConnected(), hidden));
 
 async function showFresh() {
     feed.showFresh();

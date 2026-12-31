@@ -152,7 +152,7 @@ function queueFeedRefresh(store, posted) {
     feedTimer = setTimeout(() => {
         feedTimer = null;
         window.dispatchEvent(new CustomEvent('smack-feed'));
-    }, refreshDelay());
+    }, refreshDelay(store.members.length || undefined));
 }
 
 function queueKeyShare(store) {
