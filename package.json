@@ -30,6 +30,7 @@
         "ably": "^2.30.0",
         "dynaura": "^0.2.2",
         "heic-to": "^1.6.7",
+        "motion-v": "^2.15.0",
         "pdfjs-dist": "^6.5.438",
         "pinia": "^4.1.0",
         "primeicons": "^8.0.2",

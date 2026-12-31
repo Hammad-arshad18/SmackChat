@@ -136,37 +136,38 @@ export const SmackPreset = definePreset(Aura, {
         },
     },
     components: {
+        // A control is a little squarer and lower than the panel it sits in: 10px in 18px.
         button: {
             root: {
-                borderRadius: '12px',
-                paddingX: '1.05rem',
-                paddingY: '0.62rem',
+                borderRadius: '10px',
+                paddingX: '0.95rem',
+                paddingY: '0.56rem',
             },
         },
         inputtext: {
             root: {
-                borderRadius: '12px',
-                paddingX: '0.9rem',
-                paddingY: '0.66rem',
+                borderRadius: '10px',
+                paddingX: '0.8rem',
+                paddingY: '0.56rem',
             },
         },
         select: {
             root: {
-                borderRadius: '12px',
-                paddingX: '0.9rem',
-                paddingY: '0.66rem',
+                borderRadius: '10px',
+                paddingX: '0.8rem',
+                paddingY: '0.56rem',
             },
         },
         multiselect: {
             root: {
-                borderRadius: '12px',
-                paddingX: '0.9rem',
-                paddingY: '0.66rem',
+                borderRadius: '10px',
+                paddingX: '0.8rem',
+                paddingY: '0.56rem',
             },
         },
         dialog: {
             root: {
-                borderRadius: '22px',
+                borderRadius: '20px',
             },
         },
         datatable: {

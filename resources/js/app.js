@@ -30,10 +30,8 @@ import InputIcon from 'primevue/inputicon';
 import InputNumber from 'primevue/inputnumber';
 import InputOtp from 'primevue/inputotp';
 import InputText from 'primevue/inputtext';
-import Knob from 'primevue/knob';
 import Menu from 'primevue/menu';
 import Message from 'primevue/message';
-import MeterGroup from 'primevue/metergroup';
 import MultiSelect from 'primevue/multiselect';
 import OverlayBadge from 'primevue/overlaybadge';
 import Password from 'primevue/password';
@@ -54,6 +52,8 @@ import ToggleButton from 'primevue/togglebutton';
 import ToggleSwitch from 'primevue/toggleswitch';
 import Toolbar from 'primevue/toolbar';
 import 'primeicons/primeicons.css';
+import '../css/v2/tokens.css';
+import '../css/v2/bits.css';
 
 import DateField from './components/DateField.vue';
 import PersonAvatar from './components/PersonAvatar.vue';
@@ -108,10 +108,8 @@ const components = {
     InputNumber,
     InputOtp,
     InputText,
-    Knob,
     Menu,
     Message,
-    MeterGroup,
     MultiSelect,
     OverlayBadge,
     Password,
@@ -145,6 +143,9 @@ scheme?.addEventListener?.('change', () => {
         ui.applyTheme();
     }
 });
+
+const stillness = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+stillness?.addEventListener?.('change', (event) => ui.setDeviceStill(event.matches));
 
 app.mount('#app');
 

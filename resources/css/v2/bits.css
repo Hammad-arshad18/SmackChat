@@ -1,0 +1,23 @@
+/*
+   Vue Bits components (resources/js/components/bits) are written with a few of Tailwind's utility
+   classes. Tailwind itself is not run for them: it makes a class of every word it finds in a file,
+   and `hidden`, `flex` and `visible` already mean something in this app. So what a bit needs is
+   written here by hand, under that bit's own class. `sr-only` is in app.css.
+
+   After `node scripts/add-vue-bit.mjs Name`, add the classes it lists below.
+*/
+
+/* BlurText */
+.blur-text {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.blur-text.cursor-pointer { cursor: pointer; }
+.blur-text .select-none { user-select: none; }
+.blur-text .inline-flex { display: inline-flex; }
+
+.blur-text .inline-block {
+    display: inline-block;
+    will-change: transform, filter, opacity;
+}

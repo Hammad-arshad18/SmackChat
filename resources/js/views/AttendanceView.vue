@@ -1,4 +1,6 @@
 <script setup>
+import UiStat from '@/components/ui/UiStat.vue';
+import UiStats from '@/components/ui/UiStats.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
@@ -504,33 +506,16 @@ function pickDay(cell) {
             </div>
         </header>
 
-        <div v-if="tab === 'overview'" class="stat-strip" :aria-busy="loading">
-            <div class="stat-card">
-                <span class="stat-icon"><i class="pi pi-clock" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.worked) }}</strong><small>Total worked</small></div>
+        <UiStats v-if="tab === 'overview'" :busy="loading">
+            <UiStat label="Total worked" :value="loading ? '–' : minutesLabel(stats.worked)" icon="pi pi-clock">
                 <Tag v-if="openToday.length && (everyone || !manager)" :value="`${openToday.length} live`" severity="success" />
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-calendar" /></span>
-                <div><strong>{{ loading ? '–' : stats.days }}</strong><small>Days with hours</small></div>
-            </div>
-            <div v-if="stats.leave" class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-calendar-minus" /></span>
-                <div><strong>{{ stats.leave }}</strong><small>{{ stats.leave === 1 ? 'Day' : 'Days' }} of leave</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon blue"><i class="pi pi-chart-line" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.average) }}</strong><small>Average day</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-hourglass" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.overtime) }}</strong><small>Overtime</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon rose"><i class="pi pi-pause" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.breaks) }}</strong><small>Break time</small></div>
-            </div>
-        </div>
+            </UiStat>
+            <UiStat label="Days with hours" :value="loading ? '–' : stats.days" icon="pi pi-calendar" tone="amber" />
+            <UiStat v-if="stats.leave" :label="`${stats.leave === 1 ? 'Day' : 'Days'} of leave`" :value="stats.leave" icon="pi pi-calendar-minus" tone="amber" />
+            <UiStat label="Average day" :value="loading ? '–' : minutesLabel(stats.average)" icon="pi pi-chart-line" tone="blue" />
+            <UiStat label="Overtime" :value="loading ? '–' : minutesLabel(stats.overtime)" icon="pi pi-hourglass" tone="amber" />
+            <UiStat label="Break time" :value="loading ? '–' : minutesLabel(stats.breaks)" icon="pi pi-pause" tone="rose" />
+        </UiStats>
 
         <Tabs v-model:value="tab" lazy class="attendance-tabs">
             <TabList>

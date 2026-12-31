@@ -50,7 +50,7 @@
     <link rel="manifest" href="/manifest.webmanifest?v=9">
 
     <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=bricolage-grotesque:400,500,600,700,800|inter:400,500,600,700" rel="stylesheet">
+    <link href="https://fonts.bunny.net/css?family=bricolage-grotesque:400,500,600,700,800|hanken-grotesk:400,500,600,700|inter:400,500,600,700" rel="stylesheet">
 
     <script type="application/ld+json" nonce="{{ $cspNonce ?? '' }}">
         {!! json_encode([

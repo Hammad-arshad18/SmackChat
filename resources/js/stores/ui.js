@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { motionMode } from '@/lib/motion';
 import { DEFAULT_RINGTONE, RINGTONES } from '@/lib/ringtone';
 
 const STORAGE_KEY = 'smack.preferences';
@@ -19,6 +20,10 @@ function prefersDark() {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
+function prefersStill() {
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
 export const useUiStore = defineStore('ui', {
     state: () => {
         const saved = readPreferences();
@@ -27,6 +32,10 @@ export const useUiStore = defineStore('ui', {
             theme: saved.theme || 'light',
             density: saved.density || 'comfortable',
             reduceMotion: Boolean(saved.reduceMotion),
+            // What the device asks for. The switch above is the person's own, in Settings.
+            deviceStill: prefersStill(),
+            // Whether the page on the screen is in the V2 look (`meta.v2` of its route).
+            v2: false,
             commandOpen: false,
             shortcutsOpen: false,
             mediaPreview: null,
@@ -44,6 +53,10 @@ export const useUiStore = defineStore('ui', {
     },
     getters: {
         isDark: (state) => (state.theme === 'system' ? prefersDark() : state.theme === 'dark'),
+        // Nothing moves by itself: ask this before starting a canvas, a loop or a timer that only decorates.
+        still: (state) => state.reduceMotion || state.deviceStill,
+        // What <MotionConfig> at the root is told.
+        motionMode: (state) => motionMode(state.reduceMotion),
     },
     actions: {
         applyTheme() {
@@ -69,6 +82,13 @@ export const useUiStore = defineStore('ui', {
             this.reduceMotion = value;
             this.save();
             this.applyTheme();
+        },
+        setDeviceStill(value) {
+            this.deviceStill = Boolean(value);
+        },
+        applySkin(v2) {
+            this.v2 = Boolean(v2);
+            document.documentElement.classList.toggle('v2', this.v2);
         },
         setPreference(key, value) {
             this.preferences[key] = value;

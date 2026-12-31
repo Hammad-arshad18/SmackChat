@@ -2,10 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
-import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import api, { errorText } from '@/api';
 import ShiftWidget from '@/components/ShiftWidget.vue';
-import { awayLabel, leftLabel } from '@/lib/leave';
+import TodayInbox from '@/components/today/TodayInbox.vue';
+import TodayLeave from '@/components/today/TodayLeave.vue';
+import TodayNext from '@/components/today/TodayNext.vue';
+import TodayPulse from '@/components/today/TodayPulse.vue';
+import TodayWeek from '@/components/today/TodayWeek.vue';
+import UiPageHead from '@/components/ui/UiPageHead.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
@@ -19,7 +23,6 @@ import {
     isAttendanceOffDay,
     shiftTotals,
     startOfWeek,
-    timeAgo,
     wallClockLabel,
     workPortions,
 } from '@/time';
@@ -199,10 +202,8 @@ const summary = computed(() => {
     return `A fresh ${formatFullDay()}. Check in when you are ready, or catch up on what the team is doing.`;
 });
 
-const meterValue = computed(() => [
-    { label: 'Worked', value: weekMinutes.value, color: '#0e7c66' },
-    { label: 'Target', value: Math.max(0, expectedWeekMinutes.value - weekMinutes.value), color: '#e4dfd2' },
-]);
+// How high a standard day reaches in the week's chart, whose tallest bar is the longest day.
+const standardShare = computed(() => Math.round((standardMinutes.value / weekMax.value) * 100));
 
 const officeWindow = computed(() => {
     if (!office.workspace) return '';
@@ -219,8 +220,6 @@ async function loadBalances() {
     const { data } = await api.get(`/workspaces/${office.slug}/leave/balances`);
     balances.value = data.balances;
 }
-
-const share = (row) => Math.max(0, Math.min(100, (row.remaining / (row.quota + row.carried || 1)) * 100));
 
 // Approved leave takes hours off this week's target, and days off the balance.
 const leaveChanged = () => Promise.all([loadSchedule(), loadBalances()]).catch(() => {});
@@ -259,20 +258,15 @@ async function startDm(person) {
 
 <template>
     <div class="page today-page">
-        <header class="today-head">
-            <div>
-                <p class="eyebrow">{{ formatFullDay() }} <span class="dot-sep">·</span> {{ officeWindow }}</p>
-                <h1 class="display-title">{{ greeting() }}, {{ firstName }} <span class="title-spark">✦</span></h1>
-                <p class="lede">{{ summary }}</p>
-            </div>
-            <div class="today-actions">
-                <Button :label="office.can('people.invite') ? 'Invite someone' : 'People'" :icon="office.can('people.invite') ? 'pi pi-user-plus' : 'pi pi-users'" severity="secondary" outlined @click="router.push(`/w/${office.slug}/members`)" />
-                <Button label="Open attendance" icon="pi pi-arrow-up-right" @click="router.push(`/w/${office.slug}/attendance`)" />
-            </div>
-        </header>
+        <UiPageHead :lead="summary">
+            <template #meta>{{ formatFullDay() }} <span class="dot-sep">·</span> {{ officeWindow }}</template>
+            <template #title>{{ greeting() }}, {{ firstName }} <span class="title-spark" aria-hidden="true">✦</span></template>
+            <Button :label="office.can('people.invite') ? 'Invite someone' : 'People'" :icon="office.can('people.invite') ? 'pi pi-user-plus' : 'pi pi-users'" severity="secondary" outlined @click="router.push(`/w/${office.slug}/members`)" />
+            <Button label="Open attendance" icon="pi pi-arrow-up-right" @click="router.push(`/w/${office.slug}/attendance`)" />
+        </UiPageHead>
 
         <div v-if="loading" class="bento">
-            <Skeleton v-for="index in 5" :key="index" height="16rem" border-radius="24px" class="bento-card" />
+            <Skeleton v-for="index in 5" :key="index" height="16rem" border-radius="18px" class="bento-card" />
         </div>
 
         <div v-else class="bento">
@@ -280,149 +274,97 @@ async function startDm(person) {
                 <ShiftWidget variant="hero" />
             </section>
 
-            <section class="bento-card pulse-card">
-                <header class="card-head">
-                    <div>
-                        <p class="card-kicker">Team pulse</p>
-                        <h2>{{ online.length }} online now</h2>
-                    </div>
-                    <RouterLink :to="`/w/${office.slug}/members`" class="text-link">Directory <i class="pi pi-arrow-right" /></RouterLink>
-                </header>
-                <div v-if="online.length" class="pulse-list">
-                    <button v-for="person in online.slice(0, 5)" :key="person.id" type="button" class="pulse-row" @click="startDm(person)">
-                        <span class="presence-avatar online">
-                            <PersonAvatar :person="person" />
-                        </span>
-                        <span>
-                            <strong>{{ person.name }}</strong>
-                            <small>{{ person.status_text || person.title || 'Available' }}</small>
-                        </span>
-                        <i class="pi pi-send" />
-                    </button>
-                </div>
-                <div v-else class="empty-mini">
-                    <i class="pi pi-moon" />
-                    <p>The floor is quiet. Everyone is away right now.</p>
-                </div>
-                <RouterLink v-if="onLeave.length" :to="`/w/${office.slug}/leave`" class="pulse-leave">
-                    <i class="pi pi-calendar-minus" />
-                    <span>
-                        <template v-if="onLeave.length === 1">{{ onLeave[0].name }} is on leave · {{ awayLabel(onLeave[0].on_leave) }}</template>
-                        <template v-else>{{ onLeave.length }} people are on leave today</template>
-                    </span>
-                </RouterLink>
-                <div v-if="others.length > online.length" class="pulse-more">
-                    + {{ others.length - online.length }} offline teammate{{ others.length - online.length === 1 ? '' : 's' }}
-                </div>
-            </section>
+            <TodayPulse class="bento-card pulse-card" :online="online" :on-leave="onLeave" :others="others" :slug="office.slug" @message="startDm" />
 
-            <section class="bento-card catchup-card">
-                <header class="card-head">
-                    <div>
-                        <p class="card-kicker">Needs you</p>
-                        <h2>{{ totalUnread ? `${totalUnread} unread message${totalUnread === 1 ? '' : 's'}` : 'Inbox zero' }}</h2>
-                    </div>
-                    <Button v-if="totalUnread" label="Mark all read" link size="small" @click="office.markAllRead()" />
-                </header>
-                <ApprovalsHint :count="office.approvals.waiting" />
-                <div v-if="catchUp.length" class="catchup-list">
-                    <button v-for="channel in catchUp.slice(0, 4)" :key="channel.id" type="button" class="catchup-row" @click="open(channel.slug)">
-                        <span class="conv-icon" :class="`type-${channel.type}`">
-                            <i :class="channel.type === 'dm' ? 'pi pi-user' : channel.type === 'private' ? 'pi pi-lock' : 'pi pi-hashtag'" />
-                        </span>
-                        <span class="catchup-copy">
-                            <span>
-                                <strong>{{ channel.label }}</strong>
-                                <time>{{ timeAgo(channel.last_at) }}</time>
-                            </span>
-                            <small>{{ channel.excerpt || 'New messages' }}</small>
-                        </span>
-                        <span class="unread-count">{{ channel.unread }}</span>
-                    </button>
-                </div>
-                <div v-else class="empty-mini">
-                    <i class="pi pi-check-circle" />
-                    <p>Everything is read. Start a conversation or check in on a teammate.</p>
-                </div>
-            </section>
+            <TodayInbox class="bento-card catchup-card" :unread="totalUnread" :channels="catchUp" :waiting="office.approvals.waiting" @open="open" @read="office.markAllRead()" />
 
-            <section class="bento-card week-card">
-                <header class="card-head">
-                    <div>
-                        <p class="card-kicker">This week</p>
-                        <h2>{{ minutesLabel(weekMinutes) }} <span class="muted">/ {{ minutesLabel(expectedWeekMinutes) }}</span></h2>
-                    </div>
-                    <Tag :value="`${weekProgress}%`" severity="success" />
-                </header>
-                <MeterGroup :value="meterValue" :max="expectedWeekMinutes" :label-position="'start'" class="week-meter" />
-                <div class="week-chart">
-                    <div v-for="bar in weekBars" :key="bar.label" class="week-bar-wrap" v-tooltip.top="`${bar.label} · ${minutesLabel(bar.minutes)}`">
-                        <div class="week-bar-track">
-                            <span class="week-bar" :class="{ today: bar.isToday, filled: bar.minutes > 0 }" :style="{ height: `${bar.height}%` }" />
-                        </div>
-                        <span class="week-bar-label" :class="{ today: bar.isToday }">{{ bar.label }}</span>
-                        <span class="week-bar-number">{{ bar.number }}</span>
-                    </div>
-                </div>
-                <div class="week-foot">
-                    <span><strong>{{ weekDaysWorked }}</strong> day{{ weekDaysWorked === 1 ? '' : 's' }} with hours</span>
-                    <span><strong>{{ minutesLabel(weekOvertime) }}</strong> overtime</span>
-                    <span><strong>{{ minutesLabel(monthMinutes) }}</strong> this month</span>
-                    <button type="button" class="text-link" @click="router.push(`/w/${office.slug}/attendance`)">Attendance <i class="pi pi-arrow-right" /></button>
-                </div>
-            </section>
+            <TodayWeek
+                class="bento-card week-card"
+                :bars="weekBars"
+                :worked="weekMinutes"
+                :expected="expectedWeekMinutes"
+                :progress="weekProgress"
+                :standard="standardShare"
+                :days="weekDaysWorked"
+                :overtime="weekOvertime"
+                :month="monthMinutes"
+                :slug="office.slug"
+            />
 
-            <section class="bento-card next-card">
-                <header class="card-head">
-                    <div>
-                        <p class="card-kicker">Next up</p>
-                        <h2>{{ schedule?.today?.office_open ? 'Office open today' : 'No office hours today' }}</h2>
-                    </div>
-                    <RouterLink :to="`/w/${office.slug}/hours`" class="icon-btn ghost" aria-label="Edit schedule"><i class="pi pi-pencil" /></RouterLink>
-                </header>
-                <div class="next-list">
-                    <div class="next-row">
-                        <span class="next-icon"><i class="pi pi-clock" /></span>
-                        <span><strong>{{ officeWindow }}</strong><small>Working window</small></span>
-                    </div>
-                    <div class="next-row">
-                        <span class="next-icon"><i class="pi pi-building" /></span>
-                        <span>
-                            <strong>{{ schedule?.today?.office_open ? 'Open now' : 'Closed' }}</strong>
-                            <small>{{ schedule?.today?.holiday || (schedule?.today?.non_working_day ? 'Outside the working week' : 'Standard week') }}</small>
-                        </span>
-                    </div>
-                    <div class="next-row">
-                        <span class="next-icon accent"><i class="pi pi-sun" /></span>
-                        <span>
-                            <strong>{{ nextHoliday ? nextHoliday.name : 'No holiday scheduled' }}</strong>
-                            <small>{{ nextHoliday ? formatFullDay(nextHoliday.date) : 'Add one in the schedule' }}</small>
-                        </span>
-                    </div>
-                </div>
-                <div class="next-actions">
-                    <Button label="People" icon="pi pi-users" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/members`)" />
-                    <Button label="Schedule" icon="pi pi-calendar" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/hours`)" />
-                </div>
-            </section>
+            <TodayNext class="bento-card next-card" :hours="officeWindow" :today="schedule?.today" :holiday="nextHoliday" :slug="office.slug" />
 
-            <section v-if="balances.length" class="bento-card leave-card">
-                <header class="card-head">
-                    <div>
-                        <p class="card-kicker">Your leave</p>
-                        <h2>What you have left this year</h2>
-                    </div>
-                    <RouterLink :to="`/w/${office.slug}/leave`" class="text-link">Ask for leave <i class="pi pi-arrow-right" /></RouterLink>
-                </header>
-                <ul class="leave-left">
-                    <li v-for="row in balances" :key="row.type_id">
-                        <span>{{ row.name }}</span>
-                        <strong>{{ leftLabel(row) }}</strong>
-                        <span v-if="row.remaining !== null" class="leave-bar" aria-hidden="true"><span :style="{ width: `${share(row)}%` }" /></span>
-                        <small>{{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} waiting for an answer</template></small>
-                    </li>
-                </ul>
-            </section>
+            <TodayLeave v-if="balances.length" class="bento-card leave-card" :balances="balances" :slug="office.slug" />
         </div>
     </div>
 </template>
+
+<style scoped>
+/* The spark after the greeting is the one piece of colour of the page head. */
+.title-spark {
+    color: var(--accent);
+    font-size: 0.58em;
+    vertical-align: 0.35em;
+}
+
+.bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.bento-card {
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 1px 0 rgba(23, 30, 42, 0.03);
+}
+
+/* The clock is the one dark card: the day, on the ground of the sidebar. Its own styles are with ShiftWidget, in app.css. */
+.hero-shift-card {
+    position: relative;
+    grid-column: span 7;
+    overflow: hidden;
+    border-color: #232b36;
+    background:
+        radial-gradient(90% 120% at 100% 0%, rgba(44, 201, 168, 0.2), transparent 55%),
+        radial-gradient(80% 100% at 0% 100%, rgba(215, 241, 113, 0.07), transparent 50%),
+        linear-gradient(145deg, #121820 0%, #0a0f14 100%);
+    color: #f4f2ea;
+}
+
+.pulse-card { grid-column: span 5; }
+.catchup-card { grid-column: span 5; }
+.week-card { grid-column: span 4; }
+.next-card { grid-column: span 3; }
+.leave-card { grid-column: 1 / -1; }
+
+@media (max-width: 1240px) {
+    .hero-shift-card { grid-column: span 8; }
+    .pulse-card { grid-column: span 4; }
+    .catchup-card { grid-column: span 6; }
+    .week-card { grid-column: span 6; }
+    .next-card { grid-column: span 12; }
+}
+
+@media (max-width: 860px) {
+    .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .hero-shift-card,
+    .pulse-card,
+    .catchup-card,
+    .week-card,
+    .next-card { grid-column: span 2; }
+}
+
+@media (max-width: 700px) {
+    .bento { grid-template-columns: minmax(0, 1fr); }
+
+    .hero-shift-card,
+    .pulse-card,
+    .catchup-card,
+    .week-card,
+    .next-card { grid-column: span 1; }
+}
+</style>

@@ -3,14 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import BellPanel from '@/components/BellPanel.vue';
 import BrandMark from '@/components/BrandMark.vue';
 import ChannelPosting from '@/components/ChannelPosting.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
 import AssistantFloat from '@/components/AssistantFloat.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
-import { ASSISTANT } from '@/lib/assistant';
+import TopBar from '@/components/frame/TopBar.vue';
+import { isAnotherPage } from '@/lib/frame';
+import { TIME } from '@/lib/motion';
 import { noticeKind } from '@/lib/notices';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
@@ -45,8 +46,7 @@ const permissionsOpen = ref(false);
 const agentOpen = ref(false);
 const permissionsBusy = ref(false);
 const busy = ref(false);
-const notifications = ref(null);
-const quickMenu = ref(null);
+const stage = ref(null);
 const blankChannel = () => ({ name: '', description: '', private: false, member_ids: [], posting: 'everyone', poster_ids: [] });
 const channelForm = ref(blankChannel());
 const dmUser = ref(null);
@@ -55,7 +55,6 @@ const workspaceForm = ref({ name: '', timezone: Intl.DateTimeFormat().resolvedOp
 const heartbeat = createPoll(() => api.post('/heartbeat'), () => 120000);
 let permissionsAsked = false;
 
-const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
 const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
 // A new view for every conversation. One that is reused shows the last chat under the next one's name.
 const conversation = computed(() => {
@@ -63,49 +62,6 @@ const conversation = computed(() => {
     // The assistant's own conversations share one view: an answer arrives while its address changes.
     return route.meta.assistant ? `${route.params.slug}/assistant` : undefined;
 });
-const currentChannel = computed(() => office.channels.find((item) => item.slug === route.params.channel));
-const pageTitle = computed(() => {
-    if (route.params.channel) {
-        return currentChannel.value?.label || 'Conversation';
-    }
-
-    if (route.path.endsWith('/attendance')) return 'Attendance';
-    if (route.path.endsWith('/leave')) return 'Leave';
-    if (route.path.endsWith('/approvals')) return 'Approvals';
-    if (route.meta.payroll) return 'Payroll';
-    if (route.params.pass) return 'Gate pass';
-    if (route.params.asset) return 'Asset';
-    if (route.path.endsWith('/assets')) return 'Assets';
-    if (route.meta.supplies) return 'Supplies';
-    if (route.meta.feed) return 'Feed';
-    if (route.meta.hr) return 'HR';
-    if (route.meta.recruitment) return 'Recruitment';
-    if (route.path.endsWith('/hours')) return 'Schedule';
-    if (route.path.endsWith('/members')) return 'People';
-    if (route.path.endsWith('/members/access')) return 'Access';
-    if (route.params.person) return 'Employee';
-    if (route.meta.assistant) return ASSISTANT;
-    if (route.path.endsWith('/billing')) return 'Plans';
-    if (route.path.endsWith('/settings')) return 'Settings';
-
-    return 'Today';
-});
-const pageKicker = computed(() => (route.params.channel ? (currentChannel.value?.type === 'dm' ? 'Direct message' : 'Channel') : 'Workspace'));
-const shiftLabel = computed(() => ({
-    idle: 'Not checked in',
-    open: 'On the clock',
-    on_break: 'On a break',
-    completed: 'Day complete',
-}[office.today?.status || 'idle']));
-const shiftState = computed(() => office.today?.status || 'idle');
-const quickItems = computed(() => [
-    { label: 'New channel', icon: 'pi pi-hashtag', command: () => { channelOpen.value = true; } },
-    { label: 'New direct message', icon: 'pi pi-send', command: () => { dmOpen.value = true; } },
-    { label: 'Invite someone', icon: 'pi pi-user-plus', command: () => router.push(`/w/${office.slug}/members`) },
-    { separator: true },
-    { label: 'Workspace settings', icon: 'pi pi-cog', command: () => router.push(`/w/${office.slug}/settings`) },
-]);
-
 const unreachable = ref(false);
 const retrying = ref(false);
 let retryTimer = null;
@@ -241,7 +197,15 @@ watch(offLimits, (blocked) => {
 
 watch(() => route.fullPath, () => {
     navOpen.value = false;
-    notifications.value?.hide?.();
+});
+
+/**
+ * How a page arrives: it fades in, shortly. Only its opacity changes: anything that moved the stage
+ * would move the thread too, which covers the screen on a phone from inside it.
+ */
+watch(() => route.path, (path, before) => {
+    if (ui.still || !isAnotherPage({ path }, { path: before })) return;
+    stage.value?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: TIME.base * 1000, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 });
 
 watch(() => office.totalUnread, (total) => {
@@ -261,7 +225,6 @@ onBeforeUnmount(() => {
     office.reset();
 });
 
-const bellCount = computed(() => office.totalUnread + notices.unread);
 // Its page is open, so it is read. Also for one that came while the page was open.
 function readOpenPage() {
     if (notices.unread && document.hasFocus()) notices.opened(route.path);
@@ -466,16 +429,6 @@ async function createWorkspace() {
     }
 }
 
-async function markAllRead() {
-    try {
-        await Promise.all([office.totalUnread ? office.markAllRead() : null, notices.read()]);
-        notifications.value?.hide?.();
-        toast.add({ severity: 'success', summary: 'All caught up', life: 2000 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Read state', detail: errorText(error), life: 3000 });
-    }
-}
-
 const locationMissing = computed(() => office.needsLocation && ['prompt', 'denied'].includes(locationState.value));
 const alertsMissing = computed(() => !pushActive.value);
 const showAlertBanner = computed(() => ready.value && (alertsMissing.value || locationMissing.value));
@@ -578,17 +531,6 @@ async function allowPermissions() {
 function skipPermissions() {
     permissionsOpen.value = false;
 }
-
-function openNotifications(event) {
-    notifications.value.toggle(event);
-    if (!pushActive.value) {
-        ensurePush({ prompt: true }).then((ok) => {
-            if (ok) {
-                ui.setPreference('desktopNotifications', true);
-            }
-        });
-    }
-}
 </script>
 
 <template>
@@ -607,50 +549,9 @@ function openNotifications(event) {
                 <i :class="locationMissing && !alertsMissing ? 'pi pi-map-marker' : 'pi pi-bell'" />
                 <span>{{ alertBannerText }}</span>
             </button>
-            <header class="topbar">
-                <div class="topbar-left">
-                    <Button icon="pi pi-bars" text rounded class="mobile-menu" aria-label="Open navigation" @click="navOpen = true" />
-                    <div class="crumbs">
-                        <span>{{ office.workspace.name }}</span>
-                        <i class="pi pi-angle-right" />
-                        <strong>{{ pageTitle }}</strong>
-                        <span class="crumb-type">{{ pageKicker }}</span>
-                    </div>
-                </div>
+            <TopBar @menu="navOpen = true" @channel="channelOpen = true" @dm="dmOpen = true" />
 
-                <button type="button" class="top-search" @click="ui.openCommand()">
-                    <i class="pi pi-search" />
-                    <span>Search messages, people, actions…</span>
-                    <kbd>⌘K</kbd>
-                </button>
-
-                <div class="top-actions">
-                    <RouterLink :to="`/w/${office.slug}/attendance`" class="shift-pill" :class="`state-${shiftState}`">
-                        <span class="live-dot" :class="{ pulsing: shiftState === 'open' || shiftState === 'on_break' }" />
-                        <span>{{ shiftLabel }}</span>
-                        <em v-if="office.today?.work_label && shiftState === 'completed'">{{ office.today.work_label }}</em>
-                    </RouterLink>
-
-                    <OverlayBadge v-if="bellCount" :value="bellCount" severity="danger" class="notify-badge">
-                        <Button icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
-                    </OverlayBadge>
-                    <Button v-else icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
-
-                    <Button
-                        :icon="ui.isDark ? 'pi pi-sun' : 'pi pi-moon'"
-                        text
-                        rounded
-                        class="theme-toggle"
-                        aria-label="Toggle theme"
-                        @click="ui.toggleTheme()"
-                    />
-
-                    <Button icon="pi pi-plus" rounded aria-label="Create" @click="quickMenu.toggle($event)" />
-                    <Menu ref="quickMenu" :model="quickItems" popup />
-                </div>
-            </header>
-
-            <main class="app-stage">
+            <main ref="stage" class="app-stage">
                 <RouterView v-if="!offLimits" v-slot="{ Component }">
                     <component :is="Component" :key="conversation" />
                 </RouterView>
@@ -667,10 +568,6 @@ function openNotifications(event) {
                 />
             </template>
         </Drawer>
-
-        <Popover ref="notifications">
-            <BellPanel @close="notifications?.hide?.()" @read="markAllRead" />
-        </Popover>
 
         <Dialog v-model:visible="channelOpen" modal :style="{ width: '30rem' }" class="smack-dialog">
             <template #header>

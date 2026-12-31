@@ -1,4 +1,7 @@
 <script setup>
+import UiDateLeaf from '@/components/ui/UiDateLeaf.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiPageHead from '@/components/ui/UiPageHead.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
@@ -95,21 +98,15 @@ function cancel(row) {
 
 <template>
     <div class="page leave-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Leave <span class="dot-sep">·</span> {{ year }}</p>
-                <h1 class="display-title">Time off</h1>
-                <p class="lede">What you have left, what you asked for, and who is away.</p>
+        <UiPageHead title="Time off" lead="What you have left, what you asked for, and who is away.">
+            <template #meta>Leave <span class="dot-sep">·</span> {{ year }}</template>
+            <div class="month-switcher">
+                <Button icon="pi pi-chevron-left" text rounded aria-label="Previous year" @click="year -= 1" />
+                <button type="button" class="month-label" @click="year = thisYear">{{ year }}</button>
+                <Button icon="pi pi-chevron-right" text rounded aria-label="Next year" :disabled="year > thisYear" @click="year += 1" />
             </div>
-            <div class="page-tools">
-                <div class="month-switcher">
-                    <Button icon="pi pi-chevron-left" text rounded aria-label="Previous year" @click="year -= 1" />
-                    <button type="button" class="month-label" @click="year = thisYear">{{ year }}</button>
-                    <Button icon="pi pi-chevron-right" text rounded aria-label="Next year" :disabled="year > thisYear" @click="year += 1" />
-                </div>
-                <Button label="Ask for leave" icon="pi pi-plus" :disabled="!data?.types.length" @click="asking = true" />
-            </div>
-        </header>
+            <Button label="Ask for leave" icon="pi pi-plus" :disabled="!data?.types.length" @click="asking = true" />
+        </UiPageHead>
 
         <section v-if="failed" class="panel">
             <p>{{ failed }}</p>
@@ -151,6 +148,7 @@ function cancel(row) {
                         </header>
                         <ul v-if="data.mine.length" class="leave-list">
                             <li v-for="row in data.mine" :key="row.id">
+                                <UiDateLeaf :date="row.start_date" :now="row.status === 'approved' && row.start_date <= today && row.end_date >= today" />
                                 <div class="setting-copy">
                                     <strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}</strong>
                                     <small>{{ [row.type, detail(row)].filter(Boolean).join(' · ') }}</small>
@@ -159,7 +157,7 @@ function cancel(row) {
                                 <Button v-if="row.can_cancel" :aria-label="`${row.status === 'pending' ? 'Withdraw' : 'Cancel'} ${leaveDates(row.start_date, row.end_date, row.half)}`" :label="row.status === 'pending' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" text @click="cancel(row)" />
                             </li>
                         </ul>
-                        <div v-else class="empty-mini"><i class="pi pi-calendar" /><p>You have not asked for leave in {{ year }}.</p></div>
+                        <UiEmpty v-else icon="pi pi-calendar">You have not asked for leave in {{ year }}.</UiEmpty>
                     </section>
                 </div>
 
@@ -177,7 +175,7 @@ function cancel(row) {
                             <Tag v-if="row.from <= today" value="Today" severity="info" />
                         </li>
                     </ul>
-                    <div v-else class="empty-mini"><i class="pi pi-users" /><p>Nobody has leave coming up.</p></div>
+                    <UiEmpty v-else icon="pi pi-users">Nobody has leave coming up.</UiEmpty>
                 </section>
             </div>
 

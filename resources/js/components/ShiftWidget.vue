@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useToast } from '@/toast';
 import { errorText } from '@/api';
+import DayDial from '@/components/ui/DayDial.vue';
+import { clockMinutes, dayOf, minutesInZone } from '@/lib/dayDial';
 import { placeNeeds } from '@/lib/place';
 import { useOfficeStore } from '@/stores/office';
 import { formatClock, isAttendanceOffDay, minutesLabel, shiftTotals, durationClock, wallClockLabel, workPortions } from '@/time';
@@ -106,6 +108,16 @@ const eventLabel = computed(() => ({
 }));
 const events = computed(() => (office.today?.events || []).slice().sort((a, b) => new Date(a.happened_at) - new Date(b.happened_at)));
 
+/* The day on the dial of the big card: the hours of the office and this person's punches, all by the company's clock. */
+const zone = computed(() => office.workspace?.timezone);
+const dialNow = computed(() => minutesInZone(new Date(tick.value), zone.value));
+const dialDay = computed(() => dayOf({
+    start: clockMinutes(office.workspace?.work_start),
+    end: clockMinutes(office.workspace?.work_end),
+    now: dialNow.value,
+    punches: events.value.map((event) => ({ type: event.type, at: minutesInZone(new Date(event.happened_at), zone.value) })),
+}));
+
 onMounted(() => {
     timer = setInterval(() => { tick.value = Date.now(); }, 1000);
 });
@@ -157,15 +169,17 @@ async function punch(action) {
                 <p class="shift-detail">{{ stateDetail }}</p>
                 <Tag v-if="overtimeMinutes > 0" class="shift-ot" severity="warn" :value="`Overtime ${minutesLabel(overtimeMinutes)}`" icon="pi pi-hourglass" />
             </div>
-            <Knob
+            <DayDial
                 v-if="variant === 'hero'"
-                :model-value="progress"
-                :size="112"
-                :stroke-width="9"
-                readonly
-                :value-template="() => `${progress}%`"
-                class="shift-knob"
-            />
+                :now="dialNow"
+                :day="dialDay"
+                :label="`${progress}% of today's ${minutesLabel(standardMinutes)}. ${stateLabel}.`"
+                compact
+                class="shift-dial"
+            >
+                <strong>{{ progress }}%</strong>
+                <span>of {{ minutesLabel(standardMinutes) }}</span>
+            </DayDial>
         </header>
 
         <div v-if="variant === 'hero'" class="shift-progress">

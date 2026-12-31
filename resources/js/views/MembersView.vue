@@ -1,4 +1,7 @@
 <script setup>
+import PersonCard from '@/components/people/PersonCard.vue';
+import UiStat from '@/components/ui/UiStat.vue';
+import UiStats from '@/components/ui/UiStats.vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
@@ -8,11 +11,10 @@ import AccessSwitches from '@/components/AccessSwitches.vue';
 import MachineAccess from '@/components/MachineAccess.vue';
 import QrDialog from '@/components/QrDialog.vue';
 import { EMPLOYMENT_TYPES, expiryOf, labelOf, shortDay } from '@/lib/employees';
-import { awayLabel } from '@/lib/leave';
 import { permissionLabel, permissionsFor } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { formatFullDay, isoDate, timeAgo } from '@/time';
+import { formatFullDay } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
@@ -441,24 +443,12 @@ function revoke(invite) {
             </div>
         </header>
 
-        <div class="stat-strip">
-            <div class="stat-card">
-                <span class="stat-icon"><i class="pi pi-users" /></span>
-                <div><strong>{{ stats.seats }}</strong><small>Seats in workspace</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon green"><i class="pi pi-circle-fill" /></span>
-                <div><strong>{{ stats.online }}</strong><small>Online right now</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-shield" /></span>
-                <div><strong>{{ stats.admins }}</strong><small>Owner and admins</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon blue"><i class="pi pi-envelope" /></span>
-                <div><strong>{{ stats.pending }}</strong><small>Pending invites</small></div>
-            </div>
-        </div>
+        <UiStats>
+            <UiStat label="Seats in workspace" :value="stats.seats" icon="pi pi-users" />
+            <UiStat label="Online right now" :value="stats.online" icon="pi pi-circle-fill" tone="green" />
+            <UiStat label="Owner and admins" :value="stats.admins" icon="pi pi-shield" tone="amber" />
+            <UiStat label="Pending invites" :value="stats.pending" icon="pi pi-envelope" tone="blue" />
+        </UiStats>
 
         <section class="panel directory-panel">
             <header class="directory-tools">
@@ -510,53 +500,16 @@ function revoke(invite) {
             </DataTable>
 
             <div v-else class="people-grid">
-                <article
+                <PersonCard
                     v-for="person in filteredMembers"
                     :key="person.id"
-                    class="person-card"
-                    :class="{ me: person.id === auth.user.id }"
-                >
-                    <div class="person-top">
-                        <span class="presence-avatar" :class="{ online: isPersonOnline(person) }">
-                            <PersonAvatar :person="person" size="large" />
-                        </span>
-                        <div class="person-copy">
-                            <strong>{{ person.name }} <span v-if="person.id === auth.user.id" class="you-tag">you</span></strong>
-                            <small>{{ person.title || person.email }}</small>
-                        </div>
-                        <Tag v-if="person.access_revoked" value="No access" icon="pi pi-lock" severity="danger" />
-                        <Tag
-                            v-else
-                            :value="extraAccess(person).length ? `${person.role} +${extraAccess(person).length}` : person.role"
-                            :severity="roleSeverity(person.role)"
-                            v-tooltip.top="extraAccess(person).map(permissionLabel).join(', ')"
-                        />
-                    </div>
-
-                    <p class="person-status">
-                        <span class="status-dot" :class="{ online: isPersonOnline(person) }" />
-                        <span v-if="person.on_leave" class="person-away">On leave · {{ awayLabel(person.on_leave) }}</span>
-                        <template v-else>{{ person.status_text || (isPersonOnline(person) ? 'Online now' : person.last_seen_at ? `Last seen ${timeAgo(person.last_seen_at)}` : 'Away') }}</template>
-                    </p>
-
-                    <div class="person-foot">
-                        <span class="person-joined">Joined {{ person.joined_at ? shortDay(isoDate(new Date(person.joined_at))) : 'recently' }}</span>
-                        <div>
-                            <Button
-                                v-if="person.id !== auth.user.id"
-                                icon="pi pi-send"
-                                text
-                                rounded
-                                size="small"
-                                aria-label="Send direct message"
-                                v-tooltip.top="'Message'"
-                                @click="startDm(person)"
-                            />
-                            <Button v-else label="My details" icon="pi pi-id-card" severity="secondary" outlined rounded size="small" class="person-mine" @click="openRecord(person)" />
-                            <Button icon="pi pi-ellipsis-h" text rounded size="small" aria-label="Person details" @click="openPerson(person)" />
-                        </div>
-                    </div>
-                </article>
+                    :person="person"
+                    :me="person.id === auth.user.id"
+                    :online="isPersonOnline(person)"
+                    @message="startDm(person)"
+                    @record="openRecord(person)"
+                    @details="openPerson(person)"
+                />
                 <div v-if="!filteredMembers.length" class="empty-state">
                     <i class="pi pi-users" />
                     <h2>No people match</h2>
