@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
+import { turnOver } from '@/colorTheme';
 import { unsentCount } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -18,7 +19,8 @@ const menu = ref(null);
 
 const items = computed(() => [
     { label: 'Profile and settings', icon: 'pi pi-user', command: () => router.push(`/w/${office.slug}/settings`) },
-    { label: ui.isDark ? 'Light theme' : 'Dark theme', icon: ui.isDark ? 'pi pi-sun' : 'pi pi-moon', command: () => ui.toggleTheme() },
+    { label: ui.isDark ? 'Light theme' : 'Dark theme', icon: ui.isDark ? 'pi pi-sun' : 'pi pi-moon', command: ({ originalEvent }) => turnOver(originalEvent, () => ui.toggleTheme()) },
+    { label: 'Theme and colours', icon: 'pi pi-palette', command: () => { ui.themeOpen = true; } },
     { label: 'Arrange menu', icon: 'pi pi-sort-alt', command: () => emit('arrange') },
     { label: 'Keyboard shortcuts', icon: 'pi pi-key', command: () => emit('shortcuts') },
     { separator: true },

@@ -63,8 +63,6 @@ const says = (row) => [
 </template>
 
 <style scoped>
-.plain-table :is(th, td):first-child { padding-left: var(--edge); }
-.plain-table :is(th, td):last-child { padding-right: var(--edge); }
 tbody th { font-weight: 500; }
 .left { font-weight: 600; white-space: nowrap; }
 /* A day is as wide in every row, so a longer row is more leave. */
@@ -77,7 +75,7 @@ tbody th { font-weight: 500; }
     height: 14px;
     overflow: hidden;
     background: var(--bar-track);
-    mask: linear-gradient(90deg, #000 calc(100% - 3px), transparent 0) 0 0 / calc(100% / var(--days)) 100%;
+    mask: linear-gradient(90deg, #000 calc(100% - min(3px, 34%)), transparent 0) 0 0 / calc(100% / var(--days)) 100%;
 }
 
 .track i { flex: none; background: var(--leave); }
@@ -94,6 +92,7 @@ small {
 @media (max-width: 700px) {
     .wide { display: none; }
     small { display: block; }
-    .share { width: 22%; }
+    .share { width: 24%; padding-inline: 8px !important; }
+    .track { width: 100%; }
 }
 </style>

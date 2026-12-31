@@ -56,7 +56,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 
 - An amount, a bank detail, a reason or a note is in an encrypted column, and never in a log, the audit log, a push, a live event or a URL. The audit log says what changed and for whom.
 - Money is a whole number (`Money`). No floats for an amount, and no adding up in SQL.
-- What a payslip comes to is worked out in `PayrollCalculator` only. The PDF, the screens and the files show its lines; they do not calculate.
+- What a payslip comes to is worked out in `PayrollCalculator` only. The PDF, the screens and the files show its lines; they do not calculate. One thing they may do is add up lines as they are, to put them side by side: `slipParts` and `slipColumns` in `lib/payroll.js` (tested), for a payslip and for the Basic, Additions and Deductions of a payroll. Never a net pay, a gross pay, a tax or a cost: those are the server's. "Deductions" there has unpaid time and loans in it, and in Reports it has not, so say what is in it wherever it is shown, and never compare the two.
 - Make a deduction smaller or remove one only through `Deductions`, with a reason and the approval of someone else. A row of `payroll_adjustments` is decided on once and never deleted, and a line of a payslip is never overwritten. Do not let `one_person` or `payroll.manage` stand for that approval, and never let one let go of more than the amount that was approved.
 - What `PayrollPresenter::deduction` gives is read by people who may not see payroll: no salary, no net pay and no other line.
 - Never work out an approved payroll again or change its payslips. A mistake is put right in the next one.
@@ -79,7 +79,7 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 
 ## Approvals and notifications
 
-- Decisions of every kind are on the Approvals page. Do not add a "waiting for you" list to another page: link there with `ApprovalsHint.vue`.
+- Decisions of every kind are on the Approvals page. Today shows the first few of them (`TodayDecisions.vue`), from the same `GET /approvals`, with the same dialogs and a link to all. Do not add a "waiting for you" list to any other page: link there with `ApprovalsHint.vue`.
 - Tell people something through `Notices::send`, never by calling a push notifier or Ably directly, or the bell and the live pop-up miss it. When a request is decided or taken back, call `settled` for its tag.
 - A notice is words from `PushPayloads`: no amount, reason, note or item. It goes on the person's own channel, never on the workspace's events channel.
 

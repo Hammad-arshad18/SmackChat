@@ -45,8 +45,8 @@ const shift = useShift();
     height: 40px;
     padding: 4px;
     border-radius: 20px;
-    background: radial-gradient(120% 200% at 0% -40%, rgba(64, 214, 160, 0.42), transparent 60%), var(--pine);
-    box-shadow: inset 0 0 0 1px var(--pine-line), 0 8px 20px -10px rgba(4, 50, 36, 0.7);
+    background: radial-gradient(120% 200% at 0% -40%, var(--flare), transparent 60%), var(--pine);
+    box-shadow: inset 0 0 0 1px var(--pine-line), var(--rest-pine);
     color: var(--pine-ink);
 }
 
@@ -64,7 +64,7 @@ const shift = useShift();
 }
 
 .island-state:focus-visible { outline-color: var(--lumen); outline-offset: -2px; }
-.says.is-warn { color: #ffd48a; }
+.says.is-warn { color: var(--pause); }
 
 .lamp {
     width: 7px;

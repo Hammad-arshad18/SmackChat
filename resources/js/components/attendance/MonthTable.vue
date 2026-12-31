@@ -64,19 +64,18 @@ const weeks = computed(() => {
 </template>
 
 <style scoped>
-.month { container-type: inline-size; }
+.month { container-type: inline-size; padding: 0 calc(var(--edge) - 6px); }
 
 table {
     width: 100%;
     border-collapse: separate;
-    border-spacing: 0;
+    border-spacing: 6px;
     table-layout: fixed;
 }
 
 th {
-    height: 32px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--line);
+    height: 22px;
+    padding: 0 12px;
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
@@ -84,27 +83,28 @@ th {
 }
 
 td {
-    height: 84px;
+    height: 94px;
     padding: 0;
-    border: solid var(--line-soft);
-    border-width: 0 0 1px 1px;
+    border-radius: 14px;
+    background: var(--surface-2);
     vertical-align: top;
+    transition: background var(--motion-fast) ease;
 }
 
-td:first-child { border-left: 0; }
-td:first-child { padding-left: calc(var(--edge) - 10px); }
-th:first-child { padding-left: var(--edge); }
-.off { background: var(--surface-2); }
-.chosen { background: var(--selected); }
+td:empty { background: none; }
+.off { background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px); }
+.off .date { opacity: 0.7; }
+td.chosen { background: var(--selected); box-shadow: inset 0 0 0 1.5px var(--primary); }
 
 button {
     display: flex;
     flex-direction: column;
     width: 100%;
-    height: 83px;
-    padding: 7px 10px 10px;
+    height: 94px;
+    padding: 9px 12px 11px;
     overflow: hidden;
     border: 0;
+    border-radius: inherit;
     background: none;
     color: var(--text);
     font: inherit;
@@ -112,7 +112,7 @@ button {
     cursor: pointer;
 }
 
-td:not(.chosen) button:hover { background: var(--hover); }
+td:not(.chosen) button:hover { background: var(--hover-strong); }
 button:focus-visible { outline-offset: -2px; }
 
 .top {
@@ -124,7 +124,7 @@ button:focus-visible { outline-offset: -2px; }
 }
 
 .count { margin-left: auto; }
-.today { background: linear-gradient(to bottom, var(--primary-soft), transparent); }
+.today { background: var(--primary-soft); }
 
 .today .date {
     margin: -2px 0 -2px -6px;
@@ -187,7 +187,7 @@ button:focus-visible { outline-offset: -2px; }
     display: flex;
     flex-wrap: wrap;
     gap: 4px 18px;
-    padding: 10px var(--edge) 0;
+    padding: 8px 6px 0;
     color: var(--muted);
     font-size: var(--type-sm);
 }
@@ -205,12 +205,16 @@ button:focus-visible { outline-offset: -2px; }
 
 /* No room for words in a day: the type of leave and how many were in are in the panel. */
 @container (max-width: 640px) {
-    td { height: 64px; }
-    button { height: 63px; padding: 5px 6px 7px; }
-    td:first-child { padding-left: 4px; }
-    th { padding: 0 6px; }
-    th:first-child { padding-left: 10px; }
+    table { border-spacing: 3px; }
+    td { height: 70px; border-radius: 10px; }
+    button { height: 70px; padding: 5px 5px 7px; }
+    th { padding: 0 5px; }
+    .hours { font-size: var(--type-base); }
     .count, .hours small { display: none; }
     .leave > span { width: 100%; height: 4px; margin-top: 2px; padding: 0; border-radius: 2px; background: var(--leave); color: transparent; }
+}
+
+@media (max-width: 700px) {
+    .month { padding: 0 11px; }
 }
 </style>

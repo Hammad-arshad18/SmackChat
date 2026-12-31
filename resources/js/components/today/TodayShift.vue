@@ -106,7 +106,7 @@ const axis = computed(() => axisOf({ start: clockMinutes(props.today?.work_start
     padding: 26px 28px 20px;
     border-radius: var(--radius-lg);
     background: var(--pine);
-    box-shadow: inset 0 0 0 1px var(--pine-line), 0 24px 48px -28px rgba(4, 60, 43, 0.7);
+    box-shadow: inset 0 0 0 1px var(--pine-line), var(--rest-pine);
     color: var(--pine-ink);
 }
 
@@ -139,7 +139,7 @@ const axis = computed(() => axisOf({ start: clockMinutes(props.today?.work_start
     box-shadow: 0 0 0 4px var(--lumen-soft), 0 0 14px var(--lumen);
 }
 
-.lamp.is-on_break { background: #ffd48a; box-shadow: 0 0 0 4px rgba(255, 212, 138, 0.18); }
+.lamp.is-on_break { background: var(--pause); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pause) 18%, transparent); }
 
 .hours {
     display: flex;

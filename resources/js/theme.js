@@ -167,17 +167,17 @@ const field = { root: { borderRadius: 'var(--radius-sm)', paddingX: '10px', padd
 export const SmackPreset = definePreset(Aura, {
     semantic: {
         primary: {
-            50: '#ecf9f3',
-            100: '#dff4ea',
-            200: '#c5ebda',
-            300: '#9edec4',
-            400: '#5ddcaf',
-            500: '#13976f',
-            600: '#08694d',
-            700: '#055039',
-            800: '#053d2d',
-            900: '#062e23',
-            950: '#04231a',
+            50: 'var(--primary-soft)',
+            100: 'var(--primary-soft)',
+            200: 'var(--primary-fill)',
+            300: 'var(--bar-soft)',
+            400: 'var(--bar)',
+            500: 'var(--bar)',
+            600: 'var(--primary)',
+            700: 'var(--primary-strong)',
+            800: 'var(--primary-strong)',
+            900: 'var(--pine-2)',
+            950: 'var(--pine)',
         },
         borderRadius: {
             none: '0',

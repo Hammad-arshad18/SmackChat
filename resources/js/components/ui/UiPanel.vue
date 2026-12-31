@@ -24,9 +24,9 @@ defineProps({
 .ui-panel {
     min-width: 0;
     padding: 18px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+    border: 1px solid transparent;
+    border-radius: 20px;
+    background: var(--surface-2);
 }
 
 .ui-panel.flush {

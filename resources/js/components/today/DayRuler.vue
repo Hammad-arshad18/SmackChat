@@ -78,7 +78,7 @@ const hours = computed(() => hoursOn(props.axis, width.value > 520 ? 12 : 6)
 .ticks .hour { height: 26px; }
 .ticks .gone::before { opacity: 0.6; }
 .ticks .rest { height: 10px; }
-.ticks .rest::before { background: #ffd48a; opacity: 0.75; }
+.ticks .rest::before { background: var(--pause); opacity: 0.75; }
 .ticks .work { height: 38px; }
 .ticks .work.hour { height: 46px; }
 

@@ -88,6 +88,13 @@ kbd {
     white-space: nowrap;
 }
 
+/* A theme opens as a circle (colorTheme.js), so neither picture of the page fades by itself. */
+.turning-over::view-transition-old(root),
+.turning-over::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
 /* Only while APP_ENV is staging (app.blade.php). It is above everything and never in the way of a click. */
 .sandbox-label {
     position: fixed;

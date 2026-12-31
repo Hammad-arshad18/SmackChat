@@ -179,7 +179,7 @@ const unread = [
     gap: 22px;
     padding: 22px 24px 18px;
     border-radius: 20px;
-    background: radial-gradient(60% 120% at 82% -10%, rgba(64, 214, 160, 0.34), transparent 70%), linear-gradient(160deg, var(--pine-2), var(--pine) 62%);
+    background: radial-gradient(60% 120% at 82% -10%, var(--flare), transparent 70%), linear-gradient(160deg, var(--pine-2), var(--pine) 62%);
     color: var(--pine-ink);
 }
 

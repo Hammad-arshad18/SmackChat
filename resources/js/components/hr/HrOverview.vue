@@ -331,8 +331,8 @@ const mostCost = computed(() => Math.max(1, ...(data.value.payroll?.months || []
 }
 
 .todo span { flex: 1; min-width: 0; }
-.todo.late b { color: var(--danger); }
-.todo.soon b { color: var(--warn); }
+.todo.late b { color: var(--danger-ink); }
+.todo.soon b { color: var(--warn-ink); }
 .todo i { color: var(--faint); font-size: 14px; }
 
 .year svg {
@@ -376,7 +376,7 @@ const mostCost = computed(() => Math.max(1, ...(data.value.payroll?.months || []
 
 .moved em { font-style: normal; font-weight: 600; }
 .plus { color: var(--primary); }
-.minus { color: var(--danger); }
+.minus { color: var(--danger-ink); }
 
 .cost {
     display: grid;

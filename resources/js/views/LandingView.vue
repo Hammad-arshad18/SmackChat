@@ -8,6 +8,7 @@ import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import SampleApp from '@/components/auth/SampleApp.vue';
 import BrandMark from '@/components/BrandMark.vue';
+import { turnOver } from '@/colorTheme';
 import UiLight from '@/components/ui/UiLight.vue';
 import UiStat from '@/components/ui/UiStat.vue';
 import UiStats from '@/components/ui/UiStats.vue';
@@ -123,8 +124,8 @@ function go(id) {
     document.getElementById(id)?.scrollIntoView({ behavior: ui.still ? 'instant' : 'smooth', block: 'start' });
 }
 
-function toggleTheme() {
-    ui.setTheme(ui.isDark ? 'light' : 'dark');
+function toggleTheme(event) {
+    turnOver(event, () => ui.setTheme(ui.isDark ? 'light' : 'dark'));
 }
 </script>
 
@@ -309,7 +310,7 @@ main { padding: 0 var(--side-room); overflow-x: clip; }
 
 /* The first screen is lit pine, from one edge of the window to the other. */
 .stage {
-    --shade: radial-gradient(70% 60% at 50% 24%, rgba(4, 35, 26, 0.86), rgba(4, 35, 26, 0.25));
+    --shade: radial-gradient(70% 60% at 50% 24%, color-mix(in srgb, var(--pine) 86%, transparent), color-mix(in srgb, var(--pine) 25%, transparent));
     position: relative;
     /* Out of the column in the middle, to the edges of the window. */
     margin: 0 calc(50% - 50vw + 12px) 40px;

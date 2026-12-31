@@ -160,6 +160,12 @@ const actionItems = computed(() => {
             command: run(() => ui.toggleTheme()),
         },
         {
+            label: 'Choose a theme and colours',
+            icon: 'pi pi-palette',
+            keywords: ['appearance', 'theme', 'color', 'colour', 'palette', 'accent', 'background'],
+            command: run(() => { ui.themeOpen = true; }),
+        },
+        {
             label: 'New channel',
             icon: 'pi pi-plus-circle',
             shortcut: 'C',

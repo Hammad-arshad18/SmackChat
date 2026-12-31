@@ -1072,7 +1072,7 @@ onBeforeUnmount(() => {
     border: 1px solid var(--line-strong);
     border-radius: 20px;
     background: var(--surface);
-    box-shadow: 0 10px 30px -18px rgba(6, 38, 28, 0.35);
+    box-shadow: var(--rest);
     transition: border-color var(--motion-fast) ease, box-shadow var(--motion-base) ease;
 }
 

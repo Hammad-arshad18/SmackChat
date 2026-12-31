@@ -115,7 +115,7 @@ h1 {
         background: var(--pine);
         color: var(--pine-ink);
         isolation: isolate;
-        --shade: linear-gradient(to top, rgba(4, 35, 26, 0.72), transparent 60%);
+        --shade: linear-gradient(to top, color-mix(in srgb, var(--pine) 72%, transparent), transparent 60%);
     }
 
     .outside-show {

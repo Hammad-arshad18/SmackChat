@@ -63,6 +63,8 @@ header + :deep(form > .setting:first-child) { border-top: 0; }
 
 /* A table of what can be edited: a press on a row opens it, and so does the button at its end. */
 .part :deep(.plain-table :is(strong, th[scope="row"])) { font-weight: 500; }
+/* The words of a table stand under the words of its section. */
+.part :deep(.table-wrap) { margin-inline: -12px; padding: 0; }
 .part :deep(.plain-table small) { display: block; color: var(--muted); font-weight: 400; }
 .part :deep(.plain-table .does .p-button-icon) { font-size: 14px; }
 .part :deep(.plain-table tr.opens) { cursor: pointer; }

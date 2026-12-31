@@ -5,6 +5,7 @@
  * never stops empties a battery. It is only decoration, and lies under whatever it is put in.
  */
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useTokens } from '@/colorTheme';
 import { useUiStore } from '@/stores/ui';
 
 const props = defineProps({
@@ -15,6 +16,7 @@ const props = defineProps({
 });
 const Silk = defineAsyncComponent(() => import('@/components/bits/Silk/Silk.vue'));
 const ui = useUiStore();
+const tint = useTokens('--silk', '--silk-sheen');
 const root = ref(null);
 const moving = ref(true);
 let timer;
@@ -47,7 +49,7 @@ onBeforeUnmount(() => {
 
 <template>
     <div ref="root" class="light" aria-hidden="true">
-        <Silk v-if="!ui.still" :paused="!moving" color="#0c5a43" sheen-color="#58e0ae" :speed="2.6" :scale="scale" :noise-intensity="0.7" :rotation="0.5" :sheen="0.34" :depth="0.85" :glow="0.12" :click-ripple="false" :interaction-strength="0.6" />
+        <Silk v-if="!ui.still" :paused="!moving" :color="tint['--silk']" :sheen-color="tint['--silk-sheen']" :speed="2.6" :scale="scale" :noise-intensity="0.7" :rotation="0.5" :sheen="0.34" :depth="0.85" :glow="0.12" :click-ripple="false" :interaction-strength="0.6" />
         <span class="shade" />
     </div>
 </template>
@@ -60,7 +62,7 @@ onBeforeUnmount(() => {
     overflow: hidden;
     border-radius: inherit;
     /* What is there without a canvas, and under it. */
-    background: radial-gradient(60% 120% at 82% -10%, rgba(64, 214, 160, 0.34), transparent 70%), radial-gradient(50% 100% at 8% 120%, rgba(64, 130, 214, 0.2), transparent 70%), linear-gradient(160deg, var(--pine-2), var(--pine) 62%);
+    background: radial-gradient(60% 120% at 82% -10%, var(--flare), transparent 70%), radial-gradient(50% 100% at 8% 120%, var(--flare-2), transparent 70%), linear-gradient(160deg, var(--pine-2), var(--pine) 62%);
     pointer-events: none;
 }
 
@@ -71,6 +73,6 @@ onBeforeUnmount(() => {
 .shade {
     position: absolute;
     inset: 0;
-    background: var(--shade, linear-gradient(100deg, var(--pine) 8%, rgba(4, 35, 26, 0.6) 46%, transparent));
+    background: var(--shade, linear-gradient(100deg, var(--pine) 8%, color-mix(in srgb, var(--pine) 60%, transparent) 46%, transparent));
 }
 </style>

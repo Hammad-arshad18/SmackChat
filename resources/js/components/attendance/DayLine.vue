@@ -58,9 +58,11 @@ const placed = (span) => {
     position: relative;
     display: block;
     height: 10px;
+    /* Cut into ticks, as time is everywhere. */
+    mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
 }
 
-.scale .line { height: 19px; }
+.scale .line { height: 19px; mask: none; }
 
 .line > span {
     position: absolute;

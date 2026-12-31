@@ -29,7 +29,7 @@
 }
 
 .p-button.p-button-secondary.p-component:not(.p-button-text, .p-button-link) {
-    box-shadow: 0 1px 2px rgba(6, 38, 28, 0.05);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--pine) 5%, transparent);
 }
 
 .p-button.p-button-sm.p-component {
@@ -236,9 +236,23 @@
     box-shadow: var(--float-high);
 }
 
+/* It comes up to the eye, and goes away quicker than it came. */
+.p-dialog.p-component.p-dialog-enter-active { animation: dialog-in 380ms var(--curve-spring) both; }
+.p-dialog.p-component.p-dialog-leave-active { animation: dialog-in 140ms ease reverse both; }
+
+@keyframes dialog-in {
+    from { opacity: 0; transform: translateY(14px) scale(0.96); }
+}
+
 /* What is behind a dialog goes out of focus. */
 .p-dialog-mask.p-overlay-mask,
 .p-drawer-mask.p-overlay-mask { backdrop-filter: blur(6px) saturate(1.2); }
+
+/* Behind the choice of a theme the app stays sharp: it is what someone is looking at. */
+.p-dialog-mask.p-overlay-mask.see-through {
+    background: color-mix(in srgb, var(--scrim) 45%, transparent);
+    backdrop-filter: none;
+}
 
 /* PrimeVue fades only the colour of it: the blur would go away at once, at the very end. */
 :is(.p-dialog-mask, .p-drawer-mask).p-overlay-mask.p-overlay-mask-enter-active { animation: mask-in var(--motion-base) ease both; }
@@ -373,11 +387,10 @@
 }
 
 .p-datatable.p-component .p-datatable-thead > tr > th {
-    height: 38px;
+    height: 34px;
     padding: 0 12px;
-    border-color: var(--line);
-    border-width: 0 0 1px;
-    background: transparent;
+    border-width: 0;
+    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
@@ -443,15 +456,30 @@
     padding-block: 2px;
 }
 
-.p-datatable.p-component.p-datatable-hoverable .p-datatable-tbody > tr:not(.p-datatable-row-selected):hover,
-.p-datatable.p-component .p-datatable-tbody > tr:not(.p-datatable-emptymessage, .p-datatable-row-selected):hover {
-    background: var(--hover);
+.p-datatable.p-component .p-datatable-tbody > tr:last-child > td {
+    border-color: transparent;
+}
+
+/* The ground of a row is on its cells, so that it can have corners. */
+.p-datatable.p-component .p-datatable-tbody > tr > td { transition: background var(--motion-fast) ease; }
+
+.p-datatable.p-component .p-datatable-tbody > tr:not(.p-datatable-emptymessage):hover { background: transparent; }
+
+.p-datatable.p-component .p-datatable-tbody > tr:not(.p-datatable-emptymessage):hover > td {
+    border-color: transparent;
+    background: var(--hover-strong);
 }
 
 .p-datatable.p-component .p-datatable-tbody > tr:is(.p-datatable-row-selected, .is-open),
-.p-datatable.p-component .p-datatable-tbody > tr.is-open:not(.p-datatable-emptymessage, .p-datatable-row-selected):hover {
-    background: var(--selected);
+.p-datatable.p-component .p-datatable-tbody > tr.is-open:not(.p-datatable-emptymessage):hover {
+    background: transparent;
     color: var(--ink);
+}
+
+.p-datatable.p-component .p-datatable-tbody > tr:is(.p-datatable-row-selected, .is-open) > td,
+.p-datatable.p-component .p-datatable-tbody > tr:is(.p-datatable-row-selected, .is-open):hover > td {
+    border-color: transparent;
+    background: var(--selected);
 }
 
 .p-datatable.p-component .p-datatable-tfoot > tr > td {

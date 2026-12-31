@@ -272,7 +272,7 @@
     content: "";
 }
 
-.state.is-in::before { background: var(--bar); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bar) 18%, transparent); }
+.state.is-in::before { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
 .state.is-leave::before { background: var(--leave); }
 .state.is-warn::before { background: var(--warn); }
 .state.is-danger::before { background: var(--danger); }
@@ -288,13 +288,13 @@
 }
 
 .live-dot.pulsing {
-    background: var(--bar);
+    background: var(--success);
     animation: live 2.4s ease-out infinite;
 }
 
 /* Something is going on at this moment: a light that goes out from it. */
 @keyframes live {
-    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bar) 60%, transparent); }
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent); }
     70%, to { box-shadow: 0 0 0 7px transparent; }
 }
 
@@ -401,34 +401,29 @@
     margin: 16px var(--edge);
 }
 
-/* ---- Figures: one ruled row across the page, a label above each and a word below. */
+/* ---- Figures: a tile for each, a label above it and a word below. */
 
 .stat-strip {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
     min-width: 0;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
 }
 
 .page.flush > .stat-strip,
 .split-main > .stat-strip {
-    border-width: 1px 0;
-    border-radius: 0;
+    padding: 2px var(--edge) 12px;
 }
 
 .page:not(.flush) > .stat-strip {
-    margin-bottom: 20px;
+    margin-bottom: 16px;
 }
 
 .stat-card {
-    flex: 1 1 150px;
     min-width: 0;
-    padding: 16px var(--edge) 15px;
-    /* The line at the right of each, and under each row when they wrap. */
-    box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line);
+    padding: 14px 18px 13px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
 }
 
 .stat-card small,
@@ -459,10 +454,9 @@
 
 .panel {
     min-width: 0;
-    padding: 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--surface-2);
 }
 
 /* Rows that lead somewhere: the whole row lights up. */
@@ -487,7 +481,7 @@
 }
 
 .row-link:hover {
-    background: var(--hover);
+    background: var(--hover-strong);
 }
 
 .row-link:focus-visible {
@@ -558,16 +552,23 @@ button.who {
 .table-wrap {
     min-width: 0;
     overflow-x: auto;
-    border-top: 1px solid var(--line);
+    /* A row lights up with round corners, a little inside the sheet. */
+    padding: 0 calc(var(--edge) - 12px);
 }
 
-:is(.page.flush, .split-main) .p-datatable.p-component :is(th, td):first-child {
-    padding-left: var(--edge);
+/* Round only where there is a ground: a line under a row would curl up at its ends. */
+:is(.p-datatable.p-component .p-datatable-tbody > tr:is(:hover, .is-open, .p-datatable-row-selected), .p-datatable-thead > tr, .plain-table thead tr, .plain-table tfoot tr, .plain-table tbody tr:hover) > :first-child {
+    border-start-start-radius: 12px;
+    border-end-start-radius: 12px;
 }
 
-:is(.page.flush, .split-main) .p-datatable.p-component :is(th, td):last-child {
-    padding-right: var(--edge);
+:is(.p-datatable.p-component .p-datatable-tbody > tr:is(:hover, .is-open, .p-datatable-row-selected), .p-datatable-thead > tr, .plain-table thead tr, .plain-table tfoot tr, .plain-table tbody tr:hover) > :last-child {
+    border-start-end-radius: 12px;
+    border-end-end-radius: 12px;
 }
+
+/* In a dialog it stands under the other words, not inside a sheet. */
+.p-dialog .table-wrap { padding: 0; }
 
 .p-datatable.p-component :is(th, td).num,
 .num {
@@ -606,13 +607,16 @@ button.who {
 }
 
 .plain-table thead th {
-    height: 38px;
-    border-bottom-color: var(--line);
+    height: 34px;
+    border-bottom: 0;
+    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
     white-space: nowrap;
 }
+
+.plain-table tbody tr:last-child > * { border-bottom-color: transparent; }
 
 .plain-table tbody tr:hover > * {
     background: var(--hover);
@@ -646,17 +650,17 @@ button.who {
     transition: background var(--motion-fast) ease, scale var(--motion-fast) var(--curve-out);
 }
 
-.punch:hover { background: rgba(190, 255, 228, 0.26); }
+.punch:hover { background: var(--pine-strong); }
 .punch:active { scale: 0.96; }
 .punch:focus-visible { outline-color: var(--lumen); }
 .punch:disabled { cursor: default; opacity: 0.75; }
 
 .punch.main {
     background: var(--lumen);
-    color: #03261b;
+    color: var(--on-lumen);
 }
 
-.punch.main:hover { background: #9bf8d6; }
+.punch.main:hover { background: var(--lumen-strong); }
 
 /* ---- Nothing here yet. */
 
@@ -804,7 +808,7 @@ button.who {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--bar);
+    background: var(--success);
     box-shadow: 0 0 0 2px var(--under, var(--surface));
     content: "";
 }
@@ -814,8 +818,12 @@ button.who {
         padding-top: 16px;
     }
 
+    .stat-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .stat-card {
-        flex-basis: 40%;
+        padding-inline: 14px;
     }
 
     .bar {

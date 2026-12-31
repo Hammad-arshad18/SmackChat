@@ -44,7 +44,7 @@ const initial = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpp
     height: 30px;
     border-radius: 10px;
     background: linear-gradient(150deg, var(--bar), var(--pine-2));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px -4px rgba(4, 60, 43, 0.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), var(--rest-pine);
     color: #ffffff;
     font-weight: 600;
     object-fit: cover;

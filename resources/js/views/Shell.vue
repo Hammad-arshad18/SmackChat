@@ -12,6 +12,7 @@ import AccessDialog from '@/components/frame/AccessDialog.vue';
 import NewChannelDialog from '@/components/frame/NewChannelDialog.vue';
 import NewMessageDialog from '@/components/frame/NewMessageDialog.vue';
 import ShortcutsDialog from '@/components/frame/ShortcutsDialog.vue';
+import ThemeDialog from '@/components/frame/ThemeDialog.vue';
 import TopBar from '@/components/frame/TopBar.vue';
 import WorkspacesDialog from '@/components/frame/WorkspacesDialog.vue';
 import { isAnotherPage } from '@/lib/frame';
@@ -486,6 +487,7 @@ async function allowPermissions() {
         <NewMessageDialog :visible="dialog === 'dm'" @update:visible="dialog = ''" />
         <WorkspacesDialog :visible="dialog === 'workspaces'" @update:visible="dialog = ''" />
         <ShortcutsDialog :visible="dialog === 'shortcuts'" @update:visible="dialog = ''" />
+        <ThemeDialog v-model:visible="ui.themeOpen" />
         <AccessDialog v-model:visible="permissionsOpen" :items="permissionItems" :location="office.needsLocation" :busy="permissionsBusy" @allow="allowPermissions" />
 
         <CommandPalette @channel="dialog = 'channel'" @dm="dialog = 'dm'" @workspaces="dialog = 'workspaces'" @ask="agentOpen = true" />

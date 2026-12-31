@@ -4,6 +4,7 @@ import { errorText } from '@/api';
 import AssistantSlip from '@/components/AssistantSlip.vue';
 import AssistantText from '@/components/AssistantText.vue';
 import UiNotice from '@/components/ui/UiNotice.vue';
+import { useTokens } from '@/colorTheme';
 import { ASSISTANT } from '@/lib/assistant';
 import { createPoll } from '@/lib/poll';
 import { useAssistantStore } from '@/stores/assistant';
@@ -29,6 +30,7 @@ const touch = window.matchMedia?.('(pointer: coarse)').matches;
 
 const office = useOfficeStore();
 const ui = useUiStore();
+const tint = useTokens('--orb-1', '--orb-2', '--orb-3', '--canvas');
 const Orb = defineAsyncComponent(() => import('@/components/bits/Orb/Orb.vue'));
 const auth = useAuthStore();
 const assistant = useAssistantStore();
@@ -181,7 +183,7 @@ function toEnd() {
 
                 <div v-else-if="empty" class="start">
                     <!-- Tock before the first question: a light that turns to the pointer. -->
-                    <div class="orb" aria-hidden="true"><Orb v-if="!ui.still" :key="String(ui.isDark)" :colors="['#3be3a6', '#3a8dff', '#08694d']" :background-color="ui.isDark ? '#0f1513' : '#ffffff'" :hover-intensity="0.7" :speed="0.6" :click-pulse="false" /><i class="tock-icon" /></div>
+                    <div class="orb" aria-hidden="true"><Orb v-if="!ui.still" :key="tint['--canvas']" :colors="[tint['--orb-1'], tint['--orb-2'], tint['--orb-3']]" :background-color="tint['--canvas']" :hover-intensity="0.7" :speed="0.6" :click-pulse="false" /><i class="tock-icon" /></div>
                     <h2>Ask {{ ASSISTANT }}</h2>
                     <p>It looks up your hours, leave, people, schedule and whatever else your company uses here, and can prepare small jobs for you. You confirm every change before it happens.</p>
                     <ul class="rows">
@@ -451,7 +453,7 @@ function toEnd() {
     border: 1px solid var(--line-strong);
     border-radius: 20px;
     background: var(--surface);
-    box-shadow: 0 10px 30px -18px rgba(6, 38, 28, 0.35);
+    box-shadow: var(--rest);
     transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 
