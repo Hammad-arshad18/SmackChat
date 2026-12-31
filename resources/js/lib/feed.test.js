@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyReaction, documentKind, documentText, feedDigest, POST_AI_ACTIONS, scheduleChoices, scheduleLabel, textToDocument, toLocalField, fitWithin, frameRatio, gridLayout, insertMention, mentionQuery, mentionsIn, mergeFeed, postBlock, refreshDelay, textParts, withOlder, withPost } from './feed.js';
+import { applyReaction, documentKind, documentText, feedDigest, feedPollWait, POST_AI_ACTIONS, scheduleChoices, scheduleLabel, textToDocument, toLocalField, fitWithin, frameRatio, gridLayout, insertMention, mentionQuery, mentionsIn, mergeFeed, postBlock, refreshDelay, textParts, withOlder, withPost } from './feed.js';
 
 const post = (id, more = {}) => ({ id, pinned_at: null, ...more });
 const ids = (posts) => posts.map((item) => item.id);
@@ -98,8 +98,19 @@ test('a name is offered while it is being typed after an at sign', () => {
 });
 
 test('open pages do not all ask at once', () => {
-    assert.equal(refreshDelay(0), 2000);
-    assert.equal(refreshDelay(1), 12000);
+    // Longer than the second in which the server says a burst once.
+    assert.equal(refreshDelay(5, 0), 1200);
+    assert.equal(refreshDelay(5, 1), 2000);
+    assert.equal(refreshDelay(100, 1), 5200);
+    assert.equal(refreshDelay(5000, 1), 11200);
+    assert.equal(refreshDelay(undefined, 1), 11200);
+});
+
+test('an open feed looks often only while nothing arrives live', () => {
+    assert.equal(feedPollWait(true, false), 120000);
+    assert.equal(feedPollWait(false, false), 10000);
+    assert.equal(feedPollWait(true, true), null);
+    assert.equal(feedPollWait(false, true), null);
 });
 
 test('a post is words, files, or both, and is sent once every file is uploaded', () => {
