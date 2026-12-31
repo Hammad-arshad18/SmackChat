@@ -12,17 +12,17 @@ const kinds = {
 
 /** Names from tokens.css, so it follows the theme by itself. How it stands and moves is in toast.css. */
 export const toastTheme = {
-    background: 'var(--surface)',
-    foreground: 'var(--text)',
-    muted: 'var(--muted)',
-    ring: 'var(--line)',
-    button: 'var(--surface-3)',
-    success: 'var(--success)',
-    error: 'var(--danger)',
-    warning: 'var(--warn)',
-    info: 'var(--leave)',
-    loading: 'var(--muted)',
-    live: 'var(--warn)',
+    background: 'var(--pine)',
+    foreground: 'var(--pine-ink)',
+    muted: 'var(--pine-muted)',
+    ring: 'var(--pine-line)',
+    button: 'var(--pine-line)',
+    success: 'var(--lumen)',
+    error: '#ff9d92',
+    warning: '#ffc877',
+    info: '#a9c3ff',
+    loading: 'var(--pine-muted)',
+    live: '#ffc877',
 };
 
 function avatarOf(person) {

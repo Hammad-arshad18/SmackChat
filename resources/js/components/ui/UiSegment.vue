@@ -110,7 +110,7 @@ onBeforeUnmount(() => observer?.disconnect());
     min-width: 0;
     max-width: 100%;
     overflow-x: auto;
-    border-radius: 7px;
+    border-radius: 12px;
     background: var(--surface-3);
     scrollbar-width: none;
     vertical-align: middle;
@@ -124,20 +124,21 @@ onBeforeUnmount(() => observer?.disconnect());
     display: flex;
     width: max-content;
     min-width: 100%;
-    padding: 2px;
+    padding: 3px;
 }
 
 .segment-mark {
     position: absolute;
-    top: 2px;
-    bottom: 2px;
+    top: 3px;
+    bottom: 3px;
     left: 0;
-    border-radius: 5px;
+    border-radius: 9px;
     background: var(--raised);
     box-shadow: var(--lift);
 }
 
-.segment-mark.slides { transition: transform var(--motion-base) var(--curve-out), width var(--motion-base) var(--curve-out); }
+/* A little past the choice and back, like something with a weight. */
+.segment-mark.slides { transition: transform 420ms var(--curve-spring), width 420ms var(--curve-spring); }
 .reduce-motion .segment-mark.slides { transition: none; }
 
 .segment-option {
@@ -150,9 +151,9 @@ onBeforeUnmount(() => observer?.disconnect());
     height: 28px;
     padding: 0 12px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 9px;
     background: none;
-    color: var(--text);
+    color: var(--muted-strong);
     font: inherit;
     font-weight: 500;
     white-space: nowrap;
@@ -165,6 +166,7 @@ onBeforeUnmount(() => observer?.disconnect());
 }
 
 .segment-option .pi { color: var(--muted); font-size: 15px; }
+.segment-option[aria-checked="true"] { color: var(--ink); }
 .segment-option:disabled { cursor: default; }
 .segment-option:focus-visible { outline-offset: -2px; }
 .segment-count { color: var(--muted); font-weight: 500; }

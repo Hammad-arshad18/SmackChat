@@ -221,7 +221,7 @@ onBeforeUnmount(close);
     gap: 9px;
     min-height: 32px;
     padding: 0 8px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     color: var(--text);
     cursor: pointer;
 }
@@ -239,7 +239,7 @@ onBeforeUnmount(close);
     width: 14px;
     height: 14px;
     border: 1.5px solid var(--faint);
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
 }
 
 .pick-row[aria-selected="true"] .pick-box { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }

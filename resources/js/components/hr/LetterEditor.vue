@@ -126,7 +126,7 @@ defineExpose({
 /* What still has to be said, by its name. Once it is said it reads like the rest. */
 .letter-box :deep(.letter-gap) {
     padding: 1px 6px 2px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--warn-soft);
     box-shadow: inset 0 0 0 1px var(--warn-line);
     color: var(--warn-ink);

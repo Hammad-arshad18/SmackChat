@@ -12,7 +12,7 @@ const MOST = 4;
 const office = useOfficeStore();
 const items = ref([]);
 const dialogs = ref(null);
-const first = computed(() => items.value.filter((item) => !isStep(item)).slice(0, MOST).map((item) => ({ ...item, line: approvalLine(item) })));
+const first = computed(() => items.value.filter((item) => !isStep(item)).slice(0, MOST).map((item) => ({ ...item, line: approvalLine(item) })).map((item) => ({ ...item, what: item.line.what.replaceAll(' · ', ', ') })));
 
 async function load() {
     try {
@@ -40,7 +40,7 @@ function again() {
                 <PersonAvatar v-if="item.line.person" :person="item.line.person" /><span v-else class="mark"><i :class="kindOf(item.kind).icon" aria-hidden="true" /></span>
                 <div class="what">
                     <strong>{{ item.line.who }}</strong>
-                    <p>{{ item.line.what }}<template v-if="item.line.figure">, {{ item.line.figure }}</template></p>
+                    <p>{{ item.what }}<template v-if="item.line.figure">, {{ item.line.figure }}</template></p>
                     <p v-if="item.line.warning" class="over">{{ item.line.warning }}</p>
                 </div>
                 <Button :label="item.kind === 'payroll' ? 'Open' : 'Review'" severity="secondary" size="small" :aria-label="`Review ${kindOf(item.kind).label.toLowerCase()}: ${item.line.who}`" @click="dialogs.review(item)" />

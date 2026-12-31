@@ -74,9 +74,9 @@ const items = computed(() => [
     align-items: center;
     gap: 4px;
     min-width: 0;
-    height: 44px;
+    height: 52px;
     padding: 0 16px 0 calc(var(--edge) - 6px);
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--line-soft);
 }
 
 .in-it {

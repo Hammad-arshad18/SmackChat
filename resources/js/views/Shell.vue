@@ -519,18 +519,20 @@ async function allowPermissions() {
     flex: none;
     align-items: center;
     gap: 10px;
-    width: 100%;
-    min-height: 36px;
-    padding: 6px var(--edge);
+    margin: 0 12px 10px 1px;
+    min-height: 40px;
+    padding: 6px 18px;
     border: 0;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
+    border-radius: 14px;
+    background: var(--glass);
+    box-shadow: var(--sheet);
     color: var(--text);
     text-align: left;
     cursor: pointer;
 }
 
-.alert-banner:hover { background: var(--hover-strong); }
+.alert-banner:hover { background: var(--tile); }
+@media (max-width: 1080px) { .alert-banner { margin-inline: 12px; } }
 .alert-banner:focus-visible { outline-offset: -2px; }
 .alert-banner .pi { color: var(--muted); }
 

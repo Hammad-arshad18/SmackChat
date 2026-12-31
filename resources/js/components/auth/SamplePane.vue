@@ -1,5 +1,5 @@
 <script setup>
-/** The quiet half of the sign-in and invite pages: a piece of the product on an example day, and what to know about it. */
+/** The lit half of the sign-in and invite pages: a piece of the product on an example day, and what to know about it. */
 import SampleTeam from '@/components/auth/SampleTeam.vue';
 
 defineProps({
@@ -17,6 +17,7 @@ defineProps({
 <style scoped>
 .sample {
     min-width: 0;
+    color: var(--text);
     user-select: none;
 }
 
@@ -26,7 +27,7 @@ ul {
     gap: 6px 20px;
     margin: 0;
     padding: 0;
-    color: var(--muted);
+    color: var(--pine-muted);
     list-style: none;
 }
 
@@ -36,5 +37,5 @@ li {
     gap: 6px;
 }
 
-li .pi { font-size: 14px; }
+li .pi { color: var(--lumen); font-size: 14px; }
 </style>

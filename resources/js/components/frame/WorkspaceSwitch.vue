@@ -40,19 +40,22 @@ const initial = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpp
     display: grid;
     flex: none;
     place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-sm);
-    background: var(--primary);
-    color: var(--on-primary);
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: linear-gradient(150deg, var(--bar), var(--pine-2));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px -4px rgba(4, 60, 43, 0.6);
+    color: #ffffff;
     font-weight: 600;
     object-fit: cover;
 }
 
-img.ws-mark { background: transparent; }
+img.ws-mark { background: transparent; box-shadow: none; }
 
 strong {
     flex: 1;
+    font-size: 15px;
+    letter-spacing: -0.02em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

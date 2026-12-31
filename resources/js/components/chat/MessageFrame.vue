@@ -43,11 +43,12 @@ const short = (iso) => formatClock(iso).replace(/\s*[ap]\.?m\.?$/i, '');
 
 <style scoped>
 .msg-row {
-    --face: 34px;
+    --face: 36px;
     --side-room: var(--edge);
     position: relative;
+    isolation: isolate;
     display: flex;
-    gap: 12px;
+    gap: 13px;
     padding: 8px var(--side-room);
     scroll-margin: 60px 0;
 }
@@ -67,7 +68,17 @@ const short = (iso) => formatClock(iso).replace(/\s*[ap]\.?m\.?$/i, '');
 .p-dialog .msg-row { --side-room: 0px; }
 
 @media (hover: hover) {
-    .msg-row:hover { background: var(--hover); }
+    .msg-row::before {
+        position: absolute;
+        inset: 0 calc(var(--side-room) - 12px);
+        z-index: -1;
+        border-radius: 14px;
+        background: var(--hover);
+        opacity: 0;
+        content: "";
+    }
+
+    .msg-row:hover::before { opacity: 1; }
 }
 
 .msg-face {
@@ -114,7 +125,8 @@ const short = (iso) => formatClock(iso).replace(/\s*[ap]\.?m\.?$/i, '');
 .msg-meta strong {
     overflow: hidden;
     color: var(--ink);
-    font-size: var(--type-base);
+    font-size: var(--type-md);
+    letter-spacing: -0.014em;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -131,8 +143,8 @@ const short = (iso) => formatClock(iso).replace(/\s*[ap]\.?m\.?$/i, '');
 
 /* An emoji on its own is as large as what it says. */
 .is-emoji-only :deep(p) {
-    font-size: var(--type-3xl);
-    line-height: 1.25;
+    font-size: 40px;
+    line-height: 1.2;
 }
 
 .deleted .msg-content,

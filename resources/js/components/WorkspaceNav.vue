@@ -4,7 +4,7 @@
  * the company, the pages, the conversations, and who is signed in. Everything between the search and
  * the person scrolls together (`.nav-scroll`), so that a low screen still reaches all of it.
  */
-import { ref } from 'vue';
+import { provide, ref, useId } from 'vue';
 import MenuOrder from '@/components/MenuOrder.vue';
 import UnsentMessages from '@/components/UnsentMessages.vue';
 import NavAccount from '@/components/frame/NavAccount.vue';
@@ -16,6 +16,8 @@ import { useNavPages } from '@/navPages';
 const emit = defineEmits(['channel', 'dm', 'workspaces', 'command', 'shortcuts']);
 const { links } = useNavPages();
 const arranging = ref(false);
+// The tile under the open page glides within this sidebar, never over to the one in the drawer.
+provide('navTile', `nav-${useId()}`);
 </script>
 
 <template>
@@ -41,7 +43,7 @@ const arranging = ref(false);
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    padding: 0 10px 10px;
+    padding: 0 12px 12px;
 }
 
 .nav-search {
@@ -50,18 +52,19 @@ const arranging = ref(false);
     align-items: center;
     gap: 6px;
     height: var(--control);
-    margin-bottom: 9px;
+    margin-bottom: 6px;
     padding: 0 12px;
-    border: 1px solid var(--line-strong);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--canvas);
+    background: var(--glass);
+    box-shadow: var(--sheet);
     color: var(--muted);
     text-align: left;
     cursor: pointer;
     transition: background var(--motion-fast) ease;
 }
 
-.nav-search:hover { background: var(--hover-strong); }
+.nav-search:hover { background: var(--tile); color: var(--ink); }
 .nav-search span { flex: 1; }
 .nav-search .pi { font-size: 14px; }
 
@@ -70,9 +73,10 @@ const arranging = ref(false);
     position: relative;
     flex: 1;
     min-height: 0;
-    margin: 0 -10px;
+    margin: 0 -12px;
     overflow: auto;
-    padding: 1px 10px 8px;
+    padding: 4px 12px 12px;
+    mask-image: linear-gradient(transparent, #000 10px calc(100% - 22px), transparent);
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
 }

@@ -33,7 +33,7 @@
     height: 100dvh;
     overflow: hidden;
     overflow: clip;
-    background: var(--canvas);
+    background: radial-gradient(60rem 34rem at -6% -10%, var(--glow-1), transparent 70%), radial-gradient(56rem 38rem at 108% 112%, var(--glow-2), transparent 70%), var(--ground);
 }
 
 .app-sidebar {
@@ -41,8 +41,6 @@
     width: var(--side-width);
     min-height: 0;
     overflow: hidden;
-    border-right: 1px solid var(--line);
-    background: var(--side);
 }
 
 .app-main {
@@ -52,9 +50,9 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: var(--canvas);
 }
 
+/* The page lies on the ground as a sheet. The room around it is for its shadow, which this would cut off. */
 .app-stage {
     display: flex;
     flex: 1;
@@ -62,6 +60,33 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+    padding: 1px 12px 12px 1px;
+}
+
+.app-stage > *,
+.app-stage > :is(.split, .chat) > *,
+.app-stage > .page.loose .ui-panel {
+    border-radius: var(--radius-lg);
+    background: var(--canvas);
+    box-shadow: var(--sheet);
+}
+
+/* These are several sheets beside each other, or cards that lie on the ground themselves. */
+.app-stage > :is(.split, .chat, .page.loose) {
+    gap: var(--gutter);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.app-stage > .page.loose .ui-panel { border-color: transparent; }
+
+/* A page that was asked for comes up out of the ground. Only its light changes, and nothing of it stays
+   (`backwards`, not `both`): a panel that covers a phone would be held under the top bar. */
+.app-stage > * { animation: page-in var(--motion-base) ease backwards; }
+
+@keyframes page-in {
+    from { opacity: 0; }
 }
 
 /* While a workspace loads, or when it cannot. */
@@ -72,7 +97,7 @@
     gap: 6px;
     height: 100dvh;
     padding: 0 24px;
-    background: var(--canvas);
+    background: radial-gradient(60rem 34rem at 50% 50%, var(--glow-1), transparent 70%), var(--ground);
     text-align: center;
 }
 
@@ -112,12 +137,22 @@
 
 .p-drawer.nav-drawer.p-component {
     width: min(86vw, 300px) !important;
-    border-width: 0 1px 0 0;
-    background: var(--side);
+    border: 0;
+    border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    background: radial-gradient(24rem 20rem at -10% -6%, var(--glow-1), transparent 70%), var(--ground);
 }
 
 @media (max-width: 1080px) {
     .app-sidebar {
         display: none;
+    }
+
+    .app-stage {
+        padding: 1px 0 0;
+    }
+
+    .app-stage > *,
+    .app-stage > :is(.split, .chat) > * {
+        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
 }

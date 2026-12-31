@@ -85,8 +85,8 @@ async function markAllRead() {
 .presence-avatar { --under: var(--side); }
 
 .presence-avatar :deep(.p-avatar) {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     font-size: 9px;
 }
 

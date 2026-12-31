@@ -8,6 +8,7 @@ import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import SampleApp from '@/components/auth/SampleApp.vue';
 import BrandMark from '@/components/BrandMark.vue';
+import UiLight from '@/components/ui/UiLight.vue';
 import UiStat from '@/components/ui/UiStat.vue';
 import UiStats from '@/components/ui/UiStats.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -150,12 +151,14 @@ function toggleTheme() {
         </Drawer>
 
         <main>
+            <div class="stage">
+                <UiLight :rest="0" :scale="0.7" />
             <section class="hero">
                 <h1>All your people, hours, and conversations in one workspace</h1>
                 <p>Office chat for one company. The team talks in encrypted channels, and a clock files attendance into Timesheets when the day ends.</p>
                 <div class="hero-do">
-                    <Button :as="RouterLink" :to="start.to" :label="start.label" size="large" />
-                    <Button label="Find your plan" severity="secondary" size="large" @click="go('pricing')" />
+                    <RouterLink :to="start.to" class="punch main">{{ start.label }}</RouterLink>
+                    <button type="button" class="punch" @click="go('pricing')">Find your plan</button>
                 </div>
             </section>
 
@@ -163,6 +166,7 @@ function toggleTheme() {
                 <SampleApp />
                 <figcaption>An example day. The people are invented.</figcaption>
             </figure>
+            </div>
 
             <UiStats><UiStat v-for="[label, value, note] in facts" :key="label" :label="label" :note="note"><template #value>{{ value }}</template></UiStat></UiStats>
 
@@ -252,10 +256,10 @@ function toggleTheme() {
     display: flex;
     align-items: center;
     gap: 28px;
-    min-height: 60px;
+    min-height: 68px;
     padding: env(safe-area-inset-top) var(--side-room) 0;
-    border-bottom: 1px solid var(--line);
-    background: var(--canvas);
+    background: var(--glass);
+    backdrop-filter: blur(20px) saturate(1.6);
 }
 
 .name {
@@ -301,28 +305,55 @@ function toggleTheme() {
 
 .menu-list .row-link { padding-inline: 0; }
 
-main { padding: 0 var(--side-room); }
+main { padding: 0 var(--side-room); overflow-x: clip; }
+
+/* The first screen is lit pine, from one edge of the window to the other. */
+.stage {
+    --shade: radial-gradient(70% 60% at 50% 24%, rgba(4, 35, 26, 0.86), rgba(4, 35, 26, 0.25));
+    position: relative;
+    /* Out of the column in the middle, to the edges of the window. */
+    margin: 0 calc(50% - 50vw + 12px) 40px;
+    padding: 0 calc(50vw - 50% - 12px) 12px;
+    overflow: clip;
+    border-radius: 32px;
+    background: var(--pine);
+    color: var(--pine-ink);
+    isolation: isolate;
+}
+
+.stage > :not(.light) { position: relative; z-index: 1; }
 
 .hero {
     display: grid;
-    justify-items: start;
-    gap: 14px;
-    padding: 72px 0 40px;
+    justify-items: center;
+    gap: 20px;
+    padding: 92px 0 60px;
+    text-align: center;
 }
 
 /* The one large line of the whole product. */
 h1 {
-    max-width: 22em;
-    font-size: clamp(var(--type-3xl), 3vw, 38px);
-    line-height: 1.15;
-    letter-spacing: -0.025em;
+    max-width: 15em;
+    color: inherit;
+    font-size: clamp(36px, 5.2vw, 68px);
+    line-height: 1.03;
+    letter-spacing: -0.05em;
     text-wrap: balance;
 }
 
 .hero p {
-    max-width: 38em;
-    color: var(--muted);
+    max-width: 34em;
+    color: var(--pine-muted);
+    font-size: 18px;
+    text-wrap: balance;
+}
+
+.hero-do .punch {
+    height: 48px;
+    padding: 0 24px;
+    border-radius: 24px;
     font-size: var(--type-lg);
+    text-decoration: none;
 }
 
 .hero-do {
@@ -333,14 +364,15 @@ h1 {
 }
 
 figure {
-    margin: 0 0 32px;
+    margin: 0 0 16px;
     font-size: var(--type-base);
     line-height: 1.45;
 }
 
 figcaption {
-    padding-top: 10px;
-    color: var(--muted);
+    padding-top: 14px;
+    color: var(--pine-muted);
+    text-align: center;
     font-size: var(--type-sm);
 }
 
@@ -360,8 +392,9 @@ main > .part:last-child { border-bottom: 0; }
 
 .part h2 {
     margin-bottom: 6px;
-    font-size: var(--type-2xl);
-    letter-spacing: -0.015em;
+    font-size: 32px;
+    line-height: 1.12;
+    letter-spacing: -0.04em;
 }
 
 .part p { color: var(--muted); }
@@ -405,9 +438,9 @@ main > .part:last-child { border-bottom: 0; }
     place-items: center;
     width: 22px;
     height: 22px;
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
-    color: var(--muted-strong);
+    border-radius: 36%;
+    background: var(--primary-soft);
+    color: var(--primary);
     font-size: var(--type-xs);
     font-weight: 600;
     content: counter(step);
@@ -472,8 +505,7 @@ footer {
     grid-template-columns: minmax(0, 5fr) minmax(0, 3.5fr) minmax(0, 3.5fr);
     gap: 24px;
     padding: 32px var(--side-room) calc(40px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: var(--side);
+    background: var(--ground);
 }
 
 footer p {
@@ -499,7 +531,8 @@ footer h2 {
 
     .icon-btn.menu { display: grid; }
 
-    .hero { padding: 40px 0 28px; }
+    .hero { padding: 56px 0 36px; }
+    .stage { border-radius: 24px; }
 
     .part {
         grid-template-columns: minmax(0, 1fr);

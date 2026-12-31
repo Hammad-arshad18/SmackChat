@@ -1,6 +1,6 @@
 <script setup>
 /**
- * This person's week: a bar for each day, a line at a standard day, and what the week and the month
+ * This person's week: a stack of ticks for each day, a line at a standard day, and what the week and the month
  * come to. Today works the figures out and passes them in. This only draws them.
  */
 import UiPanel from '@/components/ui/UiPanel.vue';
@@ -16,16 +16,20 @@ defineProps({
     month: { type: Number, required: true },
     slug: { type: String, required: true },
 });
+
+/** The ticks of a day from the bottom up. The tallest day fills the chart, which is what `height` is of. */
+const ROWS = 20;
+const stack = (bar) => Array.from({ length: ROWS }, (_, index) => bar.minutes > 0 && index < Math.max(1, Math.round((bar.height / 100) * ROWS)));
 </script>
 
 <template>
     <UiPanel title="Your week">
         <template #actions><RouterLink :to="`/w/${slug}/attendance`" class="text-link">Attendance</RouterLink></template>
         <div class="week">
-            <div class="chart" :style="{ '--standard': `${Math.round(standard * 0.88)}px` }">
+            <div class="chart" :style="{ '--standard': `${Math.round(standard * 1.17)}px` }">
                 <div v-for="bar in bars" :key="bar.label" v-tooltip.top="`${bar.label}, ${minutesLabel(bar.minutes)}`" class="day" :class="{ today: bar.isToday }">
-                    <div class="track"><span :class="{ filled: bar.minutes }" :style="{ height: `${bar.height}%` }" /></div>
-                    <span class="label">{{ bar.label }} {{ bar.number }}</span>
+                    <div class="stack" aria-hidden="true"><i v-for="(full, index) in stack(bar)" :key="index" :class="{ lit: full }" /></div>
+                    <span class="label">{{ bar.label }} <strong>{{ bar.number }}</strong><span class="sr-only">, {{ minutesLabel(bar.minutes) }}</span></span>
                 </div>
             </div>
             <dl class="facts">
@@ -50,46 +54,47 @@ defineProps({
     display: grid;
     flex: 1 1 300px;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
+    gap: 10px;
 }
 
-/* Where a standard day ends. The labels under the bars take 24px. */
+/* Where a standard day ends. A stack is 117px high and the labels under it take 28px. */
 .chart::before {
     position: absolute;
     right: 0;
-    bottom: calc(24px + var(--standard));
+    bottom: calc(28px + var(--standard));
     left: 0;
-    border-top: 1px dashed var(--line-strong);
+    z-index: 1;
+    border-top: 1px dashed var(--faint);
     content: "";
 }
 
-.track {
+.stack {
     display: flex;
-    align-items: flex-end;
-    height: 88px;
+    flex-direction: column-reverse;
+    gap: 3px;
 }
 
-.track span {
-    position: relative;
-    width: 100%;
+.stack i {
+    height: 3px;
     border-radius: 2px;
     background: var(--bar-track);
 }
 
-.track .filled { background: var(--bar); }
-.today .track .filled { background: var(--bar-soft); }
+.stack .lit { background: var(--bar); }
+.today .stack .lit { background: linear-gradient(90deg, var(--bar), var(--lumen)); }
 
 .label {
     display: block;
-    height: 24px;
-    padding-top: 6px;
+    height: 28px;
+    padding-top: 9px;
     color: var(--muted);
     font-size: var(--type-sm);
     text-align: center;
     white-space: nowrap;
 }
 
-.today .label { color: var(--ink); font-weight: 500; }
+.label strong { font-weight: 500; }
+.today .label { color: var(--ink); font-weight: 600; }
 .facts { flex: 0 1 200px; padding-bottom: 14px; }
 .facts > div { padding: 4px 0; }
 

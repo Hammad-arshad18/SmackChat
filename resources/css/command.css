@@ -2,7 +2,10 @@
 
 .p-dialog.command-dialog.p-component {
     margin-top: 12vh;
-    border-radius: var(--radius-md);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(30px) saturate(1.8);
 }
 
 .p-dialog.command-dialog.p-component .p-dialog-content {
@@ -10,15 +13,15 @@
 }
 
 .command-menu {
-    background: var(--surface);
+    background: transparent;
 }
 
 .cmd-search {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 48px;
-    padding: 0 14px;
+    height: 60px;
+    padding: 0 20px;
     border-bottom: 1px solid var(--line);
     color: var(--muted);
 }
@@ -31,7 +34,8 @@
     border: 0;
     background: transparent;
     box-shadow: none;
-    font-size: var(--type-md);
+    font-size: 17px;
+    letter-spacing: -0.01em;
 }
 
 .cmd-spinner {
@@ -42,7 +46,7 @@
     min-width: 0;
     max-height: min(58dvh, 460px);
     overflow: auto;
-    padding: 6px;
+    padding: 8px;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -54,7 +58,7 @@
 }
 
 .cmd-group-label {
-    padding: 8px 8px 4px;
+    padding: 10px 12px 4px;
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
@@ -64,8 +68,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 36px;
-    padding: 4px 8px !important;
+    min-height: 42px;
+    padding: 5px 12px !important;
     border-radius: var(--radius-sm) !important;
     color: var(--text);
     text-decoration: none;
@@ -121,7 +125,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 14px;
-    padding: 8px 14px;
+    padding: 11px 20px;
     border-top: 1px solid var(--line);
     color: var(--muted);
     font-size: var(--type-sm);

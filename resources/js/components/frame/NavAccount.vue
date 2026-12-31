@@ -66,7 +66,11 @@ async function signOut() {
     flex: none;
     align-items: center;
     gap: 4px;
-    padding-top: 8px;
+    margin-top: 6px;
+    padding: 5px;
+    border-radius: 14px;
+    background: var(--glass);
+    box-shadow: var(--sheet);
 }
 
 .me {

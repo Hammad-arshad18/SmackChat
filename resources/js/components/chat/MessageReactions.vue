@@ -27,22 +27,25 @@ defineEmits(['react']);
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 26px;
-    padding: 0 9px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    height: 28px;
+    padding: 0 11px 0 9px;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    background: var(--surface-3);
     color: var(--ink);
     font-weight: 500;
     cursor: pointer;
-    transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
+    transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, scale var(--motion-base) var(--curve-spring);
 }
 
-.reaction:hover { background: var(--surface-2); }
+.reaction:active { scale: 0.9; }
+
+.reaction:hover { background: var(--surface-4); }
 
 .reaction[aria-pressed="true"] {
-    border-color: var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
     background: var(--primary-soft);
+    color: var(--primary);
 }
 
 .emoji {

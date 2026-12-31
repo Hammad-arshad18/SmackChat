@@ -108,7 +108,7 @@ const Blocks = () => blocks.value.map(block);
 
 .assistant-text :deep(code) {
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--surface-3);
     font-family: var(--mono);
     font-size: 0.9em;

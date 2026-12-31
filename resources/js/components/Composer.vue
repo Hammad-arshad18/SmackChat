@@ -1069,15 +1069,17 @@ onBeforeUnmount(() => {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border: 1px solid var(--line-field);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--line-strong);
+    border-radius: 20px;
     background: var(--surface);
-    transition: border-color var(--motion-fast) ease;
+    box-shadow: 0 10px 30px -18px rgba(6, 38, 28, 0.35);
+    transition: border-color var(--motion-fast) ease, box-shadow var(--motion-base) ease;
 }
 
+/* While someone writes, it is lit from its own edge. */
 .composer:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 1px var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 70%, transparent);
+    box-shadow: 0 0 0 4px var(--primary-soft), 0 16px 40px -20px color-mix(in srgb, var(--bar) 60%, transparent);
 }
 
 .asleep .when-awake { display: none; }
@@ -1086,7 +1088,7 @@ onBeforeUnmount(() => {
     min-height: 44px;
     max-height: 220px;
     overflow: auto;
-    padding: 11px 14px;
+    padding: 14px 18px 8px;
     outline: none;
     color: var(--text);
     font-size: var(--type-md);
@@ -1095,7 +1097,7 @@ onBeforeUnmount(() => {
 
 .asleep .composer-input :deep(.ProseMirror) {
     min-height: 38px;
-    padding: 9px 12px;
+    padding: 11px 16px;
     font-size: var(--type-base);
 }
 
@@ -1119,7 +1121,7 @@ onBeforeUnmount(() => {
 
 .composer-input :deep(.ProseMirror :not(pre) > code) {
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--surface-3);
     font-family: var(--mono);
     font-size: 0.88em;
@@ -1140,7 +1142,7 @@ onBeforeUnmount(() => {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 0 6px 6px;
+    padding: 0 8px 8px 10px;
 }
 
 .composer-row .icon-btn:disabled { opacity: 0.45; cursor: default; }
@@ -1159,7 +1161,7 @@ onBeforeUnmount(() => {
 }
 
 .over { color: var(--danger); font-weight: 600; }
-.send { flex: none; }
+.send.p-button.p-component { flex: none; border-radius: 17px; padding-inline: 16px; }
 
 .files {
     display: flex;
@@ -1192,7 +1194,7 @@ onBeforeUnmount(() => {
     flex: none;
     width: 36px;
     height: 36px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     object-fit: cover;
 }
 

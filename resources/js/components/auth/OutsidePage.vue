@@ -1,11 +1,12 @@
 <script setup>
 /**
  * What every page outside the app stands on: signing in, an invite, an offer, and an account without a
- * workspace. The name at the top left, one narrow column with a title, and with a `pane` slot a quiet
- * half beside it on a wide screen. These pages scroll themselves, the app does not.
+ * workspace. The name at the top left, one narrow column with a title, and with a `pane` slot a lit
+ * half of pine beside it on a wide screen. These pages scroll themselves, the app does not.
  */
 import { RouterLink } from 'vue-router';
 import BrandMark from '@/components/BrandMark.vue';
+import UiLight from '@/components/ui/UiLight.vue';
 
 defineProps({
     title: { type: String, default: '' },
@@ -28,7 +29,7 @@ defineProps({
                 <slot />
             </main>
         </div>
-        <aside v-if="$slots.pane" class="outside-pane"><slot name="pane" /></aside>
+        <aside v-if="$slots.pane" class="outside-pane"><UiLight :rest="0" :scale="0.7" /><div class="outside-show"><slot name="pane" /></div></aside>
     </div>
 </template>
 
@@ -76,12 +77,14 @@ main {
 
 .outside-head {
     display: grid;
-    gap: 4px;
+    gap: 10px;
 }
 
 h1 {
-    font-size: var(--type-2xl);
-    letter-spacing: -0.015em;
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.12;
+    letter-spacing: -0.042em;
     overflow-wrap: anywhere;
 }
 
@@ -99,17 +102,28 @@ h1 {
 
     .outside-pane {
         position: sticky;
-        top: 0;
+        top: 14px;
         display: grid;
-        grid-template-columns: minmax(0, 680px);
+        grid-template-columns: minmax(0, 660px);
         align-content: center;
         justify-content: center;
-        gap: 16px;
-        height: 100dvh;
-        padding: 40px;
+        height: calc(100dvh - 28px);
+        margin: 14px 14px 14px 0;
+        padding: 48px;
         overflow: hidden;
-        border-left: 1px solid var(--line);
-        background: var(--side);
+        border-radius: 28px;
+        background: var(--pine);
+        color: var(--pine-ink);
+        isolation: isolate;
+        --shade: linear-gradient(to top, rgba(4, 35, 26, 0.72), transparent 60%);
+    }
+
+    .outside-show {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 22px;
     }
 }
 

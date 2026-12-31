@@ -775,7 +775,7 @@ small { color: var(--muted); }
     position: absolute;
     z-index: 2;
     max-width: calc(100% - 12px);
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--call-veil);
     color: var(--ink);
     font-size: var(--type-sm);

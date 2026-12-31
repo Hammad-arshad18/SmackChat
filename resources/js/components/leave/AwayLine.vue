@@ -152,7 +152,7 @@ li .axis { border-left: 1px solid var(--now); }
     min-width: 4px;
     overflow: hidden;
     padding-left: 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--leave-soft);
     color: var(--leave-ink);
     font-size: var(--type-sm);

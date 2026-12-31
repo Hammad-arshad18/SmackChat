@@ -194,10 +194,10 @@ async function startDm(person) {
 </script>
 
 <template>
-    <div class="page">
+    <div class="page loose">
         <div class="columns">
             <div class="main">
-                <template v-if="loading"><Skeleton height="96px" /><Skeleton height="420px" /></template>
+                <template v-if="loading"><Skeleton height="290px" border-radius="22px" /><Skeleton height="420px" border-radius="22px" /></template>
                 <template v-else>
                     <TodayShift :week="weekMinutes" :week-expected="expectedWeekMinutes" :balances="leave?.balances" :today="schedule?.today" />
                     <TodayTeam :start="schedule?.today?.work_start" :end="schedule?.today?.work_end" @message="startDm" @open="(person) => router.push({ path: `/w/${office.slug}/members`, query: { person: person.ref } })" />
@@ -205,7 +205,7 @@ async function startDm(person) {
                 </template>
             </div>
             <div class="aside">
-                <template v-if="loading"><Skeleton height="180px" /><Skeleton height="180px" /></template>
+                <template v-if="loading"><Skeleton height="180px" border-radius="22px" /><Skeleton height="180px" border-radius="22px" /></template>
                 <template v-else>
                     <TodayDecisions v-if="office.approvals.shown" />
                     <TodayUnread @read="office.markAllRead()" />
@@ -218,23 +218,29 @@ async function startDm(person) {
 </template>
 
 <style scoped>
+.page { padding: 1px 1px 24px; }
+
 .columns {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 20px;
+    gap: 14px;
 }
 
 .main,
 .aside {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 14px;
     min-width: 0;
 }
 
 .main { flex: 999 1 520px; }
-.aside { flex: 1 1 316px; }
+.aside { flex: 1 1 320px; }
+
+@media (max-width: 1080px) {
+    .page { padding: 1px 12px 28px; }
+}
 
 @media (max-width: 700px) {
     .main,

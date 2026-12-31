@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { errorText } from '@/api';
 import AssistantSlip from '@/components/AssistantSlip.vue';
 import AssistantText from '@/components/AssistantText.vue';
@@ -9,6 +9,7 @@ import { createPoll } from '@/lib/poll';
 import { useAssistantStore } from '@/stores/assistant';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import { useToast } from '@/toast';
 
 /**
@@ -27,6 +28,8 @@ const LONGEST = 8000;
 const touch = window.matchMedia?.('(pointer: coarse)').matches;
 
 const office = useOfficeStore();
+const ui = useUiStore();
+const Orb = defineAsyncComponent(() => import('@/components/bits/Orb/Orb.vue'));
 const auth = useAuthStore();
 const assistant = useAssistantStore();
 const toast = useToast();
@@ -177,6 +180,8 @@ function toEnd() {
                 <div v-if="loading" class="line" aria-label="Loading"><Skeleton class="face" width="34px" height="34px" border-radius="50%" /><div class="said"><Skeleton width="30%" height="13px" /><Skeleton height="13px" /><Skeleton width="70%" height="13px" /></div></div>
 
                 <div v-else-if="empty" class="start">
+                    <!-- Tock before the first question: a light that turns to the pointer. -->
+                    <div class="orb" aria-hidden="true"><Orb v-if="!ui.still" :key="String(ui.isDark)" :colors="['#3be3a6', '#3a8dff', '#08694d']" :background-color="ui.isDark ? '#0f1513' : '#ffffff'" :hover-intensity="0.7" :speed="0.6" :click-pulse="false" /><i class="tock-icon" /></div>
                     <h2>Ask {{ ASSISTANT }}</h2>
                     <p>It looks up your hours, leave, people, schedule and whatever else your company uses here, and can prepare small jobs for you. You confirm every change before it happens.</p>
                     <ul class="rows">
@@ -291,9 +296,9 @@ function toEnd() {
     display: grid;
     flex: none;
     place-items: center;
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
-    color: var(--ink);
+    border-radius: 36%;
+    background: var(--pine);
+    color: var(--lumen);
     font-size: 16px;
 }
 
@@ -367,24 +372,67 @@ function toEnd() {
 .icon-btn.tiny { margin-left: -5px; }
 
 /* Nothing asked yet: what it is for, and questions to begin with. */
-.start { max-width: 640px; }
+.talk.empty { min-height: 100%; align-content: safe center; }
+
+.start {
+    width: min(100%, 720px);
+    margin-inline: auto;
+    text-align: center;
+}
+
+.orb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 172px;
+    height: 172px;
+    margin: 0 auto 10px;
+}
+
+.orb :deep(.orb-container) { position: absolute; inset: 0; }
+.orb .tock-icon { position: relative; color: var(--ink); font-size: 40px; pointer-events: none; }
+.compact .orb { width: 120px; height: 120px; }
+.compact .orb .tock-icon { font-size: 28px; }
+
+.start h2 {
+    font-size: 30px;
+    letter-spacing: -0.04em;
+    line-height: 1.15;
+}
+
+.compact .start h2 { font-size: var(--type-2xl); }
 
 .start p {
-    margin: 4px 0 16px;
+    max-width: 56ch;
+    margin: 8px auto 26px;
     color: var(--muted);
-    line-height: 1.5;
+    line-height: 1.55;
+    text-wrap: balance;
 }
 
 .start ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 10px;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
     list-style: none;
+    text-align: left;
 }
 
-.start .row-link > .pi { color: var(--muted); }
+.start li { border: 0; }
+
+.start .row-link {
+    align-items: flex-start;
+    height: 100%;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.start .row-link:hover:enabled { background: var(--primary-soft); }
+.start .row-link > .pi { margin-top: 1px; color: var(--primary); }
+.start .row-link small { white-space: normal; }
 
 .start .row-link:disabled {
     opacity: 0.55;
@@ -400,22 +448,23 @@ function toEnd() {
 }
 
 .field-box {
-    border: 1px solid var(--line-field);
-    border-radius: var(--radius-md);
+    border: 1px solid var(--line-strong);
+    border-radius: 20px;
     background: var(--surface);
+    box-shadow: 0 10px 30px -18px rgba(6, 38, 28, 0.35);
     transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 
 .field-box:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 1px var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 70%, transparent);
+    box-shadow: 0 0 0 4px var(--primary-soft);
 }
 
 textarea {
     display: block;
     width: 100%;
     max-height: 32dvh;
-    padding: 12px 14px 4px;
+    padding: 14px 18px 4px;
     border: 0;
     outline: 0;
     background: none;
@@ -436,8 +485,10 @@ textarea::placeholder {
     align-items: center;
     justify-content: flex-end;
     gap: 12px;
-    padding: 4px 7px 7px;
+    padding: 4px 8px 8px;
 }
+
+.under .p-button.p-component { border-radius: 17px; padding-inline: 16px; }
 
 @media (max-width: 700px) {
     /* Smaller text makes an iPhone zoom in on the field. */

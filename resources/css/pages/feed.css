@@ -48,7 +48,7 @@
 
 .feed-body :is(.rt-code, :not(pre) > code) {
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--surface-3);
     font-family: var(--mono);
     font-size: 0.9em;
@@ -135,7 +135,7 @@
     height: 26px;
     padding: 0;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -247,7 +247,7 @@
     height: 24px;
     padding: 0 9px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     background: none;
     color: var(--text);
     font-weight: 500;

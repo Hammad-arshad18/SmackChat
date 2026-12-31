@@ -62,7 +62,9 @@ function go(path) {
 <style scoped>
 .bell {
     width: min(24rem, calc(100vw - 32px));
-    margin: -12px;
+    margin: -14px;
+    overflow: hidden;
+    border-radius: 18px;
 }
 
 .head {

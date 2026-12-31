@@ -28,19 +28,24 @@ const parts = computed(() => {
 <style scoped>
 .leaf {
     flex: none;
-    width: 34px;
-    color: var(--muted);
+    width: 40px;
+    padding: 5px 0 6px;
+    border-radius: 12px;
+    background: var(--surface-3);
+    color: var(--muted-strong);
     font-size: var(--type-xs);
-    line-height: 1.25;
+    line-height: 1.15;
     text-align: center;
 }
 
 .leaf strong {
     display: block;
     color: var(--ink);
-    font-size: var(--type-lg);
+    font-size: 17px;
+    letter-spacing: -0.03em;
 }
 
+.leaf.now { background: var(--primary-soft); }
 .leaf.now,
 .leaf.now strong { color: var(--primary); }
 </style>

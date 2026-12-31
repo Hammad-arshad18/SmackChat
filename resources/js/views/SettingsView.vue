@@ -131,10 +131,10 @@ watch(() => current.value.id, () => nextTick(() => stage.value?.scrollTo({ top: 
     flex: none;
     align-content: start;
     gap: 16px;
-    width: 200px;
+    width: 224px;
     overflow: auto;
-    padding: 16px 10px 24px;
-    border-right: 1px solid var(--line);
+    padding: 20px 12px 24px;
+    border-right: 1px solid var(--line-soft);
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
 }
@@ -151,7 +151,7 @@ watch(() => current.value.id, () => nextTick(() => stage.value?.scrollTo({ top: 
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 30px;
+    height: 34px;
     padding: 0 14px;
     border-radius: var(--radius-sm);
     color: var(--text);
@@ -184,9 +184,9 @@ watch(() => current.value.id, () => nextTick(() => stage.value?.scrollTo({ top: 
 .body {
     display: flex;
     flex-direction: column;
-    max-width: calc(760px + 2 * 32px);
+    max-width: calc(760px + 2 * 40px);
     min-height: 100%;
-    padding: 20px 32px 40px;
+    padding: 28px 40px 48px;
     container: settings / inline-size;
 }
 

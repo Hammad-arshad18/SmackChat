@@ -1,4 +1,4 @@
-/* The pop-up that says what happened (dynaura, see toast.js): a plain card with a line around it. Its colours are given in toast.js. */
+/* The pop-up that says what happened (dynaura, see toast.js): a piece of pine glass that slides out of the top bar. Its colours are given in toast.js. */
 .dynaura-root.dynaura-root {
     --dynaura-font: var(--font-body);
     --dynaura-spring: var(--curve-out);
@@ -10,7 +10,7 @@
 /* Its corners are worked out from its height in the script, and would be round. */
 .dynaura-root .dynaura-island,
 .dynaura-root .dynaura-island[data-expanded="true"] {
-    border-radius: var(--radius-md) !important;
+    border-radius: 20px !important;
     box-shadow: 0 0 0 1px var(--dynaura-ring), var(--float);
     animation-name: toast-in;
 }
@@ -22,13 +22,13 @@
 .dynaura-root .dynaura-row,
 .dynaura-root .dynaura-island[data-expanded="true"] .dynaura-row {
     gap: 10px;
-    min-height: 40px;
+    min-height: 44px;
     max-width: min(380px, 92vw);
     padding: 9px 16px 9px 12px;
 }
 
 .dynaura-root .dynaura-title {
-    color: var(--ink);
+    color: var(--pine-ink);
     font-weight: 500;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -63,14 +63,14 @@
 
 .dynaura-root .dynaura-button {
     padding: 4px 10px;
-    border: 1px solid var(--line-strong);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
+    background: var(--pine-line);
+    color: var(--pine-ink);
     font-weight: 500;
 }
 
-.dynaura-root .dynaura-button:hover { background: var(--hover-strong); }
+.dynaura-root .dynaura-button:hover { background: var(--pine-dim); }
 .dynaura-root .dynaura-button:active { transform: none; }
 
 /* Nothing pops, blurs or rolls. */

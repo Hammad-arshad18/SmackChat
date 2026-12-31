@@ -1,8 +1,18 @@
 <script setup>
-/** The person's own day in one row: worked, how far that is, the week, and the leave they have left. */
-import { computed } from 'vue';
+/**
+ * The person's own day, on pine: the hours so far, the day as a ruler, the week and the leave they have
+ * left. The buttons of the shift are here on Today, so the top bar leaves its own out.
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import DayRuler from '@/components/today/DayRuler.vue';
+import UiLight from '@/components/ui/UiLight.vue';
+import UiRoll from '@/components/ui/UiRoll.vue';
+import UiTicks from '@/components/ui/UiTicks.vue';
+import { clockMinutes, minutesInZone, workedSpans } from '@/lib/clock';
+import { axisOf, breakSpans } from '@/lib/floor';
 import { leftLabel } from '@/lib/leave';
 import { useShift } from '@/shift';
+import { useOfficeStore } from '@/stores/office';
 import { formatClock, minutesLabel } from '@/time';
 
 const props = defineProps({
@@ -13,7 +23,8 @@ const props = defineProps({
     // `today` of the schedule: a holiday or a day off is known before anyone checks in.
     today: { type: Object, default: null },
 });
-const { status, worked, progress, left, overtime, since, events, plan, note, actions, busy, punch, breaks } = useShift();
+const office = useOfficeStore();
+const { status, pending, said, worked, progress, left, overtime, since, events, plan, note, actions, busy, punch, breaks } = useShift();
 const leave = computed(() => props.balances.find((row) => row.remaining !== null));
 const PUNCHES = { check_in: 'In', break_in: 'break', break_out: 'back', check_out: 'out' };
 const punches = computed(() => events.value.map((event) => `${PUNCHES[event.type]} ${formatClock(event.happened_at)}`).join(', '));
@@ -27,99 +38,174 @@ const line = computed(() => {
 
     return `${minutesLabel(left.value)} to go`;
 });
+
+/** The day as a ruler, by the clock of the company. */
+const tick = ref(Date.now());
+let timer;
+onMounted(() => { timer = setInterval(() => { tick.value = Date.now(); }, 15000); });
+onBeforeUnmount(() => clearInterval(timer));
+const zone = computed(() => office.workspace?.timezone);
+const now = computed(() => minutesInZone(new Date(tick.value), zone.value));
+const marks = computed(() => events.value.map((event) => ({ type: event.type, at: minutesInZone(new Date(event.happened_at), zone.value) })));
+// From a machine the hours are only known up to its last report, so an open stretch is not drawn on to now.
+const until = computed(() => (pending.value ? Math.max(0, ...marks.value.map((mark) => mark.at)) : now.value));
+const workedOn = computed(() => workedSpans(marks.value, until.value));
+const breaksOn = computed(() => breakSpans(marks.value, until.value));
+const axis = computed(() => axisOf({ start: clockMinutes(props.today?.work_start || office.workspace?.work_start) ?? 540, end: clockMinutes(props.today?.work_end || office.workspace?.work_end) ?? 1020 }, workedOn.value, now.value));
 </script>
 
 <template>
     <section class="shift" aria-label="Your shift">
-        <div class="figure main">
-            <span>Worked today</span>
-            <strong>{{ minutesLabel(worked) }}</strong>
+        <UiLight />
+        <div class="top">
+            <div class="clock">
+                <p class="state-line"><span class="lamp" :class="`is-${status}`" aria-hidden="true" /><template v-if="status === 'on_break'">{{ said }}</template><template v-else>{{ since ? `Checked in at ${since}` : 'Not checked in' }}<template v-if="breaks">, {{ minutesLabel(breaks) }} break</template></template></p>
+                <p class="hours">
+                    <span class="sr-only">Worked today: {{ minutesLabel(worked) }}</span>
+                    <span aria-hidden="true"><template v-if="worked >= 60"><UiRoll :value="Math.floor(worked / 60)" /><small>h</small></template><UiRoll :value="worked % 60" :digits="worked >= 60 ? 2 : 1" /><small>m</small></span>
+                </p>
+                <p class="to-go">{{ line }}</p>
+            </div>
+            <div class="beside">
+                <div class="figure">
+                    <span>This week</span>
+                    <strong>{{ minutesLabel(week) }} <small>of {{ minutesLabel(weekExpected) }}</small></strong>
+                    <UiTicks :amount="week" :whole="weekExpected" :most="24" />
+                </div>
+                <div v-if="leave" class="figure">
+                    <span>{{ leave.name }} left</span>
+                    <strong>{{ leftLabel(leave).replace(/ left$/, '') }}<small v-if="leave.pending">, {{ leave.pending }} waiting</small></strong>
+                    <UiTicks v-if="leave.remaining > 0" :amount="leave.remaining" :whole="leave.quota + leave.carried" :most="24" />
+                </div>
+            </div>
         </div>
-        <div class="way">
-            <div class="way-words"><span>{{ since ? `Checked in at ${since}` : 'Not checked in' }}<template v-if="breaks">, {{ minutesLabel(breaks) }} break</template></span><span>{{ line }}</span></div>
-            <div class="way-line" role="img" :aria-label="`${progress} percent of the day worked`"><span :style="{ width: `${progress}%` }" /></div>
-            <p v-if="events.length > 1">{{ punches }}</p>
-            <p>{{ about }}</p>
-        </div>
-        <div class="figure"><span>This week</span><strong>{{ minutesLabel(week) }}</strong><small>of {{ minutesLabel(weekExpected) }}</small></div>
-        <div v-if="leave" class="figure"><span>{{ leave.name }} left</span><strong>{{ leftLabel(leave).replace(/ left$/, '') }}</strong><small v-if="leave.pending">{{ leave.pending }} waiting</small></div>
-        <div v-if="actions.length" class="do">
-            <Button v-for="action in actions" :key="action.punch" :label="action.label" :severity="action.main ? undefined : 'secondary'" :loading="busy === action.punch" :disabled="Boolean(busy)" @click="punch(action.punch)" />
+
+        <span class="sr-only">{{ progress }} percent of the day worked</span>
+        <DayRuler :axis="axis" :worked="workedOn" :breaks="breaksOn" :now="now" :live="status === 'open' && !pending" />
+
+        <div class="foot">
+            <div class="words"><p v-if="events.length > 1">{{ punches }}</p><p>{{ about }}</p></div>
+            <div v-if="actions.length" class="do">
+                <button v-for="action in actions" :key="action.punch" type="button" class="punch" :class="{ main: action.main || !actions.some((one) => one.main) && action.punch === 'check_out' }" :aria-busy="busy === action.punch || undefined" :disabled="Boolean(busy)" @click="punch(action.punch)">
+                    <i v-if="busy === action.punch" class="pi pi-spin pi-spinner" aria-hidden="true" />{{ action.label }}
+                </button>
+            </div>
         </div>
     </section>
 </template>
 
 <style scoped>
 .shift {
+    --tick: var(--lumen);
+    --tick-rest: var(--pine-dim);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    isolation: isolate;
+    padding: 26px 28px 20px;
+    border-radius: var(--radius-lg);
+    background: var(--pine);
+    box-shadow: inset 0 0 0 1px var(--pine-line), 0 24px 48px -28px rgba(4, 60, 43, 0.7);
+    color: var(--pine-ink);
+}
+
+.shift > :not(.light) { position: relative; z-index: 1; }
+.shift > .sr-only { position: absolute; }
+
+.top {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 14px 36px;
-    padding: 18px 20px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+    justify-content: space-between;
+    gap: 22px 40px;
 }
 
-.figure > :is(span, small) {
-    display: block;
-    color: var(--muted);
+.state-line {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 500;
 }
 
-.figure strong {
-    display: block;
-    color: var(--ink);
-    font-size: var(--type-xl);
-    line-height: 1.5;
+.lamp {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pine-muted);
 }
 
-.figure.main strong {
-    font-size: var(--type-3xl);
-    line-height: 1.2;
+.lamp.is-open {
+    background: var(--lumen);
+    box-shadow: 0 0 0 4px var(--lumen-soft), 0 0 14px var(--lumen);
+}
+
+.lamp.is-on_break { background: #ffd48a; box-shadow: 0 0 0 4px rgba(255, 212, 138, 0.18); }
+
+.hours {
+    display: flex;
+    margin: 8px 0 6px;
+    font-size: var(--type-4xl);
+    font-weight: 500;
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+    font-variant-numeric: normal;
+}
+
+.hours small {
+    margin: 0 11px 0 4px;
+    color: var(--pine-muted);
+    font-size: 22px;
+    font-weight: 400;
     letter-spacing: -0.02em;
 }
 
-.way { flex: 1 1 260px; min-width: 0; }
+.to-go,
+.words,
+.figure > span,
+.figure small { color: var(--pine-muted); }
 
-.way-words {
+.beside {
     display: flex;
-    justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 18px 36px;
+}
+
+.figure { display: grid; align-content: start; gap: 3px; min-width: 168px; }
+
+.figure strong {
     margin-bottom: 7px;
+    font-size: var(--type-xl);
+    font-weight: 550;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
 }
 
-.way-words > :last-child,
-.way p { color: var(--muted); }
-
-.way p { margin-top: 5px; font-size: var(--type-sm); }
-
-.way-line {
-    height: 8px;
-    overflow: hidden;
-    border-radius: 4px;
-    background: var(--bar-track);
+.figure small {
+    font-size: var(--type-base);
+    font-weight: 400;
+    letter-spacing: 0;
 }
 
-.way-line span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--bar);
-    transition: width var(--motion-slow) var(--curve-out);
+.foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin-top: 2px;
 }
 
-.reduce-motion .way-line span { transition: none; }
+.words { flex: 1 1 240px; min-width: 0; font-size: var(--type-sm); }
 
-/* The top bar has the buttons, but not all of them on a phone. */
-.do { display: none; }
+.do { display: flex; gap: 8px; }
 
 @media (max-width: 640px) {
-    .do {
-        display: flex;
-        flex: 1 1 100%;
-        gap: 8px;
-    }
-
-    .do .p-button { flex: 1; }
+    .shift { gap: 22px; padding: 22px 18px 18px; }
+    .beside { gap: 18px 24px; width: 100%; }
+    .figure { flex: 1 1 130px; min-width: 0; align-content: space-between; }
+    .figure strong { white-space: normal; }
+    .figure :deep(.ticks) { gap: 2px; }
+    .do { flex: 1 1 100%; }
+    .do .punch { flex: 1; height: 44px; }
 }
 </style>

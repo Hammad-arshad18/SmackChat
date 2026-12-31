@@ -1,5 +1,5 @@
 <script setup>
-/** What someone has of each kind of leave this year: a line for each, with what was taken of it as a thin bar. */
+/** What someone has of each kind of leave this year: a line for each, with a tick for each day, and what was taken of them lit. */
 import { computed } from 'vue';
 import { daysLabel } from '@/lib/leave';
 import { shareOf } from '@/lib/figures';
@@ -54,7 +54,7 @@ const says = (row) => [
                     <td class="num wide" :class="{ muted: !row.used }">{{ row.used }}</td>
                     <td class="num wide" :class="{ muted: !row.pending }">{{ row.pending }}</td>
                     <td v-if="lends" class="num wide" :class="{ muted: !row.lent }">{{ row.lent }}</td>
-                    <td class="share"><span v-if="whole(row)" class="track" aria-hidden="true"><i :style="{ width: `${shareOf(row.used + row.lent, whole(row)) * 100}%` }" /><i class="waiting" :style="{ width: `${shareOf(row.pending, whole(row)) * 100}%` }" /></span></td>
+                    <td class="share"><span v-if="whole(row)" class="track" :style="{ '--days': Math.min(Math.ceil(whole(row)), 60) }" aria-hidden="true"><i :style="{ width: `${shareOf(row.used + row.lent, whole(row)) * 100}%` }" /><i class="waiting" :style="{ width: `${shareOf(row.pending, whole(row)) * 100}%` }" /></span></td>
                     <td class="num left" :class="{ 'danger-text': row.remaining < 0 }">{{ left(row) }}</td>
                 </tr>
             </tbody>
@@ -67,18 +67,22 @@ const says = (row) => [
 .plain-table :is(th, td):last-child { padding-right: var(--edge); }
 tbody th { font-weight: 500; }
 .left { font-weight: 600; white-space: nowrap; }
-.share { width: 26%; }
+/* A day is as wide in every row, so a longer row is more leave. */
+.share { width: 30%; }
 
 .track {
     display: flex;
-    height: 6px;
+    width: calc(var(--days) * 12px);
+    max-width: 100%;
+    height: 14px;
     overflow: hidden;
-    border-radius: 3px;
     background: var(--bar-track);
+    mask: linear-gradient(90deg, #000 calc(100% - 3px), transparent 0) 0 0 / calc(100% / var(--days)) 100%;
 }
 
 .track i { flex: none; background: var(--leave); }
 .track .waiting { opacity: 0.45; }
+.share { padding-inline: 20px !important; }
 
 small {
     display: none;

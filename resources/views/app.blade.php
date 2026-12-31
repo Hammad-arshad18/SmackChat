@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#121516" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#e8eeec" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#070b0a" media="(prefers-color-scheme: dark)">
     <meta name="color-scheme" content="light dark">
     <meta name="application-name" content="SmackChat">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -48,7 +48,7 @@
     <link rel="icon" href="/brand/logo-mark-64.png" type="image/png" sizes="64x64">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/smack-apple-touch.png">
-    <link rel="manifest" href="/manifest.webmanifest?v=10">
+    <link rel="manifest" href="/manifest.webmanifest?v=11">
 
     <script type="application/ld+json" nonce="{{ $cspNonce ?? '' }}">
         {!! json_encode([

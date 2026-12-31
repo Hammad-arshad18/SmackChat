@@ -1,13 +1,14 @@
 <script setup>
 /** Today as an admin sees it, on the example day of SampleTeam.vue: the one picture of the front page. Nothing in it can be pressed. */
 import SampleTeam from '@/components/auth/SampleTeam.vue';
+import DayRuler from '@/components/today/DayRuler.vue';
 import UiPanel from '@/components/ui/UiPanel.vue';
-import UiState from '@/components/ui/UiState.vue';
+import UiTicks from '@/components/ui/UiTicks.vue';
 
 const pages = [['pi-calendar', 'Today'], ['pi-check-circle', 'Approvals'], ['pi-clock', 'Attendance'], ['pi-users', 'People']];
 const channels = [['pi-hashtag', 'general'], ['pi-hashtag', 'design-review', 4], ['pi-hashtag', 'timesheets'], ['pi-lock', 'finance']];
 const people = [{ id: 6, name: 'Ada Lovell', count: 1 }, { id: 2, name: 'Grace Holm' }, { id: 3, name: 'Omar Farid' }];
-const figures = [['Worked today', '5 h 36 min'], ['This week', '30 h 48 min'], ['Annual leave left', '9 days']];
+const figures = [['This week', '30 h 48 min', 30.8, 40], ['Annual leave left', '9 of 24 days', 9, 24]];
 const unread = [
     { name: 'design-review', says: 'Grace: The lobby drawings are in.', count: 4 },
     { id: 6, name: 'Ada Lovell', says: 'Can you join at three?', count: 1 },
@@ -25,14 +26,16 @@ const unread = [
             <div v-for="person in people" :key="person.id" class="link" :class="{ new: person.count }"><PersonAvatar :person="person" />{{ person.name }}<span v-if="person.count">{{ person.count }}</span></div>
         </div>
         <div class="main" inert>
-            <div class="top">
-                <strong>Today</strong><span class="muted">Thursday 31 December</span>
-                <UiState tone="in">Checked in, 5 h 36 min</UiState>
-                <Button label="Take a break" severity="secondary" /><Button label="Check out" severity="secondary" />
-            </div>
+            <div class="top"><strong>Today</strong><span class="muted">Thursday 31 December</span></div>
             <div class="body">
                 <div class="column">
-                    <div class="figures"><div v-for="[label, value] in figures" :key="label"><span>{{ label }}</span><strong>{{ value }}</strong></div></div>
+                    <div class="shift">
+                        <div class="figures">
+                            <div class="hours"><span>Checked in at 9:00</span><strong>5<small>h</small> 36<small>m</small></strong></div>
+                            <div v-for="[label, value, amount, whole] in figures" :key="label"><span>{{ label }}</span><strong>{{ value }}</strong><UiTicks :amount="amount" :whole="whole" :most="20" /></div>
+                        </div>
+                        <DayRuler :axis="{ from: 480, to: 1080 }" :worked="[[540, 720], [750, 876]]" :breaks="[[720, 750]]" :now="876" live />
+                    </div>
                     <SampleTeam :most="8" />
                 </div>
                 <div class="column beside">
@@ -65,10 +68,11 @@ const unread = [
 .app {
     display: flex;
     overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--canvas);
-    box-shadow: var(--float);
+    border-radius: 24px;
+    background: radial-gradient(50rem 26rem at -6% -10%, var(--glow-1), transparent 70%), var(--ground);
+    box-shadow: 0 0 0 1px var(--pine-line), 0 60px 120px -40px rgba(0, 0, 0, 0.7);
+    color: var(--text);
+    text-align: left;
     user-select: none;
 }
 
@@ -76,8 +80,6 @@ const unread = [
     flex: none;
     width: 210px;
     padding: 0 10px 16px;
-    border-right: 1px solid var(--line);
-    background: var(--side);
 }
 
 .company {
@@ -123,8 +125,8 @@ const unread = [
 .link.new { font-weight: 600; }
 
 .link.open {
-    background: var(--canvas);
-    box-shadow: 0 0 0 1px var(--line);
+    background: var(--tile);
+    box-shadow: var(--lift);
     font-weight: 600;
 }
 
@@ -140,61 +142,67 @@ const unread = [
     align-items: center;
     gap: 8px;
     height: var(--bar-height);
-    padding: 0 20px;
-    border-bottom: 1px solid var(--line);
+    padding: 0 4px;
     white-space: nowrap;
 }
 
 .top > strong {
     color: var(--ink);
-    font-size: var(--type-lg);
-}
-
-.top .state {
-    margin-left: auto;
-    font-weight: 500;
+    font-size: 20px;
+    letter-spacing: -0.03em;
 }
 
 .body {
     display: flex;
     align-items: flex-start;
-    gap: 20px;
-    padding: 20px;
+    gap: 12px;
+    padding: 0 12px 12px 0;
 }
 
 .column {
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 12px;
     min-width: 0;
 }
 
 .beside { flex: 0 0 270px; }
 
-.figures {
-    display: flex;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+.column :deep(.ui-panel) { border-color: transparent; border-radius: 20px; box-shadow: var(--sheet); }
+
+.shift {
+    --tick: var(--lumen);
+    --tick-rest: var(--pine-dim);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding: 22px 24px 18px;
+    border-radius: 20px;
+    background: radial-gradient(60% 120% at 82% -10%, rgba(64, 214, 160, 0.34), transparent 70%), linear-gradient(160deg, var(--pine-2), var(--pine) 62%);
+    color: var(--pine-ink);
 }
 
-.figures > div {
-    flex: 1;
-    padding: 12px 16px;
-}
+.figures { display: flex; gap: 32px; }
+.figures > div { min-width: 140px; }
+.figures .hours { margin-right: auto; }
 
-.figures > div + div { border-left: 1px solid var(--line); }
-
-.figures span {
+.figures span:not(.ticks) {
     display: block;
-    color: var(--muted);
+    color: var(--pine-muted);
 }
 
 .figures strong {
-    color: var(--ink);
+    display: block;
+    margin-bottom: 6px;
     font-size: var(--type-xl);
+    font-weight: 550;
+    letter-spacing: -0.025em;
     white-space: nowrap;
 }
+
+.hours strong { font-size: 42px; font-weight: 500; line-height: 1.15; letter-spacing: -0.045em; }
+.hours small { margin: 0 3px; color: var(--pine-muted); font-size: 18px; font-weight: 400; }
 
 .ask,
 .row {
@@ -220,10 +228,10 @@ const unread = [
 @media (max-width: 760px) {
     .side,
     .top,
-    .figures { display: none; }
+    .figures > :not(.hours) { display: none; }
 
     .app {
-        border: 0;
+        background: none;
         box-shadow: none;
     }
 

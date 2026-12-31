@@ -39,16 +39,19 @@ import { receiptLabels } from '@/lib/receipts';
 import { useHistoryScroll } from '@/lib/scroll';
 import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { usePageName } from '@/page';
+import GradualBlur from '@/components/bits/GradualBlur/GradualBlur.vue';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import { formatDay, isToday, sameDay } from '@/time';
 
 const props = defineProps({ channel: { type: String, required: true } });
 const route = useRoute();
 const router = useRouter();
 const office = useOfficeStore();
+const ui = useUiStore();
 const auth = useAuthStore();
 const calls = useCallStore();
 const toast = useToast();
@@ -1402,6 +1405,9 @@ onBeforeUnmount(() => {
                     </div>
                 </section>
 
+                <!-- Words that go on under the field lose their focus there. At the end there is nothing under it. -->
+                <GradualBlur v-if="!transcript.atEnd.value && !ui.still" height="56px" :strength="1.1" :layers="5" :z-index="4" />
+
                 <Transition name="jump">
                     <button
                         v-if="(!transcript.atEnd.value || history.hasNewer) && messages.length"
@@ -1632,9 +1638,11 @@ onBeforeUnmount(() => {
 .line-across::after {
     flex: 1;
     height: 1px;
-    background: var(--line);
+    background: linear-gradient(90deg, transparent, var(--line));
     content: "";
 }
+
+.line-across::after { transform: scaleX(-1); }
 
 .unread-divider { color: var(--primary); }
 
@@ -1659,9 +1667,11 @@ onBeforeUnmount(() => {
         .day span {
             margin: -4px;
             padding: 3px 10px;
-            border: 1px solid var(--line-strong);
-            border-radius: var(--radius-sm);
-            background: var(--surface);
+            border: 0;
+            border-radius: 14px;
+            background: var(--glass);
+            box-shadow: var(--float);
+            backdrop-filter: blur(14px) saturate(1.6);
         }
 
         .transcript:not(.moving) .day span { opacity: 0; }
@@ -1693,7 +1703,7 @@ onBeforeUnmount(() => {
     flex: none;
     width: 34px;
     height: 34px;
-    border-radius: 50%;
+    border-radius: 36%;
     background: var(--surface-3);
 }
 
@@ -1707,7 +1717,7 @@ onBeforeUnmount(() => {
 
 .ghosts b {
     height: 11px;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--surface-3);
 }
 
@@ -1732,25 +1742,27 @@ onBeforeUnmount(() => {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-width: 32px;
-    height: 32px;
-    padding: 0 7px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    justify-content: center;
+    min-width: 38px;
+    height: 38px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 19px;
+    background: var(--glass);
+    backdrop-filter: blur(14px) saturate(1.6);
     box-shadow: var(--float);
     color: var(--ink);
     font-weight: 500;
     cursor: pointer;
 }
 
-.jump-latest:hover { background: var(--surface-2); }
+.jump-latest:hover { background: var(--surface); }
 .jump-latest span { color: var(--primary); }
 
 .jump-enter-active,
-.jump-leave-active { transition: opacity var(--motion-fast) ease; }
+.jump-leave-active { transition: opacity var(--motion-fast) ease, scale var(--motion-base) var(--curve-spring); }
 .jump-enter-from,
-.jump-leave-to { opacity: 0; }
+.jump-leave-to { opacity: 0; scale: 0.7; }
 
 .composer-dock {
     position: relative;

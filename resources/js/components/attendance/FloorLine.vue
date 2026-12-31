@@ -63,7 +63,7 @@ const lines = computed(() => props.people.map((entry) => {
         bars: [
             ...(leave ? [{ kind: 'leave', span: leaveSpan(leave.half), says: leave.type }] : []),
             ...breakSpans(punches, now.value).map((span) => ({ kind: 'rest', span, says: 'Break' })),
-            ...spans.map((span) => ({ kind: 'work', span, says: 'Worked' })),
+            ...spans.map((span, index) => ({ kind: row?.status === 'open' && running && index === spans.length - 1 ? 'work live' : 'work', span, says: 'Worked' })),
         ],
         spans,
         worked: row?.check_in_at ? minutesLabel(minutes || 0) : '',
@@ -138,7 +138,6 @@ const placed = (span) => {
 .scale {
     height: 30px;
     border-bottom-color: var(--line);
-    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--type-sm);
 }
@@ -153,7 +152,7 @@ const placed = (span) => {
 /* The hour makes room for the clock that stands beside it. */
 .scale .near { opacity: 0; }
 
-.line { height: 43px; }
+.line { height: 46px; }
 .line:last-child { border-bottom: 0; }
 .line:hover { background: var(--hover); }
 .line.is-open { background: var(--selected); }
@@ -205,27 +204,34 @@ button.line:focus-visible { outline-offset: -2px; }
     background: var(--line-soft);
 }
 
-.now { background: var(--now); }
+.now { background: var(--now); opacity: 0.55; }
 
 .stretch {
     position: absolute;
-    top: 12px;
-    height: 19px;
+    top: 14px;
+    height: 18px;
     min-width: 2px;
     overflow: hidden;
     padding-left: 8px;
-    border-radius: 4px;
-    background: var(--bar);
+    border-radius: 9px;
+    background: linear-gradient(90deg, var(--bar-deep), var(--bar));
     color: var(--leave-ink);
     font-size: var(--type-sm);
     font-weight: 500;
-    line-height: 19px;
+    line-height: 18px;
     white-space: nowrap;
+}
+
+/* Still going on: it runs out into light at now. */
+.stretch.live {
+    border-radius: 9px 3px 3px 9px;
+    background: linear-gradient(90deg, var(--bar-deep), var(--bar) 55%, var(--lumen));
 }
 
 .stretch:not(.leave) { padding: 0; }
 .stretch.rest { background: var(--bar-rest); }
-.stretch.leave { background: var(--leave-soft); }
+.stretch.rest { border-radius: 3px; }
+.stretch.leave { background: repeating-linear-gradient(115deg, var(--leave-soft) 0 7px, color-mix(in srgb, var(--leave) 9%, var(--leave-soft)) 7px 14px); }
 
 @media (max-width: 700px) {
     .floor { min-width: 480px; }

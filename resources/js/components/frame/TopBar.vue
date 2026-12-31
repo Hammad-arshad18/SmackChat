@@ -7,10 +7,10 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { errorText } from '@/api';
 import BellPanel from '@/components/BellPanel.vue';
+import ShiftIsland from '@/components/frame/ShiftIsland.vue';
 import { ASSISTANT } from '@/lib/assistant';
 import { pageName } from '@/lib/frame';
 import { ensurePush, pushActive } from '@/push';
-import { useShift } from '@/shift';
 import { useNoticeStore } from '@/stores/notices';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
@@ -22,7 +22,6 @@ const toast = useToast();
 const office = useOfficeStore();
 const notices = useNoticeStore();
 const ui = useUiStore();
-const shift = useShift();
 const bell = ref(null);
 
 const ICONS = { public: 'pi pi-hashtag', private: 'pi pi-lock', attendance: 'pi pi-clipboard' };
@@ -73,19 +72,7 @@ async function markAllRead() {
             <span v-if="page.note" class="note">{{ page.note }}</span>
         </div>
 
-        <div class="shift">
-            <RouterLink :to="`/w/${office.slug}/attendance`" class="shift-state" :class="`is-${shift.tone.value}`" v-tooltip.bottom="shift.note.value || undefined">{{ shift.said.value }}</RouterLink>
-            <Button
-                v-for="action in shift.actions.value"
-                :key="action.punch"
-                :label="action.label"
-                :severity="action.main ? undefined : 'secondary'"
-                :class="{ 'is-leaving': action.punch === 'check_out' }"
-                :loading="shift.busy.value === action.punch"
-                :disabled="Boolean(shift.busy.value)"
-                @click="shift.punch(action.punch)"
-            />
-        </div>
+        <ShiftIsland v-if="route.name !== 'lounge'" />
         <button type="button" class="icon-btn bell" :aria-label="bellCount ? `Notifications, ${bellCount} new` : 'Notifications'" @click="openBell">
             <i class="pi pi-bell" aria-hidden="true" /><span v-if="bellCount" class="bell-dot" aria-hidden="true" />
         </button>
@@ -103,9 +90,7 @@ async function markAllRead() {
     gap: 8px;
     min-width: 0;
     min-height: var(--bar-height);
-    padding: 0 16px 0 var(--edge);
-    border-bottom: 1px solid var(--line);
-    background: var(--canvas);
+    padding: 0 14px 0 14px;
 }
 
 .menu-btn { display: none; }
@@ -124,11 +109,12 @@ h1 {
     align-items: center;
     gap: 6px;
     min-width: 0;
-    font-size: var(--type-lg);
+    font-size: 21px;
+    letter-spacing: -0.032em;
     white-space: nowrap;
 }
 
-h1 .pi { color: var(--muted); }
+h1 .pi { color: var(--primary); }
 
 .name,
 .note {
@@ -156,45 +142,25 @@ h1 a:hover { color: var(--ink); }
     color: var(--muted);
 }
 
-.shift {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-}
-
-.shift-state {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--text);
-    font-weight: 500;
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.shift-state::before {
-    width: 7px;
-    height: 7px;
+button.bell {
+    position: relative;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
-    background: var(--off);
-    content: "";
+    background: var(--glass);
+    box-shadow: var(--sheet);
+    color: var(--text);
 }
-
-.shift-state.is-in::before { background: var(--bar); }
-.shift-state.is-warn::before { background: var(--warn); }
-
-.bell { position: relative; }
 
 .bell-dot {
     position: absolute;
-    top: 6px;
-    right: 7px;
-    width: 9px;
-    height: 9px;
-    border: 2px solid var(--canvas);
+    top: 9px;
+    right: 10px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: var(--danger);
+    box-shadow: 0 0 0 2px var(--ground);
 }
 
 @media (max-width: 1080px) {
@@ -210,13 +176,7 @@ h1 a:hover { color: var(--ink); }
     .note { display: none; }
 }
 
-/* On a phone one button of the shift stays. The rest is on Today. */
-@media (max-width: 640px) {
-    .shift .is-leaving,
-    .shift-state { display: none; }
-}
-
 @media (pointer: coarse) {
-    .bell-dot { top: 9px; right: 10px; }
+    .bell-dot { top: 10px; right: 11px; }
 }
 </style>

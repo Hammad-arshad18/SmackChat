@@ -47,10 +47,10 @@ const longest = computed(() => Math.max(...props.people.map((person) => person.w
     display: flex;
     width: 100%;
     min-width: 90px;
-    height: 6px;
+    height: 10px;
     overflow: hidden;
-    border-radius: 3px;
     background: var(--bar-track);
+    mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
 }
 
 .track i { background: var(--bar); }

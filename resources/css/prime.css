@@ -8,7 +8,7 @@
     font-size: var(--type-base);
 }
 
-/* ---- Buttons: 32px, small ones 28px. Quiet movement, nothing that jumps. */
+/* ---- Buttons: 34px, small ones 28px. They give a little under a press. */
 
 .p-button.p-component {
     height: var(--control);
@@ -17,7 +17,19 @@
     line-height: 1.2;
     text-decoration: none;
     white-space: nowrap;
-    transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
+    transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, scale var(--motion-fast) var(--curve-out);
+}
+
+.p-button.p-component:active { scale: 0.97; }
+
+/* Filled: light falls on it from above, and it colours the sheet under it. */
+.p-button.p-component:not(.p-button-secondary, .p-button-text, .p-button-outlined, .p-button-link, .p-button-contrast, .p-disabled, :disabled) {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 14px -8px color-mix(in srgb, var(--p-button-primary-background) 60%, transparent);
+}
+
+.p-button.p-button-secondary.p-component:not(.p-button-text, .p-button-link) {
+    box-shadow: 0 1px 2px rgba(6, 38, 28, 0.05);
 }
 
 .p-button.p-button-sm.p-component {
@@ -25,7 +37,7 @@
 }
 
 .p-button.p-button-lg.p-component {
-    height: 40px;
+    height: 44px;
     font-size: var(--type-md);
 }
 
@@ -97,7 +109,7 @@
 .p-multiselect.p-component:not(.p-disabled).p-focus {
     border-color: var(--primary);
     outline: 0;
-    box-shadow: 0 0 0 1px var(--primary);
+    box-shadow: 0 0 0 1px var(--primary), 0 0 0 5px var(--primary-soft);
 }
 
 .p-inputtext.p-invalid.p-component:enabled:focus {
@@ -218,16 +230,28 @@
 .p-dialog.p-component {
     max-height: min(90dvh, 100%);
     overflow: hidden;
-    border: 1px solid var(--line);
+    border: 0;
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--float-high);
 }
 
+/* What is behind a dialog goes out of focus. */
+.p-dialog-mask.p-overlay-mask,
+.p-drawer-mask.p-overlay-mask { backdrop-filter: blur(6px) saturate(1.2); }
+
+/* PrimeVue fades only the colour of it: the blur would go away at once, at the very end. */
+:is(.p-dialog-mask, .p-drawer-mask).p-overlay-mask.p-overlay-mask-enter-active { animation: mask-in var(--motion-base) ease both; }
+:is(.p-dialog-mask, .p-drawer-mask).p-overlay-mask.p-overlay-mask-leave-active { animation: mask-in 160ms ease reverse both; }
+
+@keyframes mask-in {
+    from { background: transparent; backdrop-filter: blur(0) saturate(1); }
+}
+
 .p-dialog.p-component .p-dialog-header {
     gap: 12px;
     align-items: flex-start;
-    padding: 16px 12px 12px 20px;
+    padding: 20px 16px 12px 24px;
 }
 
 .p-dialog.p-component .p-dialog-title {
@@ -236,11 +260,11 @@
 
 .p-dialog.p-component .p-dialog-content {
     position: relative;
-    padding: 4px 20px 20px;
+    padding: 4px 24px 24px;
 }
 
 .p-dialog.p-component .p-dialog-footer {
-    padding: 12px 20px;
+    padding: 14px 24px;
     border-top: 1px solid var(--line);
 }
 
@@ -263,11 +287,17 @@
 }
 
 .p-popover.p-component {
-    margin-top: 6px;
+    margin-top: 8px;
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--float);
+}
+
+/* Glass, for what is small and only there for a moment. */
+:is(.p-menu.p-menu-overlay, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .p-datepicker-panel:not(.p-datepicker-panel-inline)).p-component {
+    background: var(--glass);
+    backdrop-filter: blur(22px) saturate(1.7);
 }
 
 .p-popover.p-component::before,
@@ -278,9 +308,10 @@
 .p-menu.p-component {
     min-width: 12rem;
     border: 1px solid var(--line);
-    background: var(--surface);
     color: var(--text);
 }
+
+.p-menu.p-component:not(.p-menu-overlay) { background: var(--surface); }
 
 .p-menu.p-menu-overlay.p-component {
     box-shadow: var(--float);
@@ -342,11 +373,11 @@
 }
 
 .p-datatable.p-component .p-datatable-thead > tr > th {
-    height: 36px;
+    height: 38px;
     padding: 0 12px;
     border-color: var(--line);
     border-width: 0 0 1px;
-    background: var(--surface-2);
+    background: transparent;
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
@@ -397,8 +428,8 @@
 }
 
 .p-datatable.p-component .p-datatable-tbody > tr > td {
-    height: 44px;
-    padding: 5px 12px;
+    height: 48px;
+    padding: 6px 12px;
     border-color: var(--line-soft);
 }
 
@@ -427,7 +458,7 @@
     height: 42px;
     padding: 0 12px;
     border-color: var(--line);
-    background: var(--surface-2);
+    background: transparent;
     font-weight: 600;
 }
 
@@ -453,7 +484,7 @@
 .p-paginator.p-component :is(.p-paginator-page, .p-paginator-next, .p-paginator-prev, .p-paginator-first, .p-paginator-last) {
     min-width: 28px;
     height: 28px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
 }
 
 /* ---- Marks and states. */
@@ -484,10 +515,16 @@
     line-height: 1.5;
 }
 
-.p-avatar.p-component {
+/* A face is a soft square, so that it is not one more round dot beside the dots that say something. */
+.p-avatar.p-avatar-circle.p-component {
     flex: none;
+    overflow: hidden;
+    border-radius: 36%;
     font-weight: 600;
+    letter-spacing: -0.01em;
 }
+
+.p-avatar.p-avatar-circle.p-component img { border-radius: 0; }
 
 .p-avatar img {
     width: 100%;
@@ -516,14 +553,13 @@
 }
 
 .p-datepicker-panel.p-component {
-    background: var(--surface);
     border: 1px solid var(--line);
 }
 
 .p-datepicker-panel.p-component .p-datepicker-day {
     width: 30px;
     height: 30px;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     font-size: var(--type-base);
 }
 

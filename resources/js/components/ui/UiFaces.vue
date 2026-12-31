@@ -22,15 +22,17 @@ const rest = computed(() => Math.max((props.total ?? props.people.length) - show
 
 <style scoped>
 .faces {
-    --face: 22px;
+    --face: 24px;
     display: inline-flex;
-    gap: 2px;
 }
 
 .face {
     display: grid;
     place-items: center;
+    border-radius: 36%;
 }
+
+.face + .face { margin-left: 3px; }
 
 .face :deep(.p-avatar) {
     width: var(--face);
@@ -39,6 +41,8 @@ const rest = computed(() => Math.max((props.total ?? props.people.length) - show
 }
 
 .more {
+    padding: 0 4px;
+    background: var(--surface-3);
     min-width: var(--face);
     height: var(--face);
     color: var(--muted);

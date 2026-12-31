@@ -86,7 +86,6 @@ const placed = (span) => {
 .scale {
     height: 30px;
     border-bottom-color: var(--line);
-    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--type-sm);
 }
@@ -139,22 +138,22 @@ const placed = (span) => {
 
 .stretch {
     position: absolute;
-    top: 12px;
-    height: 19px;
+    top: 13px;
+    height: 18px;
     overflow: hidden;
-    border-radius: 4px;
-    background: var(--bar);
+    border-radius: 9px;
+    background: linear-gradient(90deg, var(--bar-deep), var(--bar) 55%, var(--lumen));
     font-size: var(--type-sm);
     font-weight: 500;
-    line-height: 19px;
+    line-height: 18px;
     white-space: nowrap;
 }
 
-.stretch.rest { background: var(--bar-rest); }
+.stretch.rest { border-radius: 3px; background: var(--bar-rest); }
 
 .stretch.leave {
     padding-left: 8px;
-    background: var(--leave-soft);
+    background: repeating-linear-gradient(115deg, var(--leave-soft) 0 7px, color-mix(in srgb, var(--leave) 9%, var(--leave-soft)) 7px 14px);
     color: var(--leave-ink);
 }
 

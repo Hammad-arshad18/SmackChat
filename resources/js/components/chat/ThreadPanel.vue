@@ -30,8 +30,6 @@ defineEmits(['close']);
     width: clamp(340px, 23.6vw, 380px);
     min-height: 0;
     overflow: hidden;
-    border-left: 1px solid var(--line);
-    background: var(--canvas);
     animation: thread var(--motion-base) var(--curve-out);
 }
 
@@ -44,9 +42,9 @@ defineEmits(['close']);
     align-items: center;
     gap: 8px;
     min-width: 0;
-    height: 44px;
+    height: 52px;
     padding: 0 8px 0 18px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--line-soft);
 }
 
 /* The top bar says where this is, until the thread covers it. */
@@ -72,7 +70,7 @@ defineEmits(['close']);
         inset: 0;
         z-index: 80;
         width: auto;
-        border-left: 0;
+        border-radius: 0;
     }
 
     .thread-head {

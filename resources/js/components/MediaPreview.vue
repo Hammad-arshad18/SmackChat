@@ -302,7 +302,7 @@ header {
     max-width: 100%;
     height: auto;
     max-height: 100%;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     animation: viewer-in var(--motion-base) var(--curve-out);
 }
 
@@ -398,7 +398,7 @@ footer {
     height: 24px;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: none;
     cursor: pointer;
 }

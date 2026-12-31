@@ -51,12 +51,12 @@ const days = computed(() => {
 .bars span {
     flex: 1;
     max-width: 22px;
-    border-radius: 2px;
-    background: var(--bar);
+    border-radius: 4px;
+    background: linear-gradient(to top, color-mix(in srgb, var(--bar) 70%, var(--bar-over)), var(--bar));
 }
 
 .bars .over { background: var(--bar-over); }
-.bars .running { background: var(--bar-soft); }
+.bars .running { background: linear-gradient(to top, var(--bar), var(--lumen)); }
 .bars .none { background: var(--bar-track); }
 
 .ends {

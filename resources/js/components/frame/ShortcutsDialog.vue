@@ -35,7 +35,7 @@ const keys = [
     min-width: 22px;
     padding: 1px 6px;
     border: 1px solid var(--line-strong);
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--surface-2);
     text-align: center;
 }

@@ -104,7 +104,7 @@ function selectEmoji(emoji) {
     height: 26px;
     padding: 0 8px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--radius-xs);
     background: transparent;
     color: var(--muted);
     font-size: var(--type-sm);

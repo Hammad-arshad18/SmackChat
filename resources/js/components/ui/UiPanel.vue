@@ -23,7 +23,7 @@ defineProps({
 <style scoped>
 .ui-panel {
     min-width: 0;
-    padding: 16px;
+    padding: 18px;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     background: var(--surface);
@@ -45,10 +45,10 @@ defineProps({
 }
 
 .flush > .ui-panel-head {
-    min-height: 46px;
+    min-height: 54px;
     margin: 0;
-    padding: 9px 16px;
-    border-bottom: 1px solid var(--line);
+    padding: 11px 18px;
+    border-bottom: 1px solid var(--line-soft);
 }
 
 .ui-panel-title {
@@ -56,7 +56,8 @@ defineProps({
 }
 
 .ui-panel-title :deep(:is(h1, h2, h3)) {
-    font-size: var(--type-md);
+    font-size: 15.5px;
+    letter-spacing: -0.018em;
 }
 
 .ui-panel-title :deep(p) {

@@ -77,7 +77,6 @@ th {
     height: 32px;
     padding: 0 10px;
     border-bottom: 1px solid var(--line);
-    background: var(--surface-2);
     color: var(--muted);
     font-size: var(--type-sm);
     font-weight: 500;
@@ -125,8 +124,16 @@ button:focus-visible { outline-offset: -2px; }
 }
 
 .count { margin-left: auto; }
-.today { box-shadow: inset 0 2px 0 var(--primary); }
-.today .date { color: var(--ink); font-weight: 600; }
+.today { background: linear-gradient(to bottom, var(--primary-soft), transparent); }
+
+.today .date {
+    margin: -2px 0 -2px -6px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
+}
 
 .attention {
     width: 7px;
@@ -142,7 +149,7 @@ button:focus-visible { outline-offset: -2px; }
     margin-top: 4px;
     padding: 0 6px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--leave-soft);
     color: var(--leave-ink);
     font-size: var(--type-sm);
@@ -154,21 +161,23 @@ button:focus-visible { outline-offset: -2px; }
 
 .hours {
     margin-top: auto;
-    font-weight: 500;
+    font-size: var(--type-lg);
+    font-weight: 550;
+    letter-spacing: -0.025em;
     line-height: 1.3;
 }
 
-.hours small { margin-left: 6px; color: var(--muted); font-size: var(--type-sm); font-weight: 400; }
+.hours small { margin-left: 6px; color: var(--muted); font-size: var(--type-sm); font-weight: 400; letter-spacing: 0; }
 
 .track {
     display: flex;
     flex: none;
-    gap: 1px;
-    height: 4px;
-    margin-top: 4px;
+    height: 10px;
+    margin-top: 5px;
     overflow: hidden;
-    border-radius: 2px;
     background: var(--bar-track);
+    /* Cut into ticks: time is drawn that way everywhere. */
+    mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px);
 }
 
 .track i { background: var(--bar); }
@@ -189,10 +198,10 @@ button:focus-visible { outline-offset: -2px; }
     gap: 6px;
 }
 
-.legend i { width: 14px; height: 4px; border-radius: 2px; background: var(--bar); }
+.legend i { width: 13px; height: 10px; background: var(--bar); mask: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 5px); }
 .legend i.over { background: var(--bar-over); }
-.legend i.leave { height: 10px; background: var(--leave-soft); }
-.legend i.attention { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.legend i.leave { border-radius: 3px; mask: none; background: var(--leave-soft); }
+.legend i.attention { width: 7px; height: 7px; mask: none; border-radius: 50%; background: var(--warn); }
 
 /* No room for words in a day: the type of leave and how many were in are in the panel. */
 @container (max-width: 640px) {
