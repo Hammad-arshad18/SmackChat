@@ -170,9 +170,13 @@ function onScroll() {
     atEnd.value = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 }
 
+/** An empty chat has no newest message: it is read from the top. */
 function toEnd() {
-    if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
+    if (scroller.value && !empty.value) scroller.value.scrollTop = scroller.value.scrollHeight;
 }
+
+// A new chat after a long one would otherwise begin where the long one was scrolled to.
+watch(empty, (now) => { if (now && scroller.value) scroller.value.scrollTop = 0; }, { flush: 'post' });
 </script>
 
 <template>
