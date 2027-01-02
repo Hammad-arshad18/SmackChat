@@ -5,6 +5,14 @@ const AHEAD = 700;
 const AT_END = 80;
 
 /**
+ * Whether the newest message is still followed after a scroll. Being near the end is not enough: someone
+ * who scrolls up is leaving, and whatever changes its height then would pull them back down.
+ */
+export function stillFollows({ following, top, before, below }) {
+    return below < 2 || (following && top >= before);
+}
+
+/**
  * Scrolling through a timeline: loads more near either end, keeps what is being
  * read in place when something is added above it, and stays at the newest message
  * while the person is there, also when a picture or a long message makes it grow.
@@ -15,6 +23,9 @@ export function useHistoryScroll(scroller, timeline) {
     const atEnd = ref(true);
     // Following the newest message. Not the same as `atEnd` when newer ones are not loaded.
     let pinned = true;
+    let last = 0;
+    // There were newer ones to load when it was last looked at.
+    let more = false;
 
     function look() {
         const element = scroller.value;
@@ -23,7 +34,9 @@ export function useHistoryScroll(scroller, timeline) {
 
         const below = element.scrollHeight - element.scrollTop - element.clientHeight;
         atEnd.value = below < AT_END;
-        pinned = atEnd.value && !history.state.hasNewer;
+        pinned = !history.state.hasNewer && stillFollows({ following: pinned, top: element.scrollTop, before: last, below });
+        last = element.scrollTop;
+        more = history.state.hasNewer;
 
         if (element.scrollTop < AHEAD && !history.state.olderFailed) history.older();
         if (below < AHEAD && !history.state.newerFailed) history.newer();
@@ -54,10 +67,15 @@ export function useHistoryScroll(scroller, timeline) {
         if (previous) sizes.disconnect();
         if (!element) return;
         pinned = true;
+        last = 0;
+        more = false;
         atEnd.value = true;
         sizes.observe(element);
         sizes.observe(element.firstElementChild);
     }, { flush: 'post' });
+
+    // A new message takes along who is near the end. Ones that were only loaded do not.
+    watch(() => timeline()?.state.items.at(-1)?.id, () => { if (atEnd.value && !more) pinned = true; });
 
     // Runs just before the page is drawn again, so the old place can still be measured.
     watch(() => timeline()?.state.items[0]?.id, async (first, previous) => {

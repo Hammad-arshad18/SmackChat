@@ -1742,8 +1742,9 @@ onBeforeUnmount(() => {
         .day::before,
         .day::after { opacity: 0; }
 
+        /* As high as without it: a label that changes the height of the list moves what is being read. */
         .day span {
-            margin: -4px;
+            margin: -3px -10px;
             padding: 3px 10px;
             border: 0;
             border-radius: 14px;
