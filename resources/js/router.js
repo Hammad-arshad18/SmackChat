@@ -77,6 +77,11 @@ const router = createRouter({
                     meta: { title: 'Schedule — SmackChat' },
                 },
                 {
+                    path: 'guide',
+                    component: () => import('@/views/GuideView.vue'),
+                    meta: { title: 'What is new in V2 — SmackChat' },
+                },
+                {
                     path: 'members',
                     component: () => import('@/views/MembersView.vue'),
                     meta: { title: 'People — SmackChat' },

@@ -1,6 +1,8 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
+import SettingsSave from '@/components/settings/SettingsSave.vue';
+import SettingsSection from '@/components/settings/SettingsSection.vue';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
 
@@ -29,9 +31,8 @@ async function save() {
 </script>
 
 <template>
-    <form class="panel settings-card" @submit.prevent="save">
-        <header class="settings-card-head"><div><h2>On printed papers</h2><p>The head of letters, gate passes and supplies forms, beside your logo.</p></div></header>
-        <div class="form-stack">
+    <SettingsSection title="On printed papers" about="The head of letters, gate passes and supplies forms, beside your logo.">
+        <form class="form-stack" @submit.prevent="save">
             <div class="field"><label for="paper-address">Address</label><Textarea id="paper-address" v-model="form.address" rows="2" maxlength="240" auto-resize fluid /></div>
             <div class="form-grid two">
                 <div class="field"><label for="paper-phone">Phone</label><InputText id="paper-phone" v-model="form.phone" type="tel" maxlength="40" fluid /></div>
@@ -39,7 +40,7 @@ async function save() {
                 <div class="field"><label for="paper-website">Website</label><InputText id="paper-website" v-model="form.website" maxlength="120" fluid /></div>
                 <div class="field"><label for="paper-registration">Licence or tax number</label><InputText id="paper-registration" v-model="form.registration" maxlength="80" fluid /></div>
             </div>
-            <div class="settings-card-foot"><Button label="Save" type="submit" size="small" :loading="busy" :disabled="!changed" /></div>
-        </div>
-    </form>
+            <SettingsSave :changed="changed" :busy="busy" />
+        </form>
+    </SettingsSection>
 </template>

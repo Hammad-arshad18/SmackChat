@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyReaction, documentKind, documentText, feedDigest, feedPollWait, POST_AI_ACTIONS, scheduleChoices, scheduleLabel, textToDocument, toLocalField, fitWithin, frameRatio, gridLayout, insertMention, mentionQuery, mentionsIn, mergeFeed, postBlock, refreshDelay, textParts, withOlder, withPost } from './feed.js';
+import { applyReaction, documentKind, documentText, feedDigest, feedPollWait, fitWithin, frameRatio, gridLayout, inDays, insertMention, isLong, isShort, mentionQuery, mentionsIn, mergeFeed, POST_AI_ACTIONS, postBlock, postTitle, reactedBy, refreshDelay, scheduleChoices, scheduleLabel, textParts, textToDocument, toLocalField, withOlder, withPost } from './feed.js';
 
 const post = (id, more = {}) => ({ id, pinned_at: null, ...more });
 const ids = (posts) => posts.map((item) => item.id);
@@ -194,4 +194,34 @@ test('when a post goes out is said by the day', () => {
     // Another year is named.
     assert.match(scheduleLabel(new Date(2027, 0, 4, 9, 0), now), /2027.* at /);
     assert.doesNotMatch(scheduleLabel(new Date(2026, 11, 31, 9, 0), now), /2026/);
+});
+
+test('posts stand in the days they were made on', () => {
+    const made = (id, day) => ({ id, day });
+    const days = inDays([made(5, '2026-12-31'), made(4, '2026-12-31'), made(3, '2026-12-29')], (post) => post.day);
+
+    assert.deepEqual(days.map((day) => [day.date, day.posts.map((post) => post.id)]), [['2026-12-31', [5, 4]], ['2026-12-29', [3]]]);
+    assert.deepEqual(inDays([], () => ''), []);
+});
+
+test('something short that was only said is set larger', () => {
+    const said = (text, with_ = {}) => ({ text, files: [], document: { content: [{ type: 'paragraph' }] }, ...with_ });
+
+    assert.equal(isShort(said('The office closes at three.')), true);
+    assert.equal(isShort(said('x'.repeat(181))), false);
+    assert.equal(isShort(said('With a picture', { files: [{}] })), false);
+    assert.equal(isShort(said('A list', { document: { content: [{ type: 'bulletList' }] } })), false);
+    assert.equal(isShort({ text: '', files: [], document: null }), false);
+    assert.equal(isLong(said('x'.repeat(901))), true);
+    assert.equal(isLong(said('short')), false);
+});
+
+test('a pinned post is called by how it begins', () => {
+    assert.equal(postTitle({ text: '\nTravel policy for 2027\nWhat changes', files: [] }), 'Travel policy for 2027');
+    assert.equal(postTitle({ text: 'one two three four five', files: [] }, 12), 'one two…');
+    assert.equal(postTitle({ text: null, files: [{ name: 'Plan.pdf' }] }), 'Plan.pdf');
+});
+
+test('who reacted twice is one person', () => {
+    assert.deepEqual(reactedBy([{ user_ids: [1, 2] }, { user_ids: [2, 3] }]), [1, 2, 3]);
 });

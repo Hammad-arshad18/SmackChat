@@ -59,7 +59,9 @@ business decisions that cannot live in the repository. Work top to bottom.
 
 - `https://staging.wssmanagement.com` is a site of its own on the same hosting account:
   `~/domains/staging.wssmanagement.com/smackchat`, with its own database and `.env`. A push or
-  merge to the `staging` branch deploys it once CI is green. `main` still deploys production.
+  merge to the `staging` branch deploys it once CI is green. `.github/workflows/ci-cd.yml` says where to
+  change that.
+  Only `main` deploys production; a workflow that is started by hand on any other branch goes to staging.
 - To try a change: merge its branch into `staging`, test there, then merge the same branch into
   `main`. Do not merge `staging` into `main`: it may hold changes that are not ready.
 - Its `.env` says `APP_ENV=staging`. That puts the SANDBOX label at the top of every page, so nobody takes

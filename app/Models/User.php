@@ -12,11 +12,15 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
+    /** The version of the app that everyone is welcomed to once. The same number as in resources/js/lib/welcome.js. */
+    public const WELCOME = 2;
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
     protected $attributes = [
         'read_receipts' => true,
+        'welcome_seen' => 0,
     ];
 
     protected $fillable = [
@@ -32,6 +36,7 @@ class User extends Authenticatable
         'status_emoji',
         'read_receipts',
         'menu',
+        'welcome_seen',
         'last_seen_at',
         'current_workspace_id',
     ];
@@ -48,6 +53,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'read_receipts' => 'boolean',
             'menu' => 'array',
+            'welcome_seen' => 'integer',
             'last_seen_at' => 'datetime',
         ];
     }

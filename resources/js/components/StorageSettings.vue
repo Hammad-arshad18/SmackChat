@@ -1,10 +1,17 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
-import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import SettingRow from '@/components/settings/SettingRow.vue';
+import SettingsSection from '@/components/settings/SettingsSection.vue';
+import SettingsWait from '@/components/settings/SettingsWait.vue';
+import UiFacts from '@/components/ui/UiFacts.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiState from '@/components/ui/UiState.vue';
+import UiSteps from '@/components/ui/UiSteps.vue';
 import { createPoll } from '@/lib/poll';
 import { useOfficeStore } from '@/stores/office';
+import { useToast } from '@/toast';
 
 const office = useOfficeStore();
 const toast = useToast();
@@ -22,6 +29,15 @@ const total = computed(() => storage.value.files + storage.value.waiting_total);
 const percent = computed(() => (total.value ? Math.floor((storage.value.files / total.value) * 100) : 100));
 /* What the last round could not move. Those are not on their way. */
 const stuck = computed(() => Math.min(storage.value.waiting_total, storage.value.missing + storage.value.failed));
+/* Browsers reaching the bucket is worth having, not needed: the files move without it. */
+const STEPS = ['Connect a bucket', 'Move older files', 'Turn on direct uploads'];
+const at = computed(() => (!storage.value.connected ? 0 : storage.value.waiting_total ? 1 : storage.value.direct ? 3 : 2));
+const facts = computed(() => [
+    { label: 'Bucket', value: storage.value.bucket },
+    { label: 'Access key', value: storage.value.key },
+    { label: 'Files in it', value: storage.value.files.toLocaleString() },
+    { label: 'Uploads', value: storage.value.direct ? 'Straight to the bucket' : 'Through the server' },
+]);
 const policy = JSON.stringify([{
     AllowedOrigins: [window.location.origin],
     AllowedMethods: ['PUT', 'GET'],
@@ -139,8 +155,7 @@ function disconnect() {
     confirm.require({
         message: 'Stop using this bucket? New files will be kept on the SmackChat server.',
         header: 'Disconnect storage',
-        icon: 'pi pi-times',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Disconnect', severity: 'danger' },
         accept: async () => {
             try {
@@ -156,95 +171,100 @@ function disconnect() {
 </script>
 
 <template>
-    <section v-if="failed" class="panel settings-card">
-        <p class="fine">{{ failed }}</p>
-        <div class="settings-actions"><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></div>
-    </section>
+    <SettingsWait v-if="failed || !storage" :failed="failed" @retry="load" />
+    <div v-else class="parts">
+        <SettingsSection title="Company storage" about="Chat files, pictures and documents of the feed, employee documents, expense receipts, photos and invoices of assets, the letterhead, the logo and profile photos are kept in your company's own Cloudflare R2 bucket.">
+            <template #end><UiState :tone="storage.connected ? 'in' : 'warn'">{{ storage.connected ? 'In your bucket' : 'On the SmackChat server' }}</UiState></template>
+            <div v-if="at < STEPS.length" class="way"><UiSteps :steps="STEPS" :at="at" /></div>
+            <UiFacts v-if="storage.connected" :items="facts" />
 
-    <section v-else-if="!storage" class="panel settings-card" aria-busy="true"><Skeleton height="9rem" /></section>
+            <SettingRow v-if="storage.connected && storage.waiting_total" label="Older files" stacked>
+                <template #help>
+                    <span v-if="storage.waiting_total > stuck" role="status">{{ storage.files.toLocaleString() }} of {{ total.toLocaleString() }} are in your bucket. They keep opening while they are moved. </span>
+                    <template v-if="stuck">{{ count(stuck, 'older file') }} could not be moved{{ storage.missing ? `, of which ${storage.missing.toLocaleString()} could not be found where ${storage.missing === 1 ? 'it' : 'they'} should be` : '' }}. SmackChat tries again every hour.</template>
+                </template>
+                <ProgressBar :value="percent" :show-value="false" class="moved" aria-label="Files moved" />
+            </SettingRow>
+            <SettingRow v-if="storage.old_copies" label="Originals of moved files">
+                <template #help>
+                    {{ count(storage.old_copies, 'moved file') }} still {{ storage.old_copies === 1 ? 'has its original' : 'have their originals' }} in the old place. Deleting a file deletes its original too.
+                    Whoever runs the server can delete them all with <code class="code">php artisan smackchat:delete-old-copies</code>.
+                </template>
+            </SettingRow>
 
-    <template v-else>
-        <section class="panel settings-card">
-            <header class="settings-card-head">
-                <div>
-                    <h2>Company storage</h2>
-                    <p>Chat files, pictures and documents of the feed, employee documents, expense receipts, photos and invoices of assets, the letterhead, the logo and profile photos are kept in your company's own Cloudflare R2 bucket.</p>
+            <form v-if="!storage.connected || editing" class="form-stack" autocomplete="off" @submit.prevent="connect">
+                <p>In Cloudflare, make a private R2 bucket. Then create an R2 API token with “Object Read &amp; Write” for that bucket only, and copy its keys here.</p>
+                <div class="form-grid two">
+                    <div class="field">
+                        <label for="r2-account">Account ID or S3 API address</label>
+                        <InputText id="r2-account" v-model="form.account" autocomplete="off" spellcheck="false" placeholder="https://….r2.cloudflarestorage.com" fluid />
+                    </div>
+                    <div class="field">
+                        <label for="r2-bucket">Bucket name</label>
+                        <InputText id="r2-bucket" v-model="form.bucket" autocomplete="off" spellcheck="false" placeholder="company-files" fluid />
+                    </div>
+                    <div class="field">
+                        <label for="r2-key">Access Key ID</label>
+                        <InputText id="r2-key" v-model="form.access_key_id" autocomplete="off" spellcheck="false" fluid />
+                    </div>
+                    <div class="field">
+                        <label for="r2-secret">Secret Access Key</label>
+                        <Password v-model="form.secret_access_key" input-id="r2-secret" :input-props="{ autocomplete: 'new-password', 'aria-describedby': 'r2-secret-help' }" toggle-mask :feedback="false" fluid />
+                    </div>
                 </div>
-                <Tag :value="storage.connected ? 'Your R2 bucket' : 'SmackChat server'" :severity="storage.connected ? 'success' : 'warn'" />
-            </header>
-
-            <dl v-if="storage.connected" class="settings-facts account-facts">
-                <div><dt>Bucket</dt><dd>{{ storage.bucket }}</dd></div>
-                <div><dt>Access key</dt><dd>{{ storage.key }}</dd></div>
-                <div><dt>Files in it</dt><dd>{{ storage.files.toLocaleString() }}</dd></div>
-                <div><dt>Uploads</dt><dd>{{ storage.direct ? 'Straight to the bucket' : 'Through the server' }}</dd></div>
-            </dl>
-
-            <div v-if="storage.connected && storage.waiting_total" class="storage-move">
-                <ProgressBar :value="percent" :show-value="false" aria-label="Files moved" />
-                <p v-if="storage.waiting_total > stuck" class="fine" role="status">
-                    Moving older files: {{ storage.files.toLocaleString() }} of {{ total.toLocaleString() }} are in your bucket. They keep opening while they are moved.
-                </p>
-                <p v-if="stuck" class="fine">
-                    {{ count(stuck, 'older file') }} could not be moved{{ storage.missing ? `, of which ${storage.missing.toLocaleString()} could not be found where ${storage.missing === 1 ? 'it' : 'they'} should be` : '' }}. SmackChat tries again every hour.
-                </p>
-            </div>
-
-            <p v-if="storage.old_copies" class="settings-note">
-                <i class="pi pi-copy" aria-hidden="true" />
-                <span>
-                    The originals of {{ count(storage.old_copies, 'moved file') }} are still in the old place. Deleting a file deletes its original too.
-                    Whoever runs the server can delete them all with <code>php artisan smackchat:delete-old-copies</code>.
-                </span>
-            </p>
-
-            <form v-if="!storage.connected || editing" class="form-stack storage-form" autocomplete="off" @submit.prevent="connect">
-                <p class="fine">
-                    In Cloudflare, make a private R2 bucket. Then create an R2 API token with "Object Read &amp; Write" for that bucket only, and copy its keys here.
-                </p>
-                <div class="field">
-                    <label for="r2-account">Account ID or S3 API address</label>
-                    <InputText id="r2-account" v-model="form.account" autocomplete="off" spellcheck="false" placeholder="https://….r2.cloudflarestorage.com" fluid />
-                </div>
-                <div class="field">
-                    <label for="r2-bucket">Bucket name</label>
-                    <InputText id="r2-bucket" v-model="form.bucket" autocomplete="off" spellcheck="false" placeholder="company-files" fluid />
-                </div>
-                <div class="field">
-                    <label for="r2-key">Access Key ID</label>
-                    <InputText id="r2-key" v-model="form.access_key_id" autocomplete="off" spellcheck="false" fluid />
-                </div>
-                <div class="field">
-                    <label for="r2-secret">Secret Access Key</label>
-                    <Password v-model="form.secret_access_key" input-id="r2-secret" :input-props="{ autocomplete: 'new-password', 'aria-describedby': 'r2-secret-help' }" toggle-mask :feedback="false" fluid />
-                    <small id="r2-secret-help" class="fine">Both keys are stored encrypted and never shown again.</small>
-                </div>
-                <p v-if="problem" class="storage-problem" role="alert">{{ problem }}</p>
-                <div class="settings-actions">
-                    <Button type="submit" label="Test and connect" icon="pi pi-check" size="small" :loading="busy === 'connect'" :disabled="!ready" />
-                    <Button v-if="editing" label="Cancel" size="small" severity="secondary" text @click="editing = false" />
+                <p id="r2-secret-help" class="fine">Both keys are stored encrypted and never shown again.</p>
+                <UiNotice v-if="problem" tone="danger" role="alert">{{ problem }}</UiNotice>
+                <div class="does">
+                    <Button v-if="editing" label="Cancel" severity="secondary" @click="editing = false" />
+                    <Button type="submit" label="Test and connect" :loading="busy === 'connect'" :disabled="!ready" />
                 </div>
             </form>
-            <footer v-else class="settings-card-foot links">
-                <Button label="Change keys or bucket" icon="pi pi-key" severity="secondary" outlined size="small" @click="edit" />
+            <SettingRow v-else label="Keys and bucket" help="With new keys for the same bucket nothing moves. Another bucket gets all the files.">
+                <Button label="Change" aria-label="Change keys or bucket" severity="secondary" size="small" @click="edit" />
                 <Button label="Disconnect" severity="danger" text size="small" @click="disconnect" />
-            </footer>
-        </section>
+            </SettingRow>
+        </SettingsSection>
 
-        <section v-if="storage.connected" class="panel settings-card">
-            <header class="settings-card-head">
-                <div>
-                    <h2>Direct uploads</h2>
-                    <p>With this CORS policy on the bucket, browsers send files straight to it. Without it files go through the SmackChat server and still end up in your bucket.</p>
+        <SettingsSection v-if="storage.connected" title="Direct uploads" about="With this CORS policy on the bucket, browsers send files straight to it. Without it files go through the SmackChat server and still end up in your bucket.">
+            <template #end><UiState :tone="storage.direct ? 'in' : 'off'">{{ storage.direct ? 'On' : 'Off' }}</UiState></template>
+            <div class="policy">
+                <p class="muted">Paste it in Cloudflare, under R2, your bucket, Settings, CORS policy.</p>
+                <pre class="code" tabindex="0" aria-label="CORS policy">{{ policy }}</pre>
+                <div class="does">
+                    <Button label="Copy policy" icon="pi pi-copy" size="small" severity="secondary" @click="copyPolicy" />
+                    <Button label="Check from this browser" size="small" severity="secondary" :loading="busy === 'check'" @click="checkBrowser()" />
                 </div>
-                <Tag :value="storage.direct ? 'On' : 'Off'" :severity="storage.direct ? 'success' : 'secondary'" />
-            </header>
-            <pre class="storage-policy" tabindex="0" aria-label="CORS policy">{{ policy }}</pre>
-            <p class="fine">Cloudflare → R2 → your bucket → Settings → CORS policy.</p>
-            <div class="settings-actions storage-policy-actions">
-                <Button label="Copy policy" icon="pi pi-copy" size="small" severity="secondary" outlined @click="copyPolicy" />
-                <Button label="Check from this browser" icon="pi pi-bolt" size="small" severity="secondary" outlined :loading="busy === 'check'" @click="checkBrowser()" />
             </div>
-        </section>
-    </template>
+        </SettingsSection>
+    </div>
 </template>
+
+<style scoped>
+form p { max-width: 66ch; line-height: 1.5; }
+.way { padding: 16px 0; }
+:is(.way + *, .facts ~ form) { border-top: 1px solid var(--line-soft); }
+.moved.p-progressbar { height: 6px; }
+
+.does {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.policy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding-top: 12px;
+}
+
+pre {
+    overflow-x: auto;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    line-height: 1.55;
+}
+</style>

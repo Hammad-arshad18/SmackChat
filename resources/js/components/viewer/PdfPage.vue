@@ -103,8 +103,74 @@ onBeforeUnmount(() => {
 
 <template>
     <div ref="root" class="pdf-page" :style="{ width: `${width}px`, aspectRatio: ratio() }">
-        <div ref="sheet" class="pdf-picture" />
+        <div ref="sheet" class="picture" />
         <div v-if="words" ref="layer" class="pdf-words" />
         <p v-if="failed" role="alert">Page {{ number }} could not be shown.</p>
     </div>
 </template>
+
+<style scoped>
+.pdf-page {
+    position: relative;
+    flex: none;
+    overflow: clip;
+    background: var(--surface);
+}
+
+.picture { position: absolute; inset: 0; }
+
+.picture :deep(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+p {
+    position: absolute;
+    inset: 40% 0 auto;
+    color: var(--muted);
+    text-align: center;
+}
+
+/* Where PDF.js puts each word, as its own style sheet has it. They are not seen: the picture shows them. */
+.pdf-words {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+
+    position: absolute;
+    inset: 0 auto auto 0;
+    overflow: clip;
+    line-height: 1;
+    letter-spacing: normal;
+    text-align: initial;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+}
+
+.pdf-words :deep(:is(span, br)) {
+    position: absolute;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+    user-select: text;
+}
+
+.pdf-words :deep(> :not(.markedContent)),
+.pdf-words :deep(.markedContent span:not(.markedContent)) {
+    --font-height: 0;
+    --scale-x: 1;
+    --rotate: 0deg;
+
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-words :deep(.markedContent) { display: contents; }
+.pdf-words[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-words[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-words[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+</style>

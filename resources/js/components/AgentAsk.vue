@@ -1,8 +1,10 @@
 <script setup>
+/** One field to ask the AI on this device in. What it finds or cannot do is said under it; the rest it does. */
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import AiDownloadDialog from '@/components/AiDownloadDialog.vue';
 import {
     agentPlanNeedsModel,
     applyToneHint,
@@ -499,7 +501,7 @@ async function execute(plan, token, markDrafted) {
             note: 'The search phrase stayed on this device.',
             items: found.slice(0, 6).map((result) => ({
                 label: result.snippet,
-                meta: `${result.channel.label} · ${result.message.user?.name || 'Someone'}`,
+                meta: `${result.channel.label}, ${result.message.user?.name || 'Someone'}`,
                 command: () => openMessage(result),
             })),
         };
@@ -622,11 +624,11 @@ async function startDm(userId) {
 </script>
 
 <template>
-    <form class="composer-write-form agent-ask" @submit.prevent="run">
-        <template v-if="heading">
-            <p class="form-label">Ask on-device AI</p>
-            <p class="composer-write-copy">It runs here, then sends the message or updates your clock. No extra confirm.</p>
-        </template>
+    <form class="ask" @submit.prevent="run">
+        <div v-if="heading">
+            <h3>Ask on-device AI</h3>
+            <p class="fine">It runs here, then sends the message or updates your clock. It does not ask again.</p>
+        </div>
         <Textarea
             ref="field"
             v-model="request"
@@ -634,92 +636,67 @@ async function startDm(userId) {
             auto-resize
             fluid
             maxlength="1000"
+            aria-label="What to do"
             placeholder="Summarize this, search for the demo, open #general, or describe a message"
             :disabled="busy"
-            class="composer-write-input"
         />
-        <div class="composer-write-tones">
-            <button
-                v-for="item in suggestions"
-                :key="item.label"
-                type="button"
-                class="composer-write-tone"
-                :disabled="busy"
-                @click="useSuggestion(item.text)"
-            >
-                {{ item.label }}
-            </button>
+        <div class="ideas">
+            <Button v-for="item in suggestions" :key="item.label" :label="item.label" size="small" severity="secondary" type="button" :disabled="busy" @click="useSuggestion(item.text)" />
         </div>
-        <div class="composer-write-tones">
-            <button
-                v-for="option in toneOptions"
-                :key="option.value"
-                type="button"
-                class="composer-write-tone"
-                :class="{ active: tone === option.value }"
-                :disabled="busy"
-                @click="tone = option.value"
-            >
-                {{ option.label }}
-            </button>
-        </div>
-        <div class="link-actions">
-            <Button label="Cancel" text severity="secondary" size="small" type="button" :disabled="busy" @click="emit('close')" />
-            <Button
-                label="Run"
-                icon="pi pi-sparkles"
-                size="small"
-                type="submit"
-                :disabled="!canRun"
-                :loading="busy"
-            />
+        <UiSegment v-model="tone" :options="toneOptions" :disabled="busy" size="sm" aria-label="Tone" />
+        <div class="dialog-actions">
+            <Button label="Cancel" severity="secondary" type="button" :disabled="busy" @click="emit('close')" />
+            <Button label="Run" type="submit" :disabled="!canRun" :loading="busy" />
         </div>
 
-        <section v-if="outcome" class="agent-outcome">
-            <p class="card-kicker">{{ outcome.kicker }}</p>
+        <section v-if="outcome" class="outcome">
+            <h3>{{ outcome.kicker }}</h3>
             <p v-if="outcome.body">{{ outcome.body }}</p>
-            <ul v-if="outcome.items?.length" class="agent-outcome-list">
-                <li v-for="(item, index) in outcome.items" :key="index">
-                    <button type="button" @click="item.command">
-                        <strong>{{ item.label }}</strong>
-                        <small>{{ item.meta }}</small>
-                    </button>
-                </li>
-            </ul>
-            <p v-if="outcome.note" class="agent-outcome-note">{{ outcome.note }}</p>
+            <div v-if="outcome.items?.length" class="rows">
+                <button v-for="(item, index) in outcome.items" :key="index" type="button" class="row-link" @click="item.command">
+                    <span class="two-lines"><strong>{{ item.label }}</strong><small>{{ item.meta }}</small></span>
+                </button>
+            </div>
+            <p v-if="outcome.note" class="fine">{{ outcome.note }}</p>
         </section>
     </form>
 
-    <Dialog v-model:visible="downloadConfirm" modal :style="{ width: '28rem' }" class="smack-dialog">
-        <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-download" /></span>
-                <div><strong>Download Offline AI</strong><small>One-time setup · stays on this device</small></div>
-            </div>
-        </template>
-        <div class="ai-download-dialog">
-            <p>
-                Download Offline AI ({{ ai.modelSizeHint }})? It runs rewrite, draft, summary, and these
-                actions on this device. If the full model cannot run here, a smaller one is used automatically.
-            </p>
-            <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-                <div class="ai-download-copy">
-                    <i class="pi pi-cloud-download" />
-                    <span>{{ ai.downloadLabel }}</span>
-                </div>
-                <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
-            </div>
-            <div class="link-actions">
-                <Button label="Not now" text severity="secondary" size="small" :disabled="downloadBusy" @click="cancelDownload" />
-                <Button
-                    label="Download Once & Enable"
-                    icon="pi pi-download"
-                    size="small"
-                    :loading="downloadBusy"
-                    :disabled="ai.modelState === 'downloading'"
-                    @click="confirmDownload"
-                />
-            </div>
-        </div>
-    </Dialog>
+    <AiDownloadDialog v-model:visible="downloadConfirm" :busy="downloadBusy" @confirm="confirmDownload" @cancel="cancelDownload" />
 </template>
+
+<style scoped>
+.ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+.ideas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.outcome {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.outcome > p {
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.outcome > .rows {
+    position: relative;
+    max-height: 14rem;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.outcome .row-link { padding: 8px 12px; }
+</style>

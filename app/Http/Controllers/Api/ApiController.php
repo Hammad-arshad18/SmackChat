@@ -75,6 +75,7 @@ abstract class ApiController extends Controller
             'status_emoji' => $user->status_emoji,
             'read_receipts' => $user->read_receipts,
             'menu' => $user->menu,
+            'welcome_seen' => $user->welcome_seen,
             'last_seen_at' => optional($user->last_seen_at)?->toIso8601String(),
             'current_workspace' => $current ? [
                 'name' => $current->name,

@@ -7,6 +7,7 @@ import { EMPLOYMENT_TYPES, labelOf } from '@/lib/employees';
 import { currencies, payMoney } from '@/lib/payroll';
 import { OFFER_BASES, offerDetails, offerMail } from '@/lib/recruitment';
 import { CV_ACCEPT, useRecruitmentOptions } from '@/recruitment';
+import UiFacts from '@/components/ui/UiFacts.vue';
 import RecruitAi from '@/components/recruitment/RecruitAi.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -124,7 +125,7 @@ async function save() {
 
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '42rem' }" class="smack-dialog" :closable="!busy">
-        <template #header><div class="dialog-title"><div><strong>Offer</strong><small>{{ application.candidate.name }} · {{ application.opening.title }}</small></div></div></template>
+        <template #header><div class="dialog-title"><div><strong>Offer</strong><small>{{ application.candidate.name }}, {{ application.opening.title }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
             <div class="form-grid two">
                 <div class="field"><label for="offer-title">Job title</label><InputText id="offer-title" v-model="form.title" maxlength="80" autocomplete="off" fluid /></div>
@@ -141,7 +142,7 @@ async function save() {
             <p class="fine">When they join, the job title and the first day go into their employee record.</p>
 
             <template v-if="mails">
-                <div class="setting recruit-tell">
+                <div class="setting">
                     <div class="setting-copy"><label for="offer-tell">Email the offer to {{ application.candidate.name }}</label><small>To {{ application.candidate.email }}. A reply comes to you.{{ application.offer?.sent_at ? ' It was emailed before: sending again makes the buttons of the earlier email stop working.' : '' }}</small></div>
                     <div class="setting-control"><ToggleSwitch v-model="form.tell" input-id="offer-tell" /></div>
                 </div>
@@ -149,41 +150,95 @@ async function save() {
                     <div class="field"><label for="offer-subject">Subject</label><InputText id="offer-subject" v-model="form.subject" maxlength="160" fluid /></div>
                     <div class="field"><label for="offer-body">Message</label><Textarea id="offer-body" v-model="form.body" rows="11" maxlength="4000" fluid /><RecruitAi v-model="form.body" kind="email" about="offer" :application="application.ref" :title="application.opening.title" :keep="[application.candidate.name, office.workspace.name]" /></div>
 
-                    <div class="recruit-mail-part">
-                        <strong>Under your message, as a table</strong>
-                        <div v-if="details.length" class="detail-rows"><div v-for="detail in details" :key="detail.label"><span>{{ detail.label }}</span><strong>{{ detail.value }}</strong></div></div>
-                        <p v-else class="fine">Nothing yet: fill in the offer above.</p>
-                        <label v-if="amounts && form.amount !== null" class="recruit-check"><Checkbox v-model="form.salary" binary input-id="offer-salary" /><span>Put the salary in the email</span></label>
-                        <p v-if="!amounts" class="fine">The salary is not in it: you do not see offer amounts.</p>
-                    </div>
-
-                    <div class="recruit-mail-part">
-                        <div class="setting recruit-tell">
-                            <div class="setting-copy"><label for="offer-answers">Accept and Decline buttons</label><small>The candidate answers from the email, on a page where they confirm. You are told, and the offer shows their answer. Without them, they reply and you note the answer.</small></div>
-                            <div class="setting-control"><ToggleSwitch v-model="form.answers" input-id="offer-answers" /></div>
-                        </div>
-                        <div class="field recruit-by"><label for="offer-by">Answer by (optional)</label><DateField v-model="form.answer_by" input-id="offer-by" /><p v-if="late" class="fine asset-problem">Choose today or a later day.</p><p v-else-if="form.answers" class="fine">After that day the buttons stop working.</p></div>
-                    </div>
-
-                    <div v-if="amounts" class="recruit-mail-part">
-                        <strong>Offer letter (optional)</strong>
-                        <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose the offer letter" @change="chose">
-                        <div class="recruit-cv-pick">
-                            <Button :label="form.letter || kept ? 'Choose another file' : 'Attach the offer letter'" icon="pi pi-paperclip" type="button" size="small" severity="secondary" outlined @click="picker.click()" />
-                            <span v-if="form.letter" class="fine">{{ form.letter.name }} <button type="button" class="text-link" @click="form.letter = null">Remove</button></span>
-                            <label v-else-if="kept" class="recruit-check"><Checkbox v-model="form.attach" binary input-id="offer-attach" /><span>Attach {{ kept.name }}</span></label>
-                            <span v-else class="fine">A PDF, a Word file or a picture, up to 10 MB.</span>
-                        </div>
-                        <p class="fine">It goes out as an attachment and is kept with the offer, for people who see offer amounts only.{{ form.letter && kept ? ` It replaces ${kept.name}.` : '' }}</p>
-                    </div>
+                    <fieldset class="under">
+                        <legend>Under your message</legend>
+                        <section>
+                            <h3>The terms, as a table</h3>
+                            <UiFacts v-if="details.length" :items="details" />
+                            <p v-else class="fine">Nothing yet: fill in the offer above.</p>
+                            <label v-if="amounts && form.amount !== null" class="tick"><Checkbox v-model="form.salary" binary input-id="offer-salary" /><span>Put the salary in the email</span></label>
+                            <p v-if="!amounts" class="fine">The salary is not in it: you do not see offer amounts.</p>
+                        </section>
+                        <section>
+                            <div class="answers">
+                                <div class="setting-copy"><label for="offer-answers">Accept and Decline buttons</label><small>The candidate answers from the email, on a page where they confirm. You are told, and the offer shows their answer. Without them, they reply and you note the answer.</small></div>
+                                <ToggleSwitch v-model="form.answers" input-id="offer-answers" />
+                            </div>
+                            <div class="field by"><label for="offer-by">Answer by (optional)</label><DateField v-model="form.answer_by" input-id="offer-by" /><small v-if="late" class="field-error">Choose today or a later day.</small><small v-else-if="form.answers">After that day the buttons stop working.</small></div>
+                        </section>
+                        <section v-if="amounts">
+                            <h3>Offer letter (optional)</h3>
+                            <input ref="picker" type="file" class="sr-only" :accept="`${CV_ACCEPT},${HEIC_ACCEPT}`" aria-label="Choose the offer letter" @change="chose">
+                            <div class="letter">
+                                <Button :label="form.letter || kept ? 'Choose another file' : 'Attach the offer letter'" icon="pi pi-paperclip" type="button" size="small" severity="secondary" @click="picker.click()" />
+                                <span v-if="form.letter">{{ form.letter.name }} <button type="button" class="text-link" @click="form.letter = null">Remove</button></span>
+                                <label v-else-if="kept" class="tick"><Checkbox v-model="form.attach" binary input-id="offer-attach" /><span>Attach {{ kept.name }}</span></label>
+                                <span v-else class="fine">A PDF, a Word file or a picture, up to 10 MB.</span>
+                            </div>
+                            <p class="fine">It goes out as an attachment and is kept with the offer, for people who see offer amounts only.{{ form.letter && kept ? ` It replaces ${kept.name}.` : '' }}</p>
+                        </section>
+                    </fieldset>
                 </template>
             </template>
             <p v-else class="fine">{{ application.candidate.email ? 'Emails to candidates are turned off, so tell them about the offer yourself.' : 'There is no email for this candidate, so tell them about the offer yourself.' }}</p>
 
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text :disabled="busy" @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" :disabled="busy" @click="visible = false" />
                 <Button :label="form.tell ? 'Save and email the offer' : 'Save offer'" :icon="form.tell ? 'pi pi-send' : undefined" type="submit" :loading="busy" :disabled="!ready" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+/* What goes out with the message, in the order the candidate reads it. */
+.under {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.under legend {
+    margin-left: 10px;
+    padding: 0 6px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.under > section {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 16px 14px;
+}
+
+.under > section + section { border-top: 1px solid var(--line-soft); }
+.under h3 { font-size: var(--type-base); }
+
+.answers {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.by { max-width: 16rem; }
+
+.tick {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    overflow-wrap: anywhere;
+}
+
+.letter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    overflow-wrap: anywhere;
+}
+</style>

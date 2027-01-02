@@ -20,6 +20,14 @@ export const toUnits = (value, currency) => (value === null || value === undefin
 export const fromUnits = (amount, currency) => (amount === null || amount === undefined ? null : amount / 10 ** decimalsOf(currency));
 export const payMoney = (amount, currency) => money(amount, currency, decimalsOf(currency));
 
+/** For a column or a list where the currency is said once above it. `whole` leaves out decimals that would all be zero. */
+export function payFigure(amount, currency, whole = false) {
+    const digits = whole ? 0 : decimalsOf(currency);
+
+    return new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format((amount || 0) / 10 ** decimalsOf(currency)).replace('-', '−');
+}
+export const isWhole = (amounts, currency) => amounts.every((amount) => (amount || 0) % 10 ** decimalsOf(currency) === 0);
+
 /** All the currencies the browser knows, for a list to choose from. */
 export function currencies() {
     let codes = ['USD', 'EUR', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'INR', 'PKR', 'EGP', 'JOD', 'PHP'];
@@ -34,18 +42,18 @@ export function currencies() {
 }
 
 export const STATUS = {
-    draft: { label: 'Draft', severity: 'secondary' },
-    submitted: { label: 'Waiting for approval', severity: 'warn' },
-    approved: { label: 'Approved', severity: 'info' },
-    paid: { label: 'Paid', severity: 'success' },
-    cancelled: { label: 'Cancelled', severity: 'secondary' },
+    draft: { label: 'Draft', tone: 'off' },
+    submitted: { label: 'Waiting for approval', tone: 'warn' },
+    approved: { label: 'Approved', tone: 'primary' },
+    paid: { label: 'Paid', tone: 'in' },
+    cancelled: { label: 'Cancelled', tone: 'off' },
 };
 
 export const REQUEST_STATUS = {
-    pending: { label: 'Waiting', severity: 'warn' },
-    approved: { label: 'Approved', severity: 'success' },
-    rejected: { label: 'Declined', severity: 'danger' },
-    paid: { label: 'Paid', severity: 'success' },
+    pending: { label: 'Waiting', tone: 'warn' },
+    approved: { label: 'Approved', tone: 'in' },
+    rejected: { label: 'Declined', tone: 'danger' },
+    paid: { label: 'Paid', tone: 'in' },
 };
 
 export const FREQUENCIES = [
@@ -83,16 +91,39 @@ export const labelOf = (list, value) => list.find((row) => row.value === value)?
 /** Lines that make net pay smaller. */
 export const isMinus = (line) => ['reduction', 'deduction', 'repayment'].includes(line.kind);
 
-/** The parts of a payslip, in the order they are read. Empty ones are left out. */
+const added = (lines) => lines.reduce((total, line) => total + Math.abs(line.amount), 0);
+
+/**
+ * A payslip as it is read: what is added and what comes off, with what each comes to. The first less the
+ * second is the net pay. PayslipPdf::sides does the same on paper. What the company pays on top stands apart.
+ */
 export function slipParts(slip) {
-    const of = (...kinds) => slip.lines.filter((line) => kinds.includes(line.kind));
+    const of = (...kinds) => kinds.flatMap((kind) => slip.lines.filter((line) => line.kind === kind));
+    // The one kind that goes either way.
+    const [up, down] = [of('rounding').filter((line) => line.amount > 0), of('rounding').filter((line) => line.amount < 0)];
+    const plus = [...of('earning', 'expense', 'advance'), ...up];
+    const minus = [...of('reduction', 'deduction', 'repayment'), ...down];
 
     return [
-        { title: 'Earnings', lines: of('earning', 'reduction'), sum: { label: 'Gross pay', amount: slip.totals.gross } },
-        { title: 'Deductions', lines: of('deduction'), sum: { label: 'Deductions', amount: -slip.totals.deductions } },
-        { title: 'Expenses and loans', lines: of('expense', 'advance', 'repayment', 'rounding') },
-        { title: 'Paid by the company on top', lines: of('employer'), aside: true },
+        { key: 'plus', title: plus.some((line) => line.kind !== 'earning' && line.kind !== 'rounding') ? 'Earnings, expenses and loans' : 'Earnings', lines: plus, total: added(plus) },
+        { key: 'minus', title: 'Deductions', lines: minus, total: -added(minus) },
+        { key: 'employer', title: 'Paid by the company on top', lines: of('employer') },
     ].filter((part) => part.lines.length);
+}
+
+/** One row of a payroll's table: basic pay, what comes on top, what comes off, and the net pay as it was worked out. */
+export function slipColumns(slip) {
+    const total = (key) => slipParts(slip).find((part) => part.key === key)?.total || 0;
+    const basic = added(slip.lines.filter((line) => line.key === 'basic'));
+
+    return { basic, additions: total('plus') - basic, deductions: total('minus'), net: slip.totals.net || 0 };
+}
+
+/** The days of a period, said once: "December 1 – 31". With the year where nothing beside it says that. */
+export function periodText({ period_from: from, period_to: to }, year = false) {
+    const [first, last] = [from, to].map((date) => new Date(`${date}T12:00:00`));
+
+    return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) }).formatRange(first, last);
 }
 
 const dayMonth = (date) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(`${date}T12:00:00`));
@@ -132,10 +163,10 @@ export function adjustmentTitle(row) {
     return `${row.label}: ${payMoney(row.amount, row.currency)} instead of ${was}`;
 }
 export const ADJUSTMENT_STATUS = {
-    waiting: { label: 'Waiting for approval', severity: 'warn' },
-    approved: { label: 'Approved', severity: 'success' },
-    declined: { label: 'Declined', severity: 'danger' },
-    withdrawn: { label: 'Taken back', severity: 'secondary' },
+    waiting: { label: 'Waiting for approval', tone: 'warn' },
+    approved: { label: 'Approved', tone: 'in' },
+    declined: { label: 'Declined', tone: 'danger' },
+    withdrawn: { label: 'Taken back', tone: 'off' },
 };
 
 const days = (count, one, many) => (count === 1 ? one : many.replace('#', count));
@@ -157,6 +188,25 @@ export function problemText(problem) {
         agreed_changed: 'A deduction changed after a smaller amount was agreed on. What was added since is taken in full. Look at it once more.',
         loan_currency: 'They have a loan in another currency. Settle it by hand.',
     }[problem.code] || problem.code;
+}
+
+/** The same in a few words, after a name: "Omar Farid: 2 days without a check-out". */
+export function problemShort(problem) {
+    const count = problem.count;
+
+    return {
+        no_salary: 'no salary',
+        missing_rate: 'no exchange rate',
+        below_zero: 'pay below zero',
+        missing_checkout: days(count, '1 day without a check-out', '# days without a check-out'),
+        needs_review: days(count, '1 day to review', '# days to review'),
+        open: days(count, '1 day still running', '# days not closed'),
+        pending_leave: days(count, '1 leave request open', '# leave requests open'),
+        no_account: 'no bank details',
+        deduction_waiting: 'a deduction waits for approval',
+        agreed_changed: 'an agreed deduction changed',
+        loan_currency: 'loan in another currency',
+    }[problem.code] || problemText(problem);
 }
 
 /** What is not like the payslip before. */

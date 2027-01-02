@@ -10,19 +10,19 @@ const kinds = {
     contrast: 'info',
 };
 
-/** Ink island, evergreen accents. Matches the sidebar, on light or dark pages. */
-export const islandTheme = {
-    background: '#101318',
-    foreground: '#f6f3ea',
-    muted: 'rgba(246, 243, 234, 0.64)',
-    ring: 'rgba(255, 255, 255, 0.1)',
-    button: 'rgba(255, 255, 255, 0.14)',
-    success: '#3ddec0',
-    error: '#ff6b4a',
-    warning: '#f2b84b',
-    info: '#7ee0c8',
-    loading: '#b3aa94',
-    live: '#f2b84b',
+/** Names from tokens.css, so it follows the theme by itself. How it stands and moves is in toast.css. */
+export const toastTheme = {
+    background: 'var(--pine)',
+    foreground: 'var(--pine-ink)',
+    muted: 'var(--pine-muted)',
+    ring: 'var(--pine-line)',
+    button: 'var(--pine-line)',
+    success: 'var(--lumen)',
+    error: '#ff9d92',
+    warning: '#ffc877',
+    info: '#a9c3ff',
+    loading: 'var(--pine-muted)',
+    live: '#ffc877',
 };
 
 function avatarOf(person) {
@@ -37,13 +37,12 @@ function avatarOf(person) {
     };
 }
 
-function show(kind, { id, title, description, duration, confetti, avatar, button, progress, onClick }) {
+function show(kind, { id, title, description, duration, avatar, button, progress, onClick }) {
     return dynaura[kind]({
         id,
         title,
         description,
         duration,
-        confetti: Boolean(confetti),
         avatar,
         button,
         progress,
@@ -52,12 +51,12 @@ function show(kind, { id, title, description, duration, confetti, avatar, button
 }
 
 /**
- * The call shape the rest of the app already uses, plus the island extras
- * (a face, a progress bar, confetti, an action). Mounted once in App.vue.
+ * The call shape the rest of the app already uses, plus a face, a progress bar and an action.
+ * Mounted once in App.vue. `confetti` is still sent by some and does nothing.
  */
 export function useToast() {
     return {
-        add({ severity = 'info', summary = '', detail = '', life, confetti = false, person = null, avatar = null, button, id, onClick } = {}) {
+        add({ severity = 'info', summary = '', detail = '', life, person = null, avatar = null, button, id, onClick } = {}) {
             const kind = kinds[severity] || 'info';
             const title = summary || detail || 'Notice';
 
@@ -66,14 +65,13 @@ export function useToast() {
                 title,
                 description: summary && detail ? detail : undefined,
                 duration: life ?? 4000,
-                confetti,
                 avatar: avatar || avatarOf(person),
                 button,
                 onClick,
             });
         },
 
-        /** Sticky island with a rolling percent. Same id updates in place. */
+        /** Stays, with how far it is in percent. Same id updates in place. */
         progress(id, { title, description, value }) {
             const ratio = Math.max(0, Math.min(1, Number(value) || 0));
 
@@ -118,15 +116,14 @@ export function useToast() {
             });
         },
 
-        /** Morph a sticky island into a finished state and let it leave. */
-        finish(id, { severity = 'success', summary = 'Done', detail = '', life = 2200, confetti = false, person = null } = {}) {
+        /** Turn one that stays into a finished one and let it leave. */
+        finish(id, { severity = 'success', summary = 'Done', detail = '', life = 2200, person = null } = {}) {
             return dynaura.update(id, {
                 type: kinds[severity] || 'success',
                 title: summary,
                 description: detail || undefined,
                 progress: undefined,
                 duration: life,
-                confetti: Boolean(confetti),
                 avatar: avatarOf(person),
             });
         },

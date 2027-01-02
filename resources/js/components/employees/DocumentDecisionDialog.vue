@@ -3,7 +3,9 @@ import { ref, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import { categoryLabel, documentPreview, isPicture } from '@/lib/documents';
+import UiFacts from '@/components/ui/UiFacts.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import { categoryLabel, documentPreview } from '@/lib/documents';
 import { shortDay } from '@/lib/employees';
 import { sizeLabel } from '@/lib/files';
 import { useOfficeStore } from '@/stores/office';
@@ -51,7 +53,7 @@ function decline() {
     confirm.require({
         header: `Decline ${request.value.name}?`,
         message: 'The file is deleted and cannot be brought back. Whoever added it is told that it was declined.',
-        rejectProps: { label: 'Keep it waiting', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it waiting', severity: 'secondary' },
         acceptProps: { label: 'Decline and delete', severity: 'danger' },
         accept: () => decide(false),
     });
@@ -59,33 +61,30 @@ function decline() {
 </script>
 
 <template>
-    <Dialog :visible="!!request" modal :closable="!busy" :close-on-escape="!busy" :style="{ width: '31rem' }" class="smack-dialog" @update:visible="request = null">
-        <template #header>
-            <div class="dialog-title">
-                <PersonAvatar :person="request?.user" />
-                <div><strong>{{ request?.user.name }}</strong><small>Document to approve</small></div>
-            </div>
-        </template>
-        <div v-if="request" class="form-stack">
-            <div class="document-review">
-                <span class="stat-icon blue"><i :class="isPicture(request.extension) ? 'pi pi-image' : 'pi pi-file'" aria-hidden="true" /></span>
-                <div class="setting-copy">
-                    <strong>{{ request.name }}</strong>
-                    <small>{{ categoryLabel(request.category) }} · {{ request.extension.toUpperCase() }}, {{ sizeLabel(request.size) }}</small>
-                </div>
-                <Button label="Open" icon="pi pi-eye" size="small" severity="secondary" outlined :aria-label="`Open ${request.name}`" @click="open" />
-            </div>
-            <div class="shift-detail-stats leave-facts">
-                <div><span>Added by</span><strong>{{ request.uploaded_by || 'Someone who left' }}</strong></div>
-                <div><span>Added</span><strong>{{ shortDay(request.uploaded_at.slice(0, 10)) }}</strong></div>
-                <div><span>Expires</span><strong>{{ request.expires_on ? shortDay(request.expires_on) : 'No date' }}</strong></div>
-            </div>
+    <Dialog :visible="!!request" modal :closable="!busy" :close-on-escape="!busy" :style="{ width: '29rem' }" class="smack-dialog" header="Document to approve" @update:visible="request = null">
+        <template v-if="request">
+            <div class="record-head"><PersonAvatar :person="request.user" size="large" /><div><h2>{{ request.user.name }}</h2><p>{{ request.name }}</p></div></div>
+            <UiFacts :items="[
+                { label: 'Kind', value: categoryLabel(request.category) },
+                { label: 'File', value: `${request.extension.toUpperCase()}, ${sizeLabel(request.size)}` },
+                { label: 'Added by', value: request.uploaded_by || 'Someone who left' },
+                { label: 'Added', value: shortDay(request.uploaded_at.slice(0, 10)) },
+                { label: 'Expires', value: request.expires_on ? shortDay(request.expires_on) : 'No date' },
+            ]" />
+            <Button label="Open the document" icon="pi pi-eye" severity="secondary" fluid class="open" :aria-label="`Open ${request.name}`" @click="open" />
             <p class="fine">Open it to check that it is what it says. Approved, it stays in the record for the people who handle documents. Declined, it is deleted.</p>
-            <Message v-if="problem" severity="error" :closable="false">{{ problem }}</Message>
-            <div class="dialog-actions">
-                <Button label="Decline" type="button" severity="danger" text :loading="busy === 'decline'" :disabled="!!busy" @click="decline" />
-                <Button label="Approve" icon="pi pi-check" :loading="busy === 'approve'" :disabled="!!busy" @click="decide(true)" />
-            </div>
-        </div>
+            <UiNotice v-if="problem" tone="danger" role="alert" class="problem">{{ problem }}</UiNotice>
+        </template>
+        <template #footer>
+            <Button label="Decline" type="button" severity="secondary" :loading="busy === 'decline'" :disabled="!!busy" @click="decline" />
+            <Button label="Approve" :loading="busy === 'approve'" :disabled="!!busy" @click="decide(true)" />
+        </template>
     </Dialog>
 </template>
+
+<style scoped>
+.record-head { margin-bottom: 8px; }
+.record-head p { overflow-wrap: anywhere; }
+.open { margin: 8px 0 12px; }
+.problem { margin-top: 12px; }
+</style>

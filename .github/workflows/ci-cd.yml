@@ -1,6 +1,9 @@
 # CI on every PR / push. SSH deploy to Hostinger on push/merge to main
 # (and manual workflow_dispatch), and to the staging site on push/merge to staging.
 #
+# Another branch for staging: change it in two places, `on.push.branches` and the `if` of the deploy
+# job. Only main goes to the production folder; whatever else is deployed goes to staging.
+#
 # Staging is on the same hosting account, so it uses the same secrets. Only the folder
 # differs: DEPLOY_PATH in the deploy job.
 #
@@ -164,7 +167,7 @@ jobs:
       DEPLOY_USER: ${{ secrets.SSH_USER }}
       DEPLOY_PORT: ${{ secrets.SSH_PORT }}
       # From the home folder of the account. See "Staging" in PRODUCTION.md.
-      DEPLOY_PATH: ${{ github.ref == 'refs/heads/staging' && 'domains/staging.wssmanagement.com/smackchat' || secrets.SSH_DEPLOY_PATH }}
+      DEPLOY_PATH: ${{ github.ref != 'refs/heads/main' && 'domains/staging.wssmanagement.com/smackchat' || secrets.SSH_DEPLOY_PATH }}
       SSH_OPTS: -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=30
       # Same as frontend job — deploy also runs npm ci before the Vite build.
       ONNXRUNTIME_NODE_INSTALL: skip

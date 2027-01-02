@@ -28,12 +28,9 @@ watch(() => props.people.map((person) => person.id).join(), () => {
 <template>
     <div class="channel-posting">
         <span id="channel-posting-label" class="form-label">Who can send messages</span>
-        <SelectButton
+        <UiSegment
             v-model="posting"
             :options="CHOICES"
-            option-label="label"
-            option-value="value"
-            :allow-empty="false"
             :disabled="disabled"
             aria-labelledby="channel-posting-label"
         />

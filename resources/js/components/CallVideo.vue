@@ -56,5 +56,20 @@ onMounted(() => bind(props.stream));
 </script>
 
 <template>
-    <video ref="el" class="call-video" autoplay playsinline :muted="muted" :class="{ mirror, contain: fit === 'contain' }" />
+    <video ref="el" autoplay playsinline :muted="muted" :class="{ mirror, contain: fit === 'contain' }" />
 </template>
+
+<style scoped>
+video {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--side);
+    object-fit: cover;
+}
+
+.mirror { transform: scaleX(-1); }
+.contain { object-fit: contain; }
+</style>

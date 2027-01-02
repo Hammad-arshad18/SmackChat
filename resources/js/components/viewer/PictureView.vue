@@ -44,9 +44,41 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-    <div ref="scroller" class="picture-view" tabindex="0">
-        <div class="picture-frame" :style="frame">
+    <div ref="scroller" class="photo" tabindex="0">
+        <div class="frame" :style="frame">
             <img :src="src" :alt="name" :style="picture" draggable="false" @load="size = [$event.target.naturalWidth, $event.target.naturalHeight]" @error="$emit('failed')">
         </div>
     </div>
 </template>
+
+<style scoped>
+.photo {
+    position: relative;
+    display: grid;
+    place-content: safe center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 8px 68px 80px;
+    overflow: auto;
+    outline: none;
+}
+
+.frame {
+    position: relative;
+    overflow: clip;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--float);
+}
+
+img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: none;
+}
+
+@media (max-width: 1080px) {
+    .photo { padding: 4px 12px 88px; }
+}
+</style>

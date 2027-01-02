@@ -2,69 +2,67 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0d1117">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#e8eeec" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#070b0a" media="(prefers-color-scheme: dark)">
     <meta name="robots" content="noindex">
     <title>Offline — SmackChat</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <style>
+        /* The colours of resources/css/tokens.css, written out: without a connection there is no stylesheet. */
         :root {
-            color-scheme: dark;
-            --bg: #0d1117;
-            --panel: #17212c;
-            --text: #e6edf3;
-            --muted: #8b9bb4;
-            --accent: #e23d2b;
+            color-scheme: light dark;
+            --canvas: #e8eeec;
+            --ink: #08130f;
+            --muted: #51625b;
+            --primary: #08694d;
+            --primary-strong: #055039;
+            --on-primary: #ffffff;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --canvas: #070b0a;
+                --ink: #f1f7f4;
+                --muted: #98a9a2;
+                --primary: #5ddcaf;
+                --primary-strong: #86ebc8;
+                --on-primary: #03221a;
+            }
         }
         * { box-sizing: border-box; }
         body {
-            margin: 0;
-            min-height: 100vh;
             display: grid;
             place-items: center;
-            padding: 2rem;
-            font-family: Inter, system-ui, sans-serif;
-            background:
-                radial-gradient(ellipse at top, #1a2736 0%, transparent 55%),
-                var(--bg);
-            color: var(--text);
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 24px;
+            background: var(--canvas);
+            color: var(--ink);
+            font: 13px/1.5 "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
         }
-        main {
-            width: min(28rem, 100%);
-            padding: 2rem;
-            border-radius: 1.25rem;
-            background: color-mix(in srgb, var(--panel) 92%, black);
-            border: 1px solid color-mix(in srgb, var(--muted) 28%, transparent);
-            text-align: center;
-        }
-        img { width: 64px; height: 64px; margin-bottom: 1rem; }
-        h1 {
-            margin: 0 0 0.5rem;
-            font-size: 1.35rem;
-            font-weight: 700;
-        }
-        p {
-            margin: 0 0 1.5rem;
-            color: var(--muted);
-            line-height: 1.5;
-        }
+        main { width: min(380px, 100%); }
+        img { display: block; width: 40px; height: 40px; margin-bottom: 20px; }
+        h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; }
+        p { margin: 0 0 20px; color: var(--muted); }
         button {
-            appearance: none;
+            height: 40px;
+            padding: 0 16px;
             border: 0;
-            border-radius: 999px;
-            padding: 0.7rem 1.25rem;
+            border-radius: 6px;
+            background: var(--primary);
+            color: var(--on-primary);
             font: inherit;
-            font-weight: 600;
-            color: #fff;
-            background: var(--accent);
+            font-weight: 500;
             cursor: pointer;
         }
-        button:hover { filter: brightness(1.08); }
+        button:hover { background: var(--primary-strong); }
+        button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     </style>
 </head>
 <body>
     <main>
-        <img src="/icons/smack-192.png" width="64" height="64" alt="SmackChat">
+        <img src="/brand/logo-mark.png" width="40" height="40" alt="SmackChat">
         <h1>You're offline</h1>
         <p>SmackChat needs a connection for chat and attendance. Check your network, then try again.</p>
         <button type="button" onclick="location.reload()">Try again</button>

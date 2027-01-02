@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import api, { errorText } from '@/api';
 import SupplyItems from '@/components/supplies/SupplyItems.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { shortDay } from '@/lib/employees';
 import { useOfficeStore } from '@/stores/office';
 import { useToast } from '@/toast';
@@ -13,7 +14,7 @@ const office = useOfficeStore();
 const toast = useToast();
 const note = ref('');
 const busy = ref('');
-const who = computed(() => (request.value ? [request.value.number, request.value.department, shortDay(request.value.requested_on)].filter(Boolean).join(' · ') : ''));
+const who = computed(() => (request.value ? [request.value.number, request.value.department, shortDay(request.value.requested_on)].filter(Boolean).join(', ') : ''));
 
 watch(request, (row) => {
     if (row) note.value = '';
@@ -44,11 +45,22 @@ async function decide(approve) {
         <form v-if="request" class="form-stack" @submit.prevent="decide(true)">
             <SupplyItems :items="request.items" />
             <div class="field"><label for="supply-note">Note (optional)</label><Textarea id="supply-note" v-model="note" rows="2" maxlength="500" auto-resize fluid /><p class="fine">Shown on the request and printed on the form.</p></div>
-            <p class="settings-note"><i class="pi pi-verified" aria-hidden="true" /><span>Approving puts your name, the date and time, and a verification code on the form as your digital signature.</span></p>
+            <UiNotice icon="pi pi-verified">Approving puts your name, the date and time, and a verification code on the form as your digital signature.</UiNotice>
             <div class="dialog-actions">
-                <Button label="Decline" type="button" severity="danger" text :loading="busy === 'no'" :disabled="!!busy" @click="decide(false)" />
+                <Button label="Decline" type="button" severity="secondary" :loading="busy === 'no'" :disabled="!!busy" @click="decide(false)" />
                 <Button label="Approve and sign" icon="pi pi-check" type="submit" :loading="busy === 'yes'" :disabled="!!busy" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+/* The lines reach the edges of the dialog. */
+.form-stack > :deep(.plain-table) {
+    width: calc(100% + 40px);
+    margin: 0 -20px;
+}
+
+.form-stack > :deep(.plain-table :is(th, td):first-child) { padding-left: 20px; }
+.form-stack > :deep(.plain-table :is(th, td):last-child) { padding-right: 20px; }
+</style>

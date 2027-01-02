@@ -5,25 +5,24 @@ import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
+import FloorLine from '@/components/attendance/FloorLine.vue';
+import WeekTable from '@/components/attendance/WeekTable.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiFacts from '@/components/ui/UiFacts.vue';
+import UiPanel from '@/components/ui/UiPanel.vue';
+import UiSaveBar from '@/components/ui/UiSaveBar.vue';
+import UiStat from '@/components/ui/UiStat.vue';
+import UiStats from '@/components/ui/UiStats.vue';
 import SpecialHours from '@/components/SpecialHours.vue';
 import { readLocation } from '@/lib/place';
-import { BREAKS } from '@/lib/schedule';
-import { dateFromTime, formatFullDay, minutesLabel, timeFromDate, wallClockLabel } from '@/time';
+import { BREAKS, expectedMinutes } from '@/lib/schedule';
+import { formatDay, formatFullDay, isoDate, isoDateInZone, minutesLabel, wallClockLabel } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
 const toast = useToast();
 const confirm = useConfirm();
 
-const days = [
-    { label: 'Mon', value: 1 },
-    { label: 'Tue', value: 2 },
-    { label: 'Wed', value: 3 },
-    { label: 'Thu', value: 4 },
-    { label: 'Fri', value: 5 },
-    { label: 'Sat', value: 6 },
-    { label: 'Sun', value: 7 },
-];
 const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
 
 const schedule = ref(null);
@@ -31,8 +30,8 @@ const loading = ref(true);
 const busy = ref(false);
 const savingWorkspace = ref(false);
 const holidayOpen = ref(false);
-const startTime = ref(dateFromTime('09:00'));
-const endTime = ref(dateFromTime('17:00'));
+const startTime = ref('09:00');
+const endTime = ref('17:00');
 const breakAllowance = ref(0);
 const form = reactive({ timezone: 'UTC', work_days: [1, 2, 3, 4, 5] });
 const timesheetIds = ref([]);
@@ -58,15 +57,7 @@ const placeModes = [
 ];
 
 const today = computed(() => schedule.value?.today);
-const windowMinutes = computed(() => {
-    const start = timeFromDate(startTime.value);
-    const end = timeFromDate(endTime.value);
-    const [sh, sm] = start.split(':').map(Number);
-    const [eh, em] = end.split(':').map(Number);
-
-    return Math.max(0, (eh * 60 + em) - (sh * 60 + sm));
-});
-const expectedWorkMinutes = computed(() => Math.max(0, windowMinutes.value - (breakAllowance.value || 0)));
+const expected = computed(() => expectedMinutes({ work_start: startTime.value, work_end: endTime.value, break_allowance_minutes: breakAllowance.value }));
 const nextHoliday = computed(() => {
     if (!schedule.value?.holidays?.length) return null;
     const todayDate = new Date();
@@ -87,19 +78,21 @@ const nextHoliday = computed(() => {
         .filter((item) => item.date >= todayDate)
         .sort((a, b) => a.date - b.date)[0] || null;
 });
-const liveRows = computed(() => {
-    const live = office.floorRows.filter((row) => row.status === 'open' || row.status === 'on_break');
-    const byUser = new Map();
+/** Everyone who was in today, whoever is still here first. */
+const floor = computed(() => office.floorRows
+    .filter((row) => row.check_in_at)
+    .map((row) => ({ id: row.user_id, person: office.members.find((person) => person.id === row.user_id), row }))
+    // The viewer's own row has no name once a punch has renewed it.
+    .map((entry) => ({ ...entry, name: entry.row.user_name || entry.person?.name || 'Teammate' }))
+    .sort((a, b) => Number(a.row.status === 'completed') - Number(b.row.status === 'completed') || new Date(a.row.check_in_at) - new Date(b.row.check_in_at)));
+const live = computed(() => office.activeFloor.length);
+/** The day of the week at the office, 1 for Monday, whatever the clock of this device says. */
+const weekday = computed(() => new Date(`${isoDateInZone(schedule.value?.timezone || office.workspace.timezone)}T12:00:00`).getDay() || 7);
 
-    live.forEach((row) => {
-        const previous = byUser.get(row.user_id);
-        if (!previous || new Date(row.check_in_at) > new Date(previous.check_in_at)) {
-            byUser.set(row.user_id, row);
-        }
-    });
-
-    return [...byUser.values()];
-});
+/** What the one Save sends, as it was loaded: the button comes when something is different. */
+const saved = ref('');
+const typed = () => JSON.stringify([form, startTime.value, endTime.value, breakAllowance.value, [...timesheetIds.value].sort(), locationForm]);
+const dirty = computed(() => Boolean(saved.value) && typed() !== saved.value);
 const canEdit = computed(() => office.can('schedule.manage'));
 const canEditReaders = computed(() => office.can('timesheets.manage'));
 const canEditWorkspace = computed(() => office.can('workspace.manage'));
@@ -129,8 +122,8 @@ function applySchedule(next) {
     schedule.value = next;
     form.timezone = next.timezone;
     form.work_days = [...next.work_days];
-    startTime.value = dateFromTime(next.work_start);
-    endTime.value = dateFromTime(next.work_end);
+    startTime.value = next.work_start;
+    endTime.value = next.work_end;
     breakAllowance.value = next.break_allowance_minutes ?? 0;
     timesheetIds.value = next.timesheet?.members.map((person) => person.id) || [];
     locationForm.location_restricted = !!next.location_restricted;
@@ -147,6 +140,7 @@ function applySchedule(next) {
     locationForm.location_allowed_ips_text = (next.location_allowed_ips || []).join('\n');
     viewerIp.value = next.viewer_ip || '';
     viewerNetwork.value = next.viewer_network || '';
+    saved.value = typed();
 }
 
 function allowedIpsList() {
@@ -182,8 +176,8 @@ async function save() {
 async function saveHours() {
     const { data } = await api.put(`/workspaces/${office.slug}/schedule`, {
         timezone: form.timezone,
-        work_start: timeFromDate(startTime.value),
-        work_end: timeFromDate(endTime.value),
+        work_start: startTime.value,
+        work_end: endTime.value,
         break_allowance_minutes: breakAllowance.value,
         work_days: form.work_days,
         ...(canEditPlace.value ? {
@@ -246,8 +240,7 @@ function removeHoliday(item) {
     confirm.require({
         message: `Remove ${item.name} from the holiday calendar?`,
         header: 'Remove holiday',
-        icon: 'pi pi-calendar-times',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Remove', severity: 'danger' },
         accept: async () => {
             await api.delete(`/workspaces/${office.slug}/holidays/${item.id}`);
@@ -257,9 +250,8 @@ function removeHoliday(item) {
     });
 }
 
-function holidayDate(item) {
-    return new Date(`${item.observed_on}T12:00:00`);
-}
+/** The day of a holiday; its year only when it is that year alone. */
+const holidayDay = (item) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', ...(item.repeats_yearly ? {} : { year: 'numeric' }) }).format(new Date(`${item.observed_on}T12:00:00`));
 
 async function useMyLocation() {
     locating.value = true;
@@ -311,406 +303,217 @@ function useViewerIp() {
 </script>
 
 <template>
-    <div class="page schedule-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Schedule <span class="dot-sep">·</span> Floor clock</p>
-                <h1 class="display-title">When the office is open</h1>
-                <p class="lede">Set the working week, timezone, and holidays that decide how shifts are filed.</p>
-            </div>
-            <div class="page-tools">
-                <Tag
-                    :value="today?.office_open ? 'Office open today' : 'Closed today'"
-                    :severity="today?.office_open ? 'success' : 'secondary'"
-                    :icon="today?.office_open ? 'pi pi-check-circle' : 'pi pi-moon'"
-                />
-                <Button v-if="canEdit || canEditReaders" :label="canEdit ? 'Save schedule' : 'Save readers'" icon="pi pi-check" :loading="busy" @click="save" />
-            </div>
-        </header>
+    <div class="page">
+        <div v-if="loading" class="wait"><Skeleton height="86px" border-radius="8px" /><Skeleton height="26rem" border-radius="8px" /></div>
 
-        <section class="schedule-banner">
-            <div class="schedule-banner-main">
-                <span class="schedule-banner-icon"><i class="pi pi-sun" /></span>
+        <template v-else-if="schedule">
+            <UiStats>
+                <UiStat label="Today" :value="today?.office_open ? 'Open' : 'Closed'" :note="today?.holiday || (today?.office_open ? `${wallClockLabel(today.work_start)} to ${wallClockLabel(today.work_end)}${today.hours_name ? ` (${today.hours_name})` : ''}` : formatFullDay())" />
+                <UiStat label="Working day" :value="minutesLabel(expected)" :note="breakAllowance ? `After ${minutesLabel(breakAllowance)} of break` : 'Without a break'" />
+                <UiStat label="Working week" :value="`${form.work_days.length} ${form.work_days.length === 1 ? 'day' : 'days'}`" :note="minutesLabel(expected * form.work_days.length)" />
+                <UiStat label="Next holiday" :value="nextHoliday ? formatDay(isoDate(nextHoliday.date)) : 'None'" :note="nextHoliday?.name" />
+            </UiStats>
+
+            <div class="columns">
                 <div>
-                    <p class="card-kicker">{{ formatFullDay() }}</p>
-                    <h2>{{ today?.weekday || 'Today' }} <span class="muted">· {{ today?.office_open ? 'Open' : 'Closed' }}</span></h2>
-                    <p>
-                        <template v-if="today?.holiday">Holiday: {{ today.holiday }}.</template>
-                        <template v-else-if="today?.office_open">{{ today.hours_name ? `${today.hours_name} hours: the` : 'The' }} floor clock runs {{ wallClockLabel(today.work_start) }}–{{ wallClockLabel(today.work_end) }} in {{ schedule?.timezone }}.</template>
-                        <template v-else>No scheduled hours today.</template>
-                    </p>
-                </div>
-            </div>
-            <div class="schedule-banner-stats">
-                <div><span>Working days</span><strong>{{ form.work_days.length }}</strong></div>
-                <div><span>Open window</span><strong>{{ wallClockLabel(today?.work_start) }}–{{ wallClockLabel(today?.work_end) }}</strong></div>
-                <div><span>Live shifts</span><strong>{{ liveRows.length }}</strong></div>
-            </div>
-        </section>
-
-        <div v-if="loading" class="schedule-grid">
-            <Skeleton v-for="index in 4" :key="index" height="18rem" border-radius="24px" />
-        </div>
-
-        <div v-else class="schedule-grid">
-            <section class="panel week-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Working week</p><h2>Office hours</h2></div>
-                    <Tag v-if="!canEdit" value="Read only" severity="secondary" />
-                </header>
-
-                <p class="form-label">Days the office is open</p>
-                <SelectButton
-                    v-model="form.work_days"
-                    :options="days"
-                    option-label="label"
-                    option-value="value"
-                    multiple
-                    :disabled="!canEdit"
-                    class="day-select"
-                />
-
-                <div class="time-pair">
-                    <div class="field">
-                        <label>Opens</label>
-                        <DatePicker
-                            v-model="startTime"
-                            time-only
-                            hour-format="24"
-                            :show-icon="true"
-                            icon="pi pi-clock"
-                            icon-display="input"
-                            :disabled="!canEdit"
-                            fluid
-                        />
-                    </div>
-                    <div class="field">
-                        <label>Closes</label>
-                        <DatePicker
-                            v-model="endTime"
-                            time-only
-                            hour-format="24"
-                            :show-icon="true"
-                            icon="pi pi-clock"
-                            icon-display="input"
-                            :disabled="!canEdit"
-                            fluid
-                        />
-                    </div>
-                </div>
-
-                <div class="field">
-                    <label>Break allowance</label>
-                    <Select
-                        v-model="breakAllowance"
-                        :options="BREAKS"
-                        option-label="label"
-                        option-value="value"
-                        :disabled="!canEdit"
-                        fluid
-                    />
-                    <small class="fine">Deducted from the open window for overtime. 9:00–18:00 with 1 hour break expects {{ minutesLabel(8 * 60) }}.</small>
-                </div>
-
-                <div class="field">
-                    <label>Timezone</label>
-                    <Select v-model="form.timezone" :options="zones" filter :disabled="!canEdit" fluid />
-                </div>
-
-                <div class="week-preview">
-                    <div>
-                        <span class="card-kicker">Preview</span>
-                        <p>
-                            {{ form.work_days.length }} day{{ form.work_days.length === 1 ? '' : 's' }} a week
-                            · {{ wallClockLabel(timeFromDate(startTime)) }}–{{ wallClockLabel(timeFromDate(endTime)) }}
-                            · {{ minutesLabel(expectedWorkMinutes) }} expected
-                            <template v-if="breakAllowance"> after {{ minutesLabel(breakAllowance) }} break</template>
-                        </p>
-                    </div>
-                    <span class="preview-days">
-                        <i v-for="day in days" :key="day.value" :class="{ on: form.work_days.includes(day.value) }">{{ day.label.slice(0, 1) }}</i>
-                    </span>
-                </div>
-
-                <p class="fine">Punched breaks still come off worked time. The allowance only sets the expected day used for overtime. When an attendance machine did not record a break, the allowance is not taken off that day, so lunch does not count as overtime. Shifts outside this window are flagged but can still be filed.</p>
-            </section>
-
-            <section class="panel live-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">On the floor</p><h2>{{ liveRows.length ? `${liveRows.length} live now` : 'Nobody live' }}</h2></div>
-                    <RouterLink :to="`/w/${office.slug}/attendance`" class="text-link">Attendance <i class="pi pi-arrow-right" /></RouterLink>
-                </header>
-
-                <div v-if="liveRows.length" class="live-list">
-                    <div v-for="row in liveRows" :key="row.id" class="live-row">
-                        <span class="presence-avatar online">
-                            <PersonAvatar :person="office.members.find((person) => person.id === row.user_id)" :name="row.user_name" />
-                        </span>
-                        <span><strong>{{ row.user_name }}</strong><small>{{ row.status === 'on_break' ? 'On break' : 'Working' }} since {{ row.check_in_at ? new Date(row.check_in_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'today' }}</small></span>
-                        <Tag :value="row.status === 'on_break' ? 'Break' : 'Live'" :severity="row.status === 'on_break' ? 'warn' : 'success'" />
-                    </div>
-                </div>
-                <div v-else class="empty-mini">
-                    <i class="pi pi-moon" />
-                    <p>The floor is quiet. Live shifts will appear here.</p>
-                </div>
-
-                <Divider />
-                <div class="next-holiday">
-                    <span class="next-icon accent"><i class="pi pi-sun" /></span>
-                    <div>
-                        <strong>{{ nextHoliday ? nextHoliday.name : 'No holiday ahead' }}</strong>
-                        <small>{{ nextHoliday ? formatFullDay(nextHoliday.date) : 'Add holidays to keep the calendar honest.' }}</small>
-                    </div>
-                </div>
-            </section>
-
-            <section class="panel holidays-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Calendar</p><h2>Holidays</h2></div>
-                    <Button v-if="canEdit" label="Add holiday" icon="pi pi-plus" size="small" severity="secondary" outlined @click="holidayOpen = true" />
-                </header>
-
-                <ul v-if="schedule?.holidays?.length" class="holiday-list">
-                    <li v-for="item in schedule.holidays" :key="item.id">
-                        <span class="holiday-date"><strong>{{ holidayDate(item).getDate() }}</strong><small>{{ holidayDate(item).toLocaleString(undefined, { month: 'short' }) }}</small></span>
-                        <span class="holiday-copy">
-                            <strong>{{ item.name }}</strong>
-                            <small>{{ holidayDate(item).getFullYear() }}<template v-if="item.repeats_yearly"> · repeats yearly</template></small>
-                        </span>
-                        <Tag v-if="item.repeats_yearly" value="Yearly" severity="secondary" />
-                        <Button v-if="canEdit" icon="pi pi-trash" text rounded size="small" severity="danger" aria-label="Remove holiday" @click="removeHoliday(item)" />
-                    </li>
-                </ul>
-                <div v-else class="empty-mini">
-                    <i class="pi pi-calendar" />
-                    <p>No holidays on the calendar yet.</p>
-                </div>
-            </section>
-
-            <SpecialHours :schedule="schedule" :can-edit="canEdit" @changed="specialHoursChanged" />
-
-            <section class="panel access-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Privacy</p><h2>Timesheet readers</h2></div>
-                    <Tag value="Private channel" severity="secondary" />
-                </header>
-                <p class="fine">The owner always sees checkout hours. Add the people who should read the private daily totals.</p>
-                <MultiSelect
-                    v-model="timesheetIds"
-                    :options="office.members"
-                    option-label="name"
-                    option-value="id"
-                    display="chip"
-                    filter
-                    :disabled="!canEditReaders"
-                    placeholder="Add people"
-                    fluid
-                >
-                    <template #option="slotProps">
-                        <div class="select-person">
-                            <PersonAvatar :person="slotProps.option" />
-                            <span>{{ slotProps.option.name }}</span>
+                    <UiPanel flush title="Office hours">
+                        <template v-if="!canEdit" #actions><span class="fine">Only people who look after the schedule can change this.</span></template>
+                        <div v-if="canEdit" class="form-grid hours">
+                            <div class="field"><label for="hours-start">Opens</label><DateField v-model="startTime" input-id="hours-start" time required /></div>
+                            <div class="field"><label for="hours-end">Closes</label><DateField v-model="endTime" input-id="hours-end" time required /></div>
+                            <div class="field"><label id="hours-break">Break allowance</label><Select v-model="breakAllowance" aria-labelledby="hours-break" :options="BREAKS" option-label="label" option-value="value" fluid /></div>
+                            <div class="field"><label id="hours-zone">Timezone</label><Select v-model="form.timezone" aria-labelledby="hours-zone" :options="zones" filter fluid /></div>
                         </div>
-                    </template>
-                </MultiSelect>
-                <div class="access-people">
-                    <span v-for="person in office.members.filter((member) => timesheetIds.includes(member.id))" :key="person.id" class="access-chip">
-                        <PersonAvatar :person="person" size="small" />
-                        {{ person.name }}
-                    </span>
-                </div>
-            </section>
+                        <div v-else class="facts-only"><UiFacts :items="[{ label: 'Break allowance', value: breakAllowance ? minutesLabel(breakAllowance) : 'No break' }, { label: 'Timezone', value: form.timezone }]" /></div>
+                        <WeekTable v-model="form.work_days" :start="startTime" :end="endTime" :expected="expected" :disabled="!canEdit" :today="weekday" :holiday="today?.holiday || ''" />
+                        <p class="fine foot">The allowance only sets the expected day used for overtime: 9:00 to 18:00 with 1 hour of break expects {{ minutesLabel(8 * 60) }}. Punched breaks still come off worked time. When an attendance machine did not record a break, the allowance is not taken off that day, so lunch does not count as overtime. Shifts outside these hours are flagged but can still be filed.</p>
+                    </UiPanel>
 
-            <section class="panel location-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Presence</p><h2>Office check-in guard</h2></div>
-                    <Tag :value="locationForm.location_restricted ? 'On' : 'Off'" :severity="locationForm.location_restricted ? 'warn' : 'secondary'" />
-                </header>
-                <p class="fine">Choose where people have to be to check in, start or end a break, and check out.</p>
-                <p v-if="!canEditPlace" class="fine">Only the workspace owner can change this.</p>
-                <div class="switch-row">
-                    <div>
-                        <strong>Only allow punches from the office</strong>
-                        <small>Applies to everyone who checks in with the app, including the owner. People in an office that uses only the attendance machine are not asked.</small>
-                    </div>
-                    <ToggleSwitch v-model="locationForm.location_restricted" :disabled="!canEditPlace" aria-label="Only allow punches from the office" />
-                </div>
-                <div v-if="locationForm.location_restricted" class="place-rule">
-                    <div class="field">
-                        <label id="place-mode">What counts as being at the office</label>
-                        <Select
-                            v-model="locationForm.location_mode"
-                            aria-labelledby="place-mode"
-                            :options="placeModes"
-                            option-label="label"
-                            option-value="value"
-                            :disabled="!canEditPlace"
-                            fluid
-                        />
-                        <small class="fine">Asking for both is the hardest to fake.</small>
-                    </div>
-                    <div class="switch-row">
-                        <div>
-                            <strong>Also require it to sign in</strong>
-                            <small>People can only sign in to SmackChat from the office. The owner and people in a machine-only office can always sign in, and anyone already signed in stays signed in.</small>
-                        </div>
-                        <ToggleSwitch v-model="locationForm.location_guards_login" :disabled="!canEditPlace" aria-label="Also require it to sign in" />
-                    </div>
-
-                    <template v-if="usesLocation">
-                        <div class="form-grid two">
-                            <div class="field">
-                                <label for="place-latitude">Latitude</label>
-                                <InputNumber
-                                    v-model="locationForm.location_latitude"
-                                    input-id="place-latitude"
-                                    :min-fraction-digits="4"
-                                    :max-fraction-digits="7"
-                                    :min="-90"
-                                    :max="90"
-                                    :disabled="!canEditPlace"
-                                    fluid
-                                />
+                    <UiPanel title="Where people check in">
+                        <p class="fine">For checking in and out, and for breaks.<template v-if="!canEditPlace"> Only the workspace owner can change this.</template></p>
+                        <div class="setting first">
+                            <div class="setting-copy">
+                                <strong>Only allow punches from the office</strong>
+                                <small>Applies to everyone who checks in with the app, including the owner. People in an office that uses only the attendance machine are not asked.</small>
                             </div>
-                            <div class="field">
-                                <label for="place-longitude">Longitude</label>
-                                <InputNumber
-                                    v-model="locationForm.location_longitude"
-                                    input-id="place-longitude"
-                                    :min-fraction-digits="4"
-                                    :max-fraction-digits="7"
-                                    :min="-180"
-                                    :max="180"
-                                    :disabled="!canEditPlace"
-                                    fluid
-                                />
-                            </div>
+                            <ToggleSwitch v-model="locationForm.location_restricted" :disabled="!canEditPlace" aria-label="Only allow punches from the office" />
                         </div>
+                        <template v-if="locationForm.location_restricted">
+                            <div class="setting">
+                                <div class="setting-copy"><strong id="place-mode">What counts as being at the office</strong><small>Asking for both is the hardest to fake.</small></div>
+                                <div class="setting-control wide"><Select v-model="locationForm.location_mode" aria-labelledby="place-mode" :options="placeModes" option-label="label" option-value="value" :disabled="!canEditPlace" fluid /></div>
+                            </div>
+                            <div class="setting">
+                                <div class="setting-copy">
+                                    <strong>Also require it to sign in</strong>
+                                    <small>People can only sign in to SmackChat from the office. The owner and people in a machine-only office can always sign in, and anyone already signed in stays signed in.</small>
+                                </div>
+                                <ToggleSwitch v-model="locationForm.location_guards_login" :disabled="!canEditPlace" aria-label="Also require it to sign in" />
+                            </div>
+
+                            <div v-if="usesLocation" class="setting stacked">
+                                <div class="setting-copy"><strong>Location of the office</strong><small>People have to be inside this circle.</small></div>
+                                <div class="form-grid pin">
+                                    <div class="field"><label for="place-latitude">Latitude</label><InputNumber v-model="locationForm.location_latitude" input-id="place-latitude" :min-fraction-digits="4" :max-fraction-digits="7" :min="-90" :max="90" :disabled="!canEditPlace" fluid /></div>
+                                    <div class="field"><label for="place-longitude">Longitude</label><InputNumber v-model="locationForm.location_longitude" input-id="place-longitude" :min-fraction-digits="4" :max-fraction-digits="7" :min="-180" :max="180" :disabled="!canEditPlace" fluid /></div>
+                                    <div class="field"><label for="place-radius">Allowed radius (meters)</label><InputNumber v-model="locationForm.location_radius_m" input-id="place-radius" :min="25" :max="100000" suffix=" m" :disabled="!canEditPlace" fluid /></div>
+                                </div>
+                                <div class="do">
+                                    <Button v-if="canEditPlace" type="button" label="Use my current location" icon="pi pi-map-marker" severity="secondary" size="small" :loading="locating" @click="useMyLocation" />
+                                    <a v-if="hasPin" :href="pinUrl" class="text-link" target="_blank" rel="noopener noreferrer">Check the pin on a map <i class="pi pi-external-link" aria-hidden="true" /></a>
+                                </div>
+                            </div>
+
+                            <div v-if="usesNetwork" class="setting stacked">
+                                <div class="setting-copy"><label for="place-ips">Approved office Wi‑Fi (public IPs)</label><small>A browser cannot see the name of a Wi‑Fi network, so SmackChat recognises yours by its public IP address.</small></div>
+                                <Textarea id="place-ips" v-model="locationForm.location_allowed_ips_text" rows="4" auto-resize :disabled="!canEditPlace" placeholder="One public IP or CIDR per line" fluid />
+                                <div v-if="canEditPlace" class="do"><Button type="button" label="Add the Wi‑Fi I am on now" icon="pi pi-wifi" severity="secondary" size="small" :disabled="!viewerNetwork" @click="useViewerIp" /></div>
+                                <div class="fine help">
+                                    <ol>
+                                        <li>Connect this device to the office Wi‑Fi, not mobile data or home Wi‑Fi.</li>
+                                        <li>Open this page there and choose Add the Wi‑Fi I am on now.</li>
+                                        <li>Save the schedule.</li>
+                                    </ol>
+                                    <p>If your internet provider changes the office IP, add the new one here. A fixed IP avoids that. For a whole range, paste a CIDR such as <span class="code">203.0.113.0/24</span>.</p>
+                                    <p v-if="viewerIp">This device is currently seen as <span class="code">{{ viewerIp }}</span><template v-if="viewerIp === '127.0.0.1' || viewerIp === '::1'">. That is local testing only. On the live site this will be your real office public IP</template>.</p>
+                                    <p v-else>Could not read this device’s IP yet. Refresh the page while on office Wi‑Fi.</p>
+                                </div>
+                            </div>
+                        </template>
+                    </UiPanel>
+
+                    <UiPanel flush :title="live ? `${live} on the clock` : 'Nobody on the clock'">
+                        <template #actions><RouterLink :to="`/w/${office.slug}/attendance`" class="text-link">Attendance</RouterLink></template>
+                        <FloorLine v-if="floor.length" :people="floor" :start="today?.work_start || office.workspace.work_start" :end="today?.work_end || office.workspace.work_end" :zone="schedule.timezone" />
+                        <UiEmpty v-else icon="pi pi-clock">Whoever checks in today shows here.</UiEmpty>
+                    </UiPanel>
+                </div>
+
+                <div>
+                    <UiPanel flush title="Holidays">
+                        <template v-if="canEdit" #actions><Button label="Add holiday" size="small" severity="secondary" @click="holidayOpen = true" /></template>
+                        <table v-if="schedule.holidays?.length" class="plain-table holidays">
+                            <thead><tr><th scope="col">Name</th><th scope="col">Date</th><th scope="col">Repeats</th><th v-if="canEdit" scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                            <tbody>
+                                <tr v-for="item in schedule.holidays" :key="item.id">
+                                    <td>{{ item.name }}</td>
+                                    <td>{{ holidayDay(item) }}</td>
+                                    <td>{{ item.repeats_yearly ? 'Every year' : 'Once' }}</td>
+                                    <td v-if="canEdit" class="remove"><button type="button" class="icon-btn" :aria-label="`Remove ${item.name}`" @click="removeHoliday(item)"><i class="pi pi-trash" aria-hidden="true" /></button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <UiEmpty v-else icon="pi pi-calendar">Nobody is expected on a holiday. Add the public ones of your country, and they repeat by themselves.</UiEmpty>
+                    </UiPanel>
+
+                    <SpecialHours :schedule="schedule" :can-edit="canEdit" @changed="specialHoursChanged" />
+
+                    <UiPanel title="Timesheet readers">
                         <div class="field">
-                            <label for="place-radius">Allowed radius (meters)</label>
-                            <InputNumber
-                                v-model="locationForm.location_radius_m"
-                                input-id="place-radius"
-                                :min="25"
-                                :max="100000"
-                                suffix=" m"
-                                :disabled="!canEditPlace"
-                                fluid
-                            />
+                            <MultiSelect v-if="canEditReaders" v-model="timesheetIds" :options="office.members" option-label="name" option-value="id" display="chip" filter placeholder="Add people" aria-label="Timesheet readers" fluid>
+                                <template #option="{ option }"><div class="select-person"><PersonAvatar :person="option" /><span>{{ option.name }}</span></div></template>
+                            </MultiSelect>
+                            <p v-else>{{ office.members.filter((person) => timesheetIds.includes(person.id)).map((person) => person.name).join(', ') || 'Only the owner' }}</p>
+                            <p class="fine">They see the hours of every checkout, in a private channel. The owner always sees them.</p>
                         </div>
-                        <div class="place-actions">
-                            <Button
-                                v-if="canEditPlace"
-                                type="button"
-                                label="Use my current location"
-                                icon="pi pi-map-marker"
-                                severity="secondary"
-                                outlined
-                                size="small"
-                                :loading="locating"
-                                @click="useMyLocation"
-                            />
-                            <a v-if="hasPin" :href="pinUrl" class="text-link" target="_blank" rel="noopener noreferrer">Check the pin on a map <i class="pi pi-external-link" /></a>
-                        </div>
-                    </template>
+                    </UiPanel>
 
-                    <div v-if="usesNetwork" class="field">
-                        <label for="place-ips">Approved office Wi‑Fi (public IPs)</label>
-                        <Textarea
-                            id="place-ips"
-                            v-model="locationForm.location_allowed_ips_text"
-                            rows="4"
-                            auto-resize
-                            :disabled="!canEditPlace"
-                            placeholder="One public IP or CIDR per line"
-                            fluid
-                        />
-                        <div v-if="canEditPlace" class="place-actions">
-                            <Button
-                                type="button"
-                                label="Add the Wi‑Fi I am on now"
-                                icon="pi pi-wifi"
-                                severity="secondary"
-                                outlined
-                                size="small"
-                                :disabled="!viewerNetwork"
-                                @click="useViewerIp"
-                            />
+                    <UiPanel title="Workspace">
+                        <div class="form-stack">
+                            <template v-if="canEditWorkspace">
+                                <div class="field"><label for="workspace-name">Workspace name</label><InputText id="workspace-name" v-model="workspaceForm.name" fluid /></div>
+                                <div class="field"><label id="workspace-zone">Workspace timezone</label><Select v-model="workspaceForm.timezone" aria-labelledby="workspace-zone" :options="zones" filter fluid /></div>
+                            </template>
+                            <p v-else>{{ office.workspace.name }}, {{ office.workspace.timezone }}</p>
+                            <p class="fine">{{ office.workspace.seats }} people, {{ office.workspace.plan === 'archive' ? 'messages are kept forever' : `messages are kept ${office.workspace.retention_days} days` }}.</p>
+                            <div v-if="canEditWorkspace"><Button label="Save workspace" severity="secondary" :loading="savingWorkspace" @click="saveWorkspace" /></div>
                         </div>
-                        <div class="presence-help">
-                            <p>A browser cannot see the name of a Wi‑Fi network, so SmackChat recognises yours by its public IP address.</p>
-                            <ol>
-                                <li>Connect this device to the <em>office Wi‑Fi</em> (not mobile data, not home Wi‑Fi).</li>
-                                <li>Open this page there and choose <strong>Add the Wi‑Fi I am on now</strong>.</li>
-                                <li>Save the schedule.</li>
-                            </ol>
-                            <p>
-                                If your internet provider changes the office IP, add the new one here. A fixed IP avoids that. For a whole range, paste a CIDR such as <code>203.0.113.0/24</code>.
-                            </p>
-                            <p v-if="viewerIp" class="presence-help-current">
-                                This device is currently seen as <code>{{ viewerIp }}</code><template v-if="viewerIp === '127.0.0.1' || viewerIp === '::1'">. That is local testing only. On the live site this will be your real office public IP</template>.
-                            </p>
-                            <p v-else class="presence-help-current">
-                                Could not read this device’s IP yet. Refresh the page while on office Wi‑Fi.
-                            </p>
-                        </div>
-                    </div>
+                    </UiPanel>
                 </div>
-            </section>
+            </div>
+        </template>
+        <UiEmpty v-else kind="state" icon="pi pi-calendar" title="The schedule did not load"><template #action><Button label="Try again" icon="pi pi-refresh" severity="secondary" @click="load" /></template></UiEmpty>
 
-            <section class="panel workspace-panel">
-                <header class="card-head">
-                    <div><p class="card-kicker">Workspace</p><h2>Identity</h2></div>
-                </header>
-                <template v-if="canEditWorkspace">
-                    <div class="field">
-                        <label>Workspace name</label>
-                        <InputText v-model="workspaceForm.name" fluid />
-                    </div>
-                    <div class="field">
-                        <label>Workspace timezone</label>
-                        <Select v-model="workspaceForm.timezone" :options="zones" filter fluid />
-                    </div>
-                    <Button label="Save workspace" icon="pi pi-check" severity="secondary" outlined :loading="savingWorkspace" @click="saveWorkspace" />
-                </template>
-                <div v-else class="workspace-readonly">
-                    <strong>{{ office.workspace.name }}</strong>
-                    <span>{{ office.workspace.timezone }}</span>
-                </div>
-                <Divider />
-                <div class="workspace-meta">
-                    <span>{{ office.workspace.seats }} seats · {{ office.workspace.timezone }}</span>
-                    <Tag :value="office.workspace.plan === 'archive' ? 'Forever archive' : `${office.workspace.retention_days}-day history`" :severity="office.workspace.plan === 'archive' ? 'success' : 'secondary'" />
-                </div>
-            </section>
-        </div>
+        <UiSaveBar :shown="dirty" :label="canEdit ? 'Save schedule' : 'Save readers'" :busy="busy" @save="save" @discard="applySchedule(schedule)" />
 
-        <Dialog v-model:visible="holidayOpen" modal :style="{ width: '28rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-sun" /></span>
-                    <div><strong>Add a holiday</strong><small>The floor clock will flag shifts on this date.</small></div>
-                </div>
-            </template>
+        <Dialog v-model:visible="holidayOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Add a holiday">
             <form class="form-stack" @submit.prevent="addHoliday">
-                <FloatLabel variant="on">
-                    <InputText id="holiday-name" v-model="holiday.name" fluid />
-                    <label for="holiday-name">Holiday name</label>
-                </FloatLabel>
-                <div class="field">
-                    <label for="holiday-date">Date</label>
-                    <DateField v-model="holiday.observed_on" input-id="holiday-date" />
-                </div>
+                <div class="field"><label for="holiday-name">Name</label><InputText id="holiday-name" v-model="holiday.name" fluid /></div>
+                <div class="field"><label for="holiday-date">Date</label><DateField v-model="holiday.observed_on" input-id="holiday-date" /><small>Shifts on this date are flagged.</small></div>
                 <div class="switch-row">
-                    <div><strong>Repeats every year</strong><small>Useful for fixed public holidays.</small></div>
-                    <ToggleSwitch v-model="holiday.repeats_yearly" />
+                    <div><strong>Repeats every year</strong><small>For public holidays on a fixed date.</small></div>
+                    <ToggleSwitch v-model="holiday.repeats_yearly" aria-label="Repeats every year" />
                 </div>
                 <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="holidayOpen = false" />
-                    <Button type="submit" label="Add holiday" icon="pi pi-plus" :disabled="!holiday.name || !holiday.observed_on" />
+                    <Button label="Cancel" severity="secondary" type="button" @click="holidayOpen = false" />
+                    <Button type="submit" label="Add holiday" :disabled="!holiday.name || !holiday.observed_on" />
                 </div>
             </form>
         </Dialog>
     </div>
 </template>
+
+<style scoped>
+.wait { display: grid; gap: 20px; }
+
+.columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 20px;
+}
+
+.columns > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+}
+
+.hours {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 14px 16px 18px;
+}
+
+.facts-only { padding: 6px 16px; }
+:is(.hours, .facts-only) + .plain-table { border-top: 1px solid var(--line); }
+.foot { padding: 12px 16px 14px; }
+
+.holidays :is(th, td):first-child { padding-left: 16px; }
+.holidays :is(th, td):last-child { padding-right: 8px; }
+.remove { width: 44px; }
+
+.setting.first { border-top: 0; }
+.setting:last-child { padding-bottom: 0; }
+.pin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+.help {
+    display: grid;
+    gap: 8px;
+}
+
+.help ol {
+    margin: 0;
+    padding-left: 18px;
+}
+
+@media (max-width: 1080px) {
+    .columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 700px) {
+    .hours,
+    .pin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .setting:has(.setting-control) {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+</style>

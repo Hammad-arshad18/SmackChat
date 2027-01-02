@@ -57,6 +57,8 @@ export const EMPLOYEE_SECTIONS = [
     {
         title: 'ID and visa',
         layout: 'pairs',
+        // What a passport, ID or visa can fill in.
+        scans: true,
         fields: [
             { key: 'national_id', label: 'National ID number', max: 60 },
             { key: 'national_id_expires_on', label: 'National ID expires', type: 'date', expires: true },
@@ -69,6 +71,9 @@ export const EMPLOYEE_SECTIONS = [
 ];
 
 export const EMPLOYEE_FIELDS = EMPLOYEE_SECTIONS.flatMap((section) => section.fields);
+
+/** The id of a part of the page, for what leads there. */
+export const partOf = (title) => `part-${title.toLowerCase().replaceAll(' ', '-')}`;
 
 export const labelOf = (options, value) => options.find((item) => item.value === value)?.label || '';
 

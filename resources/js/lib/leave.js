@@ -11,6 +11,9 @@ export const LEAVE_STATUS = {
     cancelled: { label: 'Cancelled', severity: 'secondary' },
 };
 
+/** The same for UiState, where a dot stands before the word. */
+export const LEAVE_TONES = { pending: 'warn', approved: 'in', rejected: 'danger', cancelled: 'off' };
+
 export const DAY_PARTS = [
     { label: 'Full day', value: null },
     { label: 'Morning', value: 'morning' },
@@ -31,6 +34,9 @@ export function leaveDates(start, end, half = null) {
 }
 
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+
+/** Nothing more happens to it: it was declined, cancelled, or all of its days have been. */
+export const isOver = (row, today) => ['rejected', 'cancelled'].includes(row.status) || row.end_date < today;
 
 /** Where someone's own request is on its way from asked for to used. `today` is the company's date. */
 export function leaveProgress(row, today, approver = '') {

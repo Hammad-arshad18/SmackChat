@@ -78,12 +78,12 @@ async function save(more = false) {
                 <div v-if="(options?.offices.length || 0) > 1" class="field"><label id="asset-office">Office</label><Select v-model="form.office_id" :options="options.offices" option-label="name" option-value="id" aria-labelledby="asset-office" fluid /></div>
                 <div v-if="!asset && office.can('assets.assign')" class="field"><label id="asset-user">Who uses it?</label><Select v-model="form.user_id" :options="people" option-label="label" option-value="value" filter show-clear placeholder="Nobody yet, keep in stock" aria-labelledby="asset-user" fluid /></div>
             </div>
-            <p class="form-label asset-part">Purchase</p>
+            <h3 class="part">Purchase</h3>
             <div class="form-grid two">
                 <div class="field"><label for="asset-supplier">Supplier</label><SuggestField v-model="form.supplier" input-id="asset-supplier" :suggestions="options?.suppliers" /></div>
                 <div v-if="prices" class="field">
                     <label for="asset-price">Price</label>
-                    <div class="asset-price">
+                    <div class="money-row">
                         <MoneyField :key="form.currency" v-model="form.price" input-id="asset-price" :currency="form.currency || 'USD'" />
                         <Select v-model="form.currency" :options="money" option-label="label" option-value="value" filter aria-label="Currency"><template #value="{ value }">{{ value }}</template></Select>
                     </div>
@@ -92,12 +92,20 @@ async function save(more = false) {
                 <div class="field"><label for="asset-warranty">Warranty until</label><DateField v-model="form.warranty_until" input-id="asset-warranty" /></div>
             </div>
             <div class="field"><label for="asset-note">Note</label><Textarea id="asset-note" v-model="form.note" rows="2" maxlength="1000" auto-resize fluid /></div>
-            <p v-if="!asset" class="fine">Photos and the invoice are added on the next page.</p>
+            <p v-if="!asset" class="fine">Photos and the invoice are added once it is saved.</p>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" text severity="secondary" @click="visible = false" />
-                <Button v-if="!asset" label="Add and enter another" type="button" severity="secondary" outlined :loading="busy === 'more'" :disabled="!form.name?.trim() || !!busy" @click="save(true)" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
+                <Button v-if="!asset" label="Add and enter another" type="button" severity="secondary" :loading="busy === 'more'" :disabled="!form.name?.trim() || !!busy" @click="save(true)" />
                 <Button :label="asset ? 'Save' : 'Add asset'" type="submit" :loading="busy === 'save'" :disabled="!form.name?.trim() || !!busy" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+.part {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font-size: var(--type-base);
+}
+</style>

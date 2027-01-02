@@ -39,6 +39,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Offline sending:** messages wait without a connection and go out in order when it returns.
 - **Search:** <kbd>⌘</kbd> <kbd>K</kbd> finds people, conversations, actions and messages.
 - **Notifications:** web push in the browser, and native push for iOS and Android.
+- **Themes:** light, dark or the device's own, in seven colours or one that each person picks for themself.
 
 ### Attendance and leave
 
@@ -125,8 +126,10 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 | <img src="docs/images/attendance.webp" alt="A month of attendance, with who is working today"> | <img src="docs/images/leave.webp" alt="Leave balances, requests to decide and who is away"> |
 
 <details>
-<summary><b>More: people and phone</b></summary>
+<summary><b>More: themes, people and phone</b></summary>
 <br>
+
+<img src="docs/images/themes.webp" alt="The Today page in six of the colour themes, light and dark" width="760">
 
 <img src="docs/images/people.webp" alt="The people directory with roles and presence" width="760">
 
@@ -282,6 +285,8 @@ tests/                   Feature and unit tests
 
 > [!CAUTION]
 > A push to `main` deploys to production once CI passes. Work on a branch and open a pull request.
+
+Coming from V1? [Upgrade to V2](docs/UPGRADE-V2.md) has the steps, what to check and how to go back.
 
 The [CI/CD workflow](.github/workflows/ci-cd.yml) builds the frontend, syncs the files over SSH and runs [`deploy.sh`](deploy.sh), which attempts a backup, runs the migrations and checks `/up`.
 

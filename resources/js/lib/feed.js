@@ -59,6 +59,43 @@ export function withPost(posts, post) {
     return inOrder([...posts.filter((item) => item.id !== post.id), post]);
 }
 
+/**
+ * Posts in the days they were made on, in the order they have. `dayOf` gives the date (YYYY-MM-DD) of a post
+ * by the clock the page shows.
+ */
+export function inDays(posts, dayOf) {
+    const days = [];
+    for (const post of posts) {
+        const date = dayOf(post);
+        if (days.at(-1)?.date === date) days.at(-1).posts.push(post);
+        else days.push({ date, posts: [post] });
+    }
+
+    return days;
+}
+
+const PLAIN = ['paragraph'];
+
+/** Something short that was only said: no files, no list or heading. It is set larger, or it would be lost between pictures. */
+export function isShort(post) {
+    return !post.files.length && Boolean(post.text) && post.text.length <= 180 && (post.document?.content || []).every((node) => PLAIN.includes(node.type));
+}
+
+/** Long enough to be folded in a list of posts. */
+export const isLong = (post) => (post.text || '').length > 900 || (post.document?.content || []).length > 14;
+
+/** What a post is called where only a line of it is shown: how it begins, or the name of its first file. */
+export function postTitle(post, most = 90) {
+    const line = (post.text || '').split('\n').map((part) => part.trim()).find(Boolean) || post.files[0]?.name || 'A post';
+    if (line.length <= most) return line;
+    const cut = line.slice(0, most);
+
+    return `${cut.slice(0, cut.lastIndexOf(' ') > most / 2 ? cut.lastIndexOf(' ') : most).replace(/[\s,.;:]+$/, '')}…`;
+}
+
+/** Everyone who reacted, each once, in the order of the reactions. */
+export const reactedBy = (reactions) => [...new Set(reactions.flatMap((reaction) => reaction.user_ids || []))];
+
 /** What a tap on a reaction makes of the list, before the server has answered. */
 export function applyReaction(reactions, emoji, on, me) {
     const others = (ids) => (ids || []).filter((id) => id !== me);

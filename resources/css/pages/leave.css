@@ -1,0 +1,14 @@
+/* Two pieces that began on the Leave page and that other pages took over. Each goes when its last user does. */
+
+/* What someone wrote, as they wrote it. */
+.leave-reason {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+

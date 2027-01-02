@@ -40,10 +40,10 @@ async function save() {
     <Dialog :visible="Boolean(interview)" modal :style="{ width: '34rem' }" class="smack-dialog" @update:visible="(on) => { if (!on) interview = null; }">
         <template #header><div class="dialog-title"><div><strong>{{ interview?.candidate.name }}</strong><small>What you thought, for {{ interview?.opening.title }}</small></div></div></template>
         <form v-if="interview" class="form-stack" @submit.prevent="save">
-            <div class="field"><label id="feedback-rating">Would you hire them?</label><SelectButton v-model="form.rating" :options="RATINGS" option-label="label" option-value="value" class="payroll-tabs recruit-rating" aria-labelledby="feedback-rating" /></div>
+            <div class="field"><label id="feedback-rating">Would you hire them?</label><UiSegment v-model="form.rating" clearable :options="RATINGS" aria-labelledby="feedback-rating" /></div>
             <div class="field"><label for="feedback-text">Why</label><Textarea id="feedback-text" v-model="form.feedback" rows="6" maxlength="4000" auto-resize fluid /><p class="fine">Say what you saw of their work and skills. The recruiters read it, and the other interviewers once they gave their own. The candidate never does, also not once they work here.</p></div>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="interview = null" />
+                <Button label="Cancel" type="button" severity="secondary" @click="interview = null" />
                 <Button :label="interview.mine?.given ? 'Save' : 'Give feedback'" type="submit" :loading="busy" :disabled="!form.rating || !form.feedback.trim()" />
             </div>
         </form>

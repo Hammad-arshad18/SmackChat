@@ -6,13 +6,13 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 - `router.js`: every page. Workspace pages are children of `Shell.vue` under `/w/:slug`.
 - `api.js`: the axios instance (`/api`, cookies on). Use it for every request, and `errorText(error)` for the message shown to the person.
-- `stores/auth.js`: the signed-in user. `stores/office.js`: workspace, channels, unread, shift, and the realtime bindings. Show or hide a control with `office.can('attendance.view')`, not the role; the keys are in `lib/permissions.js`, and the owner gives them on `views/AccessView.vue`. `stores/calls.js`: huddles and WebRTC. `stores/ui.js`: theme, density, reduced motion, sound and notification preferences, and whether the command palette is open.
+- `stores/auth.js`: the signed-in user. `stores/office.js`: workspace, channels, unread, shift, and the realtime bindings. Show or hide a control with `office.can('attendance.view')`, not the role; the keys are in `lib/permissions.js`, and the owner gives them on `views/AccessView.vue`. `stores/calls.js`: huddles and WebRTC. `stores/ui.js`: theme, colour, background, density, reduced motion, sound and notification preferences, and whether the command palette is open.
 - `realtime.js`: the Ably client. `bindOffice` is called by the office store; views do not subscribe on their own.
 - `e2e.js`: device key, channel keys, seal, reveal, search.
 - `time.js`: all date, duration, and money formatting. Reuse it instead of formatting inline.
 - `lib/heic.js`: a HEIC photo of an iPhone becomes a JPEG here before it is used. A new file chooser, drop zone or paste handler passes its files through `withoutHeic` or `withoutHeicToast` first and adds `HEIC_ACCEPT` to `accept`.
 - Form fields are PrimeVue components, registered in `app.js`. A date or time is `components/DateField.vue` (`YYYY-MM-DD`, or `HH:mm` with `time`), never `type="date"`.
-- `views/ChannelView.vue` and `components/Composer.vue` are the two largest files. Read the part you need rather than the whole file.
+- `views/ChannelView.vue` (with `components/chat/`) and `components/Composer.vue` (with `components/composer/`) are the two largest files. Read the part you need rather than the whole file.
 - `vendor/liquid-glass/` is third-party code. Its `lg-` tags are registered as custom elements in `vite.config.js`. Do not edit it.
 
 ## Messages in the browser
@@ -35,8 +35,8 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Calls
 
-- `CallDock.vue` is the whole call UI: the dock (voice card, dark video stage, minimized, full screen) and the incoming ring. Its styles are one block in `app.css` driven by the `--call-*` variables.
-- The incoming screen (`.call-ring`) is a full phone-style screen under 640px and a dark corner banner above it. Its buttons are plain `<button>`s, not PrimeVue ones.
+- `CallDock.vue` is a call that is going on: voice card, video stage, minimized, full screen. Its styles are in the component, driven by its `--call-*` variables.
+- `CallRing.vue` is the incoming screen: a full phone-style screen under 640px and a corner banner above it. It follows the theme. Its buttons are plain `<button>`s, not PrimeVue ones.
 - `lib/ringtone.js` draws each ringtone into a buffer and loops it. Add a tone to `TONES` and `RINGTONES` together; Settings lists `RINGTONES`.
 - Sound comes from `CallAudio.vue` and `calls.remoteAudio`. Video tiles are muted. Do not route a voice through a `<video>`.
 - With two people the other person fills the stage and the self view sits in a corner (`duo`); tapping the small tile swaps them. Pins show from three people up.
@@ -48,12 +48,54 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 ## Layout
 
-- All styles are in `resources/css/app.css`. Find the existing block for a component and extend it; match the tokens already used there.
-- A `display: grid` without columns grows to fit its widest child. Give one that holds chips, names or previews `grid-template-columns: minmax(0, 1fr)`, or it runs out of its dialog, drawer or sidebar.
-- The sidebar (`WorkspaceNav.vue`): the menu is inside `.nav-scroll` with the conversations. Do not take it out: a fixed menu left them no room on a low screen. A new page needs a `key` of its own (letters only) and is folded under More; `front: true` is for the few that everyone opens every day. People arrange it themselves (`MenuOrder.vue`, `lib/menu.js`), so never rename a key. A folded page shows itself while it is open or has a count. Check it at a height of 735px.
-- Under `max-width: 1080px` the thread is a full-screen sheet and the channel composer is hidden. Check both widths after any chat layout change.
-- The document never scrolls: `.app-shell` is the screen, and each page scrolls inside it. A new scroll area gets `position: relative`, or `.sr-only` labels and the inputs of switches inside it are laid out against the document. Check a new page with enough in it to scroll: `document.scrollingElement.scrollHeight` must equal `innerHeight`. `tests/Unit/AppFrameTest.php` guards the frame.
-- Light, dark, and system themes all need to work. `theme.js` holds the PrimeVue preset.
+- The document never scrolls: `.app-shell` (in `resources/css/app.css`) is the screen, and each page scrolls inside it. A new scroll area gets `position: relative`, or `.sr-only` labels and the inputs of switches inside it are laid out against the document. Check a new page with enough in it to scroll: `document.scrollingElement.scrollHeight` must equal `innerHeight`. `tests/Unit/AppFrameTest.php` guards the frame.
+- A `display: grid` without columns grows to fit its widest child. Give one that holds chips, names or previews `grid-template-columns: minmax(0, 1fr)`.
+- The sidebar (`WorkspaceNav.vue`, parts in `components/frame/`) is: the company, search, the pages above the conversations, channels, direct messages, the pages under "Workplace", the person. The middle scrolls together in `.nav-scroll`. The pages are in `navPages.js`: a new one goes into `links` with a `key` of its own (letters only); `front: true` puts it above the conversations. Its name in the top bar is in `lib/frame.js`. People arrange the pages themselves (`MenuOrder.vue`, `lib/menu.js`), so never rename a key. A folded part still shows what is open or has a count. Check it at a height of 735px.
+- Under `max-width: 1080px` the sidebar is a drawer, the thread and a side panel cover the screen, and the channel composer is hidden while a thread is open. Check both widths after any chat layout change, and a tap and a pull on a message with a touch screen (the mobile preset of the browser pane has one).
+- Light, dark and system themes all need to work, in another colour than evergreen too, and with "Reduce motion".
+
+## The design (V2)
+
+White sheets that float on a softly lit ground, one accent, which is evergreen until someone chooses another, one typeface (Geist, packaged), dense tables, and a record that opens as a sheet beside its list. No slogans and no cartoons.
+
+- **Ticks:** an amount of time is drawn as ticks, never as a plain bar: `UiTicks` (an amount of a whole), `today/DayRuler.vue` (a day), `lib/ticks.js`. In a table a bar is cut into ticks with a `mask` (`MonthTable.vue`, `LeaveBalances.vue`: a day of leave has the same width in every row).
+- **Pine:** the person's own running shift, the sign-in pane, the head of the welcome and the front page stand on `--pine`, dark in both themes, with `--lumen` for what is lit. Nothing else does, but the pop-ups. Its buttons are `.punch`. The shift is on Today (`TodayShift.vue`) and in the top bar of every other page (`ShiftIsland.vue`).
+- **Colour themes:** `tokens.css` is written in evergreen. `lib/palette.js` turns its colours to another hue with the same luminance, and `colorTheme.js` puts them in one style sheet after ours. So write a colour only in `tokens.css`, as `#rrggbb` or `rgba()`, never in a component; what says a state (warn, danger, success, faces, leave) is in `FIXED` there. A canvas reads colours with `useTokens`. The choice is `ui.palette`, `ui.hue` and `ui.ground`, on this device (`ThemePicker.vue`, in Settings and in `ThemeDialog.vue`). A new pair of words and ground goes into `palette.test.js`, which holds all hues to 4.5.
+- **Tiles:** figures (`UiStats`), days of the calendar and cards inside a sheet are tinted tiles without a line. A table has a tinted head and rows that light up with round corners.
+- **Sheets:** `.app-stage` in `app.css` makes the root of a page a sheet; in `.split` and `.chat` each pane is one. `.page.loose` has no sheet, and its `UiPanel`s are the sheets.
+- **Vue Bits** (`components/bits/`, see its README) are wrapped, not used directly: `UiLight` (Silk), `UiRoll` (Counter), the Orb in `AssistantChat.vue`, GradualBlur over the field of a chat. A canvas rests when nobody is looking and is not there at all with "Reduce motion".
+
+**Where the look is**
+- `resources/css/tokens.css` has every colour, size and corner, for light and dark under the same names. Never write a colour in a component, and never ask which theme is on: add a name with both values. `theme.js` gives PrimeVue the same names; `prime.css` is what a token cannot say.
+- `icons.css` is the icon set: 16px line icons with a 1.5 stroke under PrimeVue's class names (`pi pi-search`). There is no icon font.
+- `ui.css` and `forms.css` are what pages share, `pages/*.css` what one area needs. A component's own look is in its `<style scoped>`. PrimeVue adds its styles after ours: write a class more (`.p-tag.p-component`). In a scoped style write a class of `<html>` plainly, never `:global(.app-dark) .thing`.
+
+**Type and size:** 13.5px text, 14.5px messages, 15.5px titles of cards, 17px dialogs, 21px the top bar, 23px the name of a record, 26px a figure, 52px the clock of the shift, 12px table heads and second lines, 11px only in a mark. Large type is set tighter. No capitals. Controls 34px (small 28px). Corners grow with what they are of: 7px inside a control, 10px a control, 16px a card, 22px a sheet. Faces are soft squares.
+
+**The pop-up** is dynaura (`toast.js`, `toast.css`). Its script wants to grow and shrink the island by width and height, which jerks while a model is at work. `toast.css` holds it at the size of what it says and moves it by `transform` and `opacity` alone: keep it so, also after an update of the package, and check that its size stays the same while it is open.
+
+**The viewer** (`MediaPreview.vue`, `components/viewer/`): documents follow the theme and have `ViewerTools`; pictures and videos of a chat or the feed are dark. A new kind of file gets a view of its own there, and its tools only when `handled` says so.
+
+**A page**
+- The top bar has the title. A record says its own with `usePageName` (`page.js`): `{ title, parent, to, note }`.
+- It begins with `UiBar`: tabs or filters from the left, actions in `#end`, the main one last. One filled button; every other is `severity="secondary"`.
+- Lists are `DataTable`s in a `.table-wrap` that reach both edges (`UiSplit`, `.page.flush`). A record opens beside its list (`UiPeek`), and which one is in the address as a ref.
+- Figures are a row of tiles (`UiStats`). Pages that are not lists are cards (`UiPanel`).
+- `UiState` for a state, `UiSteps` for steps, `UiNotice` for something to know, `UiEmpty` for nothing, `UiFacts` for facts.
+- The accent (`--bar`) is worked time. `--success` is in, done or online and stays green in every theme, blue is leave (it steps aside in blue and violet themes), pink is a public holiday, amber asks for attention, red is wrong or cannot be undone. Never colour alone.
+- Movement answers what someone did (`lib/motion.js`, `--motion-*`, `--curve-spring`). Nothing loops while people work, but the last tick of a shift that is running and a live dot.
+- An animation of a page root uses `backwards`, never `both`: what stays of it holds a panel that covers a phone under the top bar.
+- Anything that moves by itself (a canvas, a loop) asks `ui.still` and is not mounted while it is true.
+- A dynamic `:is="'button'"` becomes PrimeVue's Button, because that is registered everywhere. Write a plain `<button>`.
+- A class in the `<style scoped>` of a parent also reaches the root of a child: `button.bell`, not `.bell`.
+
+**Chat:** `ChannelView` keeps the logic and puts the page together from `components/chat/`. `MessageFrame` is what every message stands in, sent or not; `MessageRow` and `PendingMessage` fill it. The tools of a message float over it and take no room: on hover, on focus, or after a tap (`toolsOf`), and a pull to the right answers in a thread (`lib/pull.js`). What is not needed often is in one menu (`moreItems`): put a new action there, not as an icon on every message.
+
+**Time on a line:** where things stand is worked out in `lib/floor.js` and `lib/clock.js` (the hours of a day, by the company's clock), `lib/ahead.js` (days ahead) and `lib/ticks.js`, which are tested.
+
+**State:** what several components or pages share is in a Pinia store. What a form holds while it is open is a composable beside the stores (`signIn.js`, `profileForm.js`), and what can be tested without a browser is in `lib/`.
+
+**Examples:** `MembersView.vue` with `components/people/PersonPeek.vue` (a list and its record), `LoungeView.vue` with `components/today/` (cards).
 
 ## On-device AI
 
@@ -67,17 +109,13 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - What a message may need to know comes from `aiFacts.js`, and `factsFor` picks only what the request is about. Never a reason of leave, and never leave that was not approved.
 - To try a model, let a real browser run it: how it does in another runtime says nothing about WebGPU.
 
-## The file viewer
-
-`MediaPreview.vue` opens every file. A PDF (`components/viewer/PdfView.vue`) and the photo of a private paper (`PictureView.vue`) have `ViewerTools`; a new kind of file gets a view of its own there, and its tools only when `handled` says so. Close a PDF with `closePdf`: they share one worker, which opens nothing new until that is done.
-
 ## Payroll
 
-`views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made. `PayPerson.vue` is one person's pay, in Payroll and on their page under People (`#pay`): change it there once. `smack-payroll` on `window` says that something changed.
+`views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made, and only adds them up into columns (`slipColumns`, `slipParts`). `PayPerson.vue` is one person's pay, in Payroll and on their page under People (`#pay`): change it there once. `smack-payroll` on `window` says that something changed.
 
 ## Assets
 
-`views/AssetsView.vue` has the tabs (`components/assets/`), `AssetView.vue` one asset, `GatePassView.vue` one gate pass. The words are in `lib/assets.js`. Each control asks for its own permission (`office.can('assets.assign')`), and prices are neither shown nor sent without `assets.prices`. A page loads through `useAssetRefresh` (`assets.js`), which looks again on `smack-assets` and polls slowly. After a change of your own, call `office.refreshMembers()`: the count in the menu comes with it. Text that offers earlier entries is `SuggestField.vue`, not an editable `Select`, whose list covers the next field.
+`views/AssetsView.vue` has the tabs (`components/assets/`), `AssetView.vue` one asset, `GatePassView.vue` one gate pass. The words are in `lib/assets.js`. Each control asks for its own permission (`office.can('assets.assign')`), and prices are neither shown nor sent without `assets.prices`. A page loads through `useRecord` or `useRecords` (`records.js`), which look again on `smack-assets`. After a change of your own, call `office.refreshMembers()`: the count in the menu comes with it. Text that offers earlier entries is `SuggestField.vue`, not an editable `Select`, whose list covers the next field.
 
 ## Approvals and the bell
 
@@ -87,15 +125,15 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 `views/SuppliesView.vue` is the lists, `SupplyRequestView.vue` one request, `components/supplies/SupplyForm.vue` asking. What the viewer may do comes from the server in `request.can`. Times on a signature are shown with `stampTime`, by the clock of the company, so that they match the printed form.
 
-A page that reloads on a live event uses `useRefresh(events, load)` from `refresh.js`; `useAssetRefresh` is that for assets. A `MoneyField` or `InputNumber` says what was typed when it is left, so do not disable the submit button until it has a value: the first press would do nothing.
+A page that reloads on a live event uses `useRefresh(events, load)` from `refresh.js`, or `useRecord` and `useRecords` from `records.js` for one record and for a list that the server searches and pages; `useChange` there sends a change. A `MoneyField` or `InputNumber` says what was typed when it is left, so do not disable the submit button until it has a value: the first press would do nothing.
 
 ## Recruitment
 
-`views/RecruitmentView.vue` has the tabs (`components/recruitment/`: `OpeningList`, `CandidatePool`, `InterviewList`), `JobOpeningView.vue` one opening with its candidates stage by stage, `CandidateView.vue` one candidate with an `ApplicationCard` for each opening. The words, the proposed emails and what is read out of a CV are in `lib/recruitment.js`, which is tested; `lib/cv.js` reads the text of a PDF on the device. What the viewer may do comes from the server in `can`, and an offer amount is neither shown nor sent without `can.amounts`. A page loads through `useRecruitmentRefresh` (`recruitment.js`), which looks again on `smack-recruitment`. `OfferDialog.vue` saves an offer and, with the switch on, emails it: what it shows under the message (the table, the buttons, the letter) is what goes out. `RecruitAi.vue` is the AI under a text field (what a job is, what it asks for, the message of an email): closed it is one small button, open it is the panel of the feed's AI, and what it writes can be taken back. `views/OfferView.vue` is where the candidate answers, without an account. An interview's time is typed and shown by the clock of the company (`companyClock`, `interviewTime`), not of the device.
+`views/RecruitmentView.vue` has the tabs (`components/recruitment/`: `OpeningList`, `CandidatePool`, `InterviewList`), `JobOpeningView.vue` one opening with its candidates stage by stage, `CandidateView.vue` one candidate with an `ApplicationCard` for each opening. The words, the proposed emails and what is read out of a CV are in `lib/recruitment.js`, which is tested; `lib/cv.js` reads the text of a PDF on the device. What the viewer may do comes from the server in `can`, and an offer amount is neither shown nor sent without `can.amounts`. A page loads through `useRecord` or `useRecords` (`records.js`), which look again on `smack-recruitment`; `recruitment.js` sends and opens a candidate's files. `OfferDialog.vue` saves an offer and, with the switch on, emails it: what it shows under the message (the table, the buttons, the letter) is what goes out. `RecruitAi.vue` is the AI under a text field (what a job is, what it asks for, the message of an email): closed it is one small button, open it is the panel of the feed's AI, and what it writes can be taken back. `views/OfferView.vue` is where the candidate answers, without an account. An interview's time is typed and shown by the clock of the company (`companyClock`, `interviewTime`), not of the device.
 
 ## Feed
 
-`views/FeedView.vue` is the page, `components/feed/` its parts: `PostBox` makes a post, `FeedEditor` is where its words are written (TipTap, with `FeedAi` for the wording), `PostCard` shows one, `PostFiles` and `FeedPicture` its pictures and documents, `PostComments` what is written under it, `MentionField` and `FeedText` the words. `stores/feed.js` keeps the posts while the person is elsewhere and asks only for what changed; `lib/feed.js` has what can be tested without a browser (where a changed post goes, the picture grid, mentions). `feedFiles.js` gets pictures, from the bucket into a cache or from this server, and `pictures.js` makes a picture smaller and its small copy before it is uploaded. New posts of others wait behind a button unless the person is at the top. A post opened by a link (`?post=`) is `feed.linked`, apart from the list: do not put an older post into `posts` while there is more to load (`holds`). The look is its own: no page title, the dark box where a post is made, pictures to the edge of their card, and beside the posts on a wide screen what `feedDigest` finds in them. `smack-feed` on `window` says that something changed; nothing on that event may ask for the people of the workspace.
+`views/FeedView.vue` is the page, `components/feed/` its parts: `PostBox` makes a post, `FeedEditor` is where its words are written (TipTap, with `FeedAi` for the wording), `PostCard` shows one, `PostFiles` and `FeedPicture` its pictures and documents, `PostComments` what is written under it, `MentionField` and `FeedText` the words. `stores/feed.js` keeps the posts while the person is elsewhere and asks only for what changed; `lib/feed.js` has what can be tested without a browser (where a changed post goes, the picture grid, mentions). `feedFiles.js` gets pictures, from the bucket into a cache or from this server, and `pictures.js` makes a picture smaller and its small copy before it is uploaded. Posts stand in the days they were made on (`inDays`), with the date beside them where there is room (`UiDateLeaf`) and as a heading where there is not. A pinned post is a line on top that opens (`PinnedPosts`). A card is a sheet of its own on the ground (`.page.loose`), and its pictures reach its edges by its `--pad`; something short that was only said is set larger (`isShort`), something long is folded (`isLong`). New posts of others wait behind a button unless the person is at the top. A post opened by a link (`?post=`) is `feed.linked`, apart from the list: do not put an older post into `posts` while there is more to load (`holds`). Beside the posts on a wide screen is what `feedDigest` finds in them. `smack-feed` on `window` says that something changed; nothing on that event may ask for the people of the workspace.
 
 ## HR management
 

@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, ref } from 'vue';
+import MentionMenu from '@/components/feed/MentionMenu.vue';
 import { insertMention, mentionQuery } from '@/lib/feed';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -35,29 +36,6 @@ const offered = computed(() => {
         .sort((a, b) => Number(b.name.toLowerCase().startsWith(words)) - Number(a.name.toLowerCase().startsWith(words)))
         .slice(0, 6);
 });
-
-/**
- * Where the list goes on the screen. It is drawn outside the post, whose rounded corners cut off everything
- * that reaches past them: under the field, or above it when the bottom of the screen is too near.
- */
-const spot = ref(null);
-const ROOM = 270;
-function place() {
-    const box = input()?.getBoundingClientRect();
-    if (!box) return;
-    const below = window.innerHeight - box.bottom >= ROOM || box.top < ROOM;
-    spot.value = {
-        left: `${Math.max(8, Math.min(box.left, window.innerWidth - 328))}px`,
-        width: `${Math.min(box.width, 320, window.innerWidth - 16)}px`,
-        ...(below ? { top: `${box.bottom + 4}px` } : { bottom: `${window.innerHeight - box.top + 4}px` }),
-    };
-}
-const follow = (on) => ['scroll', 'resize'].forEach((name) => window[on ? 'addEventListener' : 'removeEventListener'](name, place, true));
-watch(() => offered.value.length > 0, (open) => {
-    follow(open);
-    if (open) place();
-});
-onBeforeUnmount(() => follow(false));
 
 function look() {
     const element = input();
@@ -130,23 +108,25 @@ defineExpose({ focus: () => input()?.focus() });
             @click="look"
             @blur="asking = null"
         />
-        <Teleport to="body">
-            <div v-if="offered.length && spot" :id="`${inputId}-people`" class="mention-menu feed-mention-menu" :style="spot" role="listbox" aria-label="People to mention">
-                <button
-                    v-for="(person, index) in offered"
-                    :id="`${inputId}-person-${person.id}`"
-                    :key="person.id"
-                    type="button"
-                    role="option"
-                    :aria-selected="index === active"
-                    :class="{ active: index === active }"
-                    @mousedown.prevent="choose(person)"
-                >
-                    <PersonAvatar :person="person" />
-                    <span>{{ person.name }}</span>
-                    <small>{{ person.title || 'Teammate' }}</small>
-                </button>
-            </div>
-        </Teleport>
+        <MentionMenu v-if="offered.length" :people="offered" :active="active" :at="() => input()?.getBoundingClientRect()" :name="inputId" @choose="(index) => choose(offered[index])" />
     </div>
 </template>
+
+<style scoped>
+.feed-field {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Not `inline-block`: the line under it would leave a gap. */
+.feed-field .p-textarea.p-component {
+    display: block;
+    min-height: var(--control);
+    max-height: 14rem;
+    resize: none;
+}
+
+@media (pointer: coarse) {
+    .feed-field .p-textarea.p-component { min-height: 40px; }
+}
+</style>

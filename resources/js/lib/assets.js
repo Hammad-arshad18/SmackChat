@@ -86,11 +86,6 @@ export function eventText(event) {
     }
 }
 
-export const EVENT_ICONS = {
-    added: 'pi-plus', given: 'pi-user', returned: 'pi-replay', moved: 'pi-building', problem: 'pi-exclamation-triangle', solved: 'pi-check',
-    went_out: 'pi-sign-out', came_back: 'pi-sign-in', cancelled: 'pi-times', retired: 'pi-ban', restored: 'pi-undo', note: 'pi-comment',
-};
-
 /**
  * The problems of an asset, the latest first, read out of its history: each with the repairs it was sent to, and
  * `solved` once it was. Whatever is open is settled together, because an asset has one open problem at a time and
@@ -129,8 +124,8 @@ export function problemsOf(events) {
 
 /** How a problem stands. */
 export function problemEnd(item) {
-    if (item.solved) return { label: 'Solved', severity: 'success' };
-    if (item.ended) return { label: 'Not solved', severity: 'secondary' };
+    if (item.solved) return { label: 'Solved', tone: 'in' };
+    if (item.ended) return { label: 'Not solved', tone: 'off' };
 
-    return item.repairs.some((repair) => !repair.back) ? { label: 'In repair', severity: 'info' } : { label: 'Open', severity: 'warn' };
+    return item.repairs.some((repair) => !repair.back) ? { label: 'In repair', tone: 'leave' } : { label: 'Open', tone: 'warn' };
 }

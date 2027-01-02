@@ -554,11 +554,12 @@ class AuthController extends ApiController
             // Keys of resources/js/lib/menu.js. The browser leaves out those it does not know.
             'menu' => ['sometimes', 'nullable', 'array', 'max:40'],
             'menu.*' => ['string', 'max:20', 'regex:/^[a-z]+$/', 'distinct'],
+            'welcome_seen' => ['sometimes', 'integer', 'between:1,'.User::WELCOME],
         ]);
 
         $request->user()->update($data);
-        // Nobody else sees how someone arranged their menu.
-        if (array_diff(array_keys($data), ['menu']) !== []) {
+        // Nobody else sees how someone arranged their menu, or whether they closed the welcome.
+        if (array_diff(array_keys($data), ['menu', 'welcome_seen']) !== []) {
             $ably->announce($request->user()->workspaces()->pluck('workspaces.id'), 'member.changed');
         }
 

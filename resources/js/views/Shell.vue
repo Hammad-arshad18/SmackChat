@@ -3,17 +3,25 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import BellPanel from '@/components/BellPanel.vue';
 import BrandMark from '@/components/BrandMark.vue';
-import ChannelPosting from '@/components/ChannelPosting.vue';
 import CommandPalette from '@/components/CommandPalette.vue';
 import AgentAsk from '@/components/AgentAsk.vue';
 import AssistantFloat from '@/components/AssistantFloat.vue';
 import WorkspaceNav from '@/components/WorkspaceNav.vue';
-import { ASSISTANT } from '@/lib/assistant';
+import AccessDialog from '@/components/frame/AccessDialog.vue';
+import NewChannelDialog from '@/components/frame/NewChannelDialog.vue';
+import NewMessageDialog from '@/components/frame/NewMessageDialog.vue';
+import ShortcutsDialog from '@/components/frame/ShortcutsDialog.vue';
+import ThemeDialog from '@/components/frame/ThemeDialog.vue';
+import TopBar from '@/components/frame/TopBar.vue';
+import WelcomeDialog from '@/components/frame/WelcomeDialog.vue';
+import WorkspacesDialog from '@/components/frame/WorkspacesDialog.vue';
+import { isAnotherPage } from '@/lib/frame';
+import { TIME } from '@/lib/motion';
 import { noticeKind } from '@/lib/notices';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
+import { welcomeDue } from '@/lib/welcome';
 import { startOutbox } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useNoticeStore } from '@/stores/notices';
@@ -37,75 +45,23 @@ const notices = useNoticeStore();
 const ui = useUiStore();
 const ready = ref(false);
 const navOpen = ref(false);
-const channelOpen = ref(false);
-const dmOpen = ref(false);
-const workspaceOpen = ref(false);
-const shortcutsOpen = ref(false);
+// Which of the dialogs of the frame is open: channel, dm, workspaces, shortcuts.
+const dialog = ref('');
 const permissionsOpen = ref(false);
+const welcomeOpen = ref(false);
 const agentOpen = ref(false);
 const permissionsBusy = ref(false);
-const busy = ref(false);
-const notifications = ref(null);
-const quickMenu = ref(null);
-const blankChannel = () => ({ name: '', description: '', private: false, member_ids: [], posting: 'everyone', poster_ids: [] });
-const channelForm = ref(blankChannel());
-const dmUser = ref(null);
-const workspaceForm = ref({ name: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
+const stage = ref(null);
 // Any request keeps someone shown as online, so this is for a tab that is not asking for anything.
 const heartbeat = createPoll(() => api.post('/heartbeat'), () => 120000);
 let permissionsAsked = false;
 
-const initials = computed(() => (office.workspace?.name || 'S').slice(0, 1).toUpperCase());
-const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : ['UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
 // A new view for every conversation. One that is reused shows the last chat under the next one's name.
 const conversation = computed(() => {
     if (route.params.channel) return `${route.params.slug}/${route.params.channel}`;
     // The assistant's own conversations share one view: an answer arrives while its address changes.
     return route.meta.assistant ? `${route.params.slug}/assistant` : undefined;
 });
-const currentChannel = computed(() => office.channels.find((item) => item.slug === route.params.channel));
-const pageTitle = computed(() => {
-    if (route.params.channel) {
-        return currentChannel.value?.label || 'Conversation';
-    }
-
-    if (route.path.endsWith('/attendance')) return 'Attendance';
-    if (route.path.endsWith('/leave')) return 'Leave';
-    if (route.path.endsWith('/approvals')) return 'Approvals';
-    if (route.meta.payroll) return 'Payroll';
-    if (route.params.pass) return 'Gate pass';
-    if (route.params.asset) return 'Asset';
-    if (route.path.endsWith('/assets')) return 'Assets';
-    if (route.meta.supplies) return 'Supplies';
-    if (route.meta.feed) return 'Feed';
-    if (route.meta.hr) return 'HR';
-    if (route.meta.recruitment) return 'Recruitment';
-    if (route.path.endsWith('/hours')) return 'Schedule';
-    if (route.path.endsWith('/members')) return 'People';
-    if (route.path.endsWith('/members/access')) return 'Access';
-    if (route.params.person) return 'Employee';
-    if (route.meta.assistant) return ASSISTANT;
-    if (route.path.endsWith('/billing')) return 'Plans';
-    if (route.path.endsWith('/settings')) return 'Settings';
-
-    return 'Today';
-});
-const pageKicker = computed(() => (route.params.channel ? (currentChannel.value?.type === 'dm' ? 'Direct message' : 'Channel') : 'Workspace'));
-const shiftLabel = computed(() => ({
-    idle: 'Not checked in',
-    open: 'On the clock',
-    on_break: 'On a break',
-    completed: 'Day complete',
-}[office.today?.status || 'idle']));
-const shiftState = computed(() => office.today?.status || 'idle');
-const quickItems = computed(() => [
-    { label: 'New channel', icon: 'pi pi-hashtag', command: () => { channelOpen.value = true; } },
-    { label: 'New direct message', icon: 'pi pi-send', command: () => { dmOpen.value = true; } },
-    { label: 'Invite someone', icon: 'pi pi-user-plus', command: () => router.push(`/w/${office.slug}/members`) },
-    { separator: true },
-    { label: 'Workspace settings', icon: 'pi pi-cog', command: () => router.push(`/w/${office.slug}/settings`) },
-]);
-
 const unreachable = ref(false);
 const retrying = ref(false);
 let retryTimer = null;
@@ -162,7 +118,9 @@ async function load(slug) {
     await refreshPermissionState();
     ready.value = true;
     startOutbox(office, auth.user.id, tellNotSent);
-    await maybeAskPermissions();
+    // One thing at a time: what the device has to allow is asked once the welcome is closed.
+    if (welcomeDue(auth.user, route.query)) welcomeOpen.value = true;
+    else await maybeAskPermissions();
 }
 
 /** Goes to a workspace that still opens for them, or to the page that says there is none. False when this one is still in their list. */
@@ -185,6 +143,14 @@ async function onShutOut(event) {
 function tellNotSent(item) {
     const channel = office.channels.find((entry) => entry.id === item.channelId);
     toast.add({ severity: 'error', summary: `Message to ${channel?.label || 'a conversation'} was not sent`, detail: item.error, life: 5000 });
+}
+
+/** However it is closed, it was seen. `then` is where someone goes from it. */
+function closeWelcome(then = maybeAskPermissions) {
+    if (!welcomeOpen.value) return;
+    welcomeOpen.value = false;
+    auth.sawWelcome();
+    then();
 }
 
 async function maybeAskPermissions() {
@@ -230,18 +196,21 @@ const offLimits = computed(() => Boolean(ready.value && office.workspace && offi
     && ((route.meta.managersOnly && !office.manages) || (route.meta.ownerOnly && !office.isOwner) || (route.meta.assets && !office.workspace.assets?.enabled) || (route.meta.supplies && !office.workspace.supplies?.enabled) || (route.meta.feed && !office.workspace.feed?.enabled) || (route.meta.hr && !office.hrTabs.length) || (route.meta.recruitment && !(office.workspace.recruitment?.enabled && (office.workspace.recruitment.sees || office.workspace.recruitment.mine))) || (route.meta.assistant && !office.workspace.assistant?.enabled)
         || (route.meta.payroll && !office.workspace.payroll?.enabled) || (route.meta.needs && !office.can(route.meta.needs)))));
 
-/* An owner may have added this person to a workspace since the page loaded. */
-watch(workspaceOpen, (open) => {
-    if (open) auth.refreshWorkspaces();
-});
-
 watch(offLimits, (blocked) => {
     if (blocked) router.replace(`/w/${office.slug}`);
 }, { immediate: true });
 
 watch(() => route.fullPath, () => {
     navOpen.value = false;
-    notifications.value?.hide?.();
+});
+
+/**
+ * How a page arrives: it fades in, shortly. Only its opacity changes: anything that moved the stage
+ * would move the thread too, which covers the screen on a phone from inside it.
+ */
+watch(() => route.path, (path, before) => {
+    if (ui.still || !isAnotherPage({ path }, { path: before })) return;
+    stage.value?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: TIME.base * 1000, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 });
 
 watch(() => office.totalUnread, (total) => {
@@ -261,7 +230,6 @@ onBeforeUnmount(() => {
     office.reset();
 });
 
-const bellCount = computed(() => office.totalUnread + notices.unread);
 // Its page is open, so it is read. Also for one that came while the page was open.
 function readOpenPage() {
     if (notices.unread && document.hasFocus()) notices.opened(route.path);
@@ -409,70 +377,7 @@ function onGlobalKey(event) {
 
     if (event.key === '?' && !typing) {
         event.preventDefault();
-        shortcutsOpen.value = true;
-    }
-}
-
-async function createChannel() {
-    busy.value = true;
-    try {
-        const name = channelForm.value.name.trim();
-        const { data } = await api.post(`/workspaces/${office.slug}/channels`, channelForm.value);
-        channelOpen.value = false;
-        channelForm.value = blankChannel();
-        await office.refreshChannels();
-        router.push(`/w/${office.slug}/c/${data.slug}`);
-        toast.add({
-            severity: 'success',
-            summary: name ? `#${name}` : 'Channel ready',
-            detail: 'The channel is open.',
-            life: 2200,
-        });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Channel', detail: errorText(error), life: 3500 });
-    } finally {
-        busy.value = false;
-    }
-}
-
-async function startDm() {
-    if (!dmUser.value) {
-        return;
-    }
-
-    try {
-        const { data } = await api.post(`/workspaces/${office.slug}/dms`, { user_id: dmUser.value });
-        dmOpen.value = false;
-        dmUser.value = null;
-        await office.refreshChannels();
-        router.push(`/w/${office.slug}/c/${data.slug}`);
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Direct message', detail: errorText(error), life: 3500 });
-    }
-}
-
-async function createWorkspace() {
-    busy.value = true;
-    try {
-        const { data } = await api.post('/workspaces', workspaceForm.value);
-        await auth.fetchMe();
-        workspaceOpen.value = false;
-        workspaceForm.value = { name: '', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' };
-        router.push(`/w/${data.slug}`);
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Workspace', detail: errorText(error), life: 3500 });
-    } finally {
-        busy.value = false;
-    }
-}
-
-async function markAllRead() {
-    try {
-        await Promise.all([office.totalUnread ? office.markAllRead() : null, notices.read()]);
-        notifications.value?.hide?.();
-        toast.add({ severity: 'success', summary: 'All caught up', life: 2000 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Read state', detail: errorText(error), life: 3000 });
+        dialog.value = 'shortcuts';
     }
 }
 
@@ -509,24 +414,6 @@ const permissionItems = computed(() => [
         state: notificationState.value === 'granted' || pushActive.value ? 'granted' : notificationState.value,
     },
 ]);
-
-function permissionLabel(state) {
-    if (state === 'granted') return 'On';
-    if (state === 'denied') return 'Blocked';
-    if (state === 'homescreen') return 'Install first';
-    if (state === 'unsupported') return 'Unavailable';
-    return 'Off';
-}
-
-function permissionSeverity(state) {
-    if (state === 'granted') return 'success';
-    if (state === 'denied' || state === 'homescreen') return 'warn';
-    return 'secondary';
-}
-
-async function enableAlerts() {
-    permissionsOpen.value = true;
-}
 
 async function allowPermissions() {
     permissionsBusy.value = true;
@@ -574,83 +461,23 @@ async function allowPermissions() {
         permissionsBusy.value = false;
     }
 }
-
-function skipPermissions() {
-    permissionsOpen.value = false;
-}
-
-function openNotifications(event) {
-    notifications.value.toggle(event);
-    if (!pushActive.value) {
-        ensurePush({ prompt: true }).then((ok) => {
-            if (ok) {
-                ui.setPreference('desktopNotifications', true);
-            }
-        });
-    }
-}
 </script>
 
 <template>
     <div v-if="ready" class="app-shell">
         <aside class="app-sidebar">
-            <WorkspaceNav
-                @channel="channelOpen = true"
-                @dm="dmOpen = true"
-                @workspaces="workspaceOpen = true"
-                @command="ui.openCommand()"
-            />
+            <WorkspaceNav @channel="dialog = 'channel'" @dm="dialog = 'dm'" @workspaces="dialog = 'workspaces'" @shortcuts="dialog = 'shortcuts'" @command="ui.openCommand()" />
         </aside>
 
         <div class="app-main">
-            <button v-if="showAlertBanner" type="button" class="alert-banner" @click="enableAlerts">
-                <i :class="locationMissing && !alertsMissing ? 'pi pi-map-marker' : 'pi pi-bell'" />
+            <TopBar @menu="navOpen = true" />
+            <button v-if="showAlertBanner" type="button" class="alert-banner" @click="permissionsOpen = true">
+                <i :class="locationMissing && !alertsMissing ? 'pi pi-map-marker' : 'pi pi-bell'" aria-hidden="true" />
                 <span>{{ alertBannerText }}</span>
+                <span class="alert-do">Turn on</span>
             </button>
-            <header class="topbar">
-                <div class="topbar-left">
-                    <Button icon="pi pi-bars" text rounded class="mobile-menu" aria-label="Open navigation" @click="navOpen = true" />
-                    <div class="crumbs">
-                        <span>{{ office.workspace.name }}</span>
-                        <i class="pi pi-angle-right" />
-                        <strong>{{ pageTitle }}</strong>
-                        <span class="crumb-type">{{ pageKicker }}</span>
-                    </div>
-                </div>
 
-                <button type="button" class="top-search" @click="ui.openCommand()">
-                    <i class="pi pi-search" />
-                    <span>Search messages, people, actions…</span>
-                    <kbd>⌘K</kbd>
-                </button>
-
-                <div class="top-actions">
-                    <RouterLink :to="`/w/${office.slug}/attendance`" class="shift-pill" :class="`state-${shiftState}`">
-                        <span class="live-dot" :class="{ pulsing: shiftState === 'open' || shiftState === 'on_break' }" />
-                        <span>{{ shiftLabel }}</span>
-                        <em v-if="office.today?.work_label && shiftState === 'completed'">{{ office.today.work_label }}</em>
-                    </RouterLink>
-
-                    <OverlayBadge v-if="bellCount" :value="bellCount" severity="danger" class="notify-badge">
-                        <Button icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
-                    </OverlayBadge>
-                    <Button v-else icon="pi pi-bell" text rounded class="notify-btn" aria-label="Notifications" @click="openNotifications" />
-
-                    <Button
-                        :icon="ui.isDark ? 'pi pi-sun' : 'pi pi-moon'"
-                        text
-                        rounded
-                        class="theme-toggle"
-                        aria-label="Toggle theme"
-                        @click="ui.toggleTheme()"
-                    />
-
-                    <Button icon="pi pi-plus" rounded aria-label="Create" @click="quickMenu.toggle($event)" />
-                    <Menu ref="quickMenu" :model="quickItems" popup />
-                </div>
-            </header>
-
-            <main class="app-stage">
+            <main ref="stage" class="app-stage">
                 <RouterView v-if="!offLimits" v-slot="{ Component }">
                     <component :is="Component" :key="conversation" />
                 </RouterView>
@@ -660,214 +487,31 @@ function openNotifications(event) {
         <Drawer v-model:visible="navOpen" position="left" class="nav-drawer">
             <template #container>
                 <WorkspaceNav
-                    @channel="channelOpen = true; navOpen = false"
-                    @dm="dmOpen = true; navOpen = false"
-                    @workspaces="workspaceOpen = true; navOpen = false"
+                    @channel="dialog = 'channel'; navOpen = false"
+                    @dm="dialog = 'dm'; navOpen = false"
+                    @workspaces="dialog = 'workspaces'; navOpen = false"
+                    @shortcuts="dialog = 'shortcuts'; navOpen = false"
                     @command="ui.openCommand(); navOpen = false"
                 />
             </template>
         </Drawer>
 
-        <Popover ref="notifications">
-            <BellPanel @close="notifications?.hide?.()" @read="markAllRead" />
-        </Popover>
+        <NewChannelDialog :visible="dialog === 'channel'" @update:visible="dialog = ''" />
+        <NewMessageDialog :visible="dialog === 'dm'" @update:visible="dialog = ''" />
+        <WorkspacesDialog :visible="dialog === 'workspaces'" @update:visible="dialog = ''" />
+        <ShortcutsDialog :visible="dialog === 'shortcuts'" @update:visible="dialog = ''" />
+        <ThemeDialog v-model:visible="ui.themeOpen" />
+        <AccessDialog v-model:visible="permissionsOpen" :items="permissionItems" :location="office.needsLocation" :busy="permissionsBusy" @allow="allowPermissions" />
 
-        <Dialog v-model:visible="channelOpen" modal :style="{ width: '30rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-hashtag" /></span>
-                    <div><strong>Create a channel</strong><small>A shared room for work that needs an audience.</small></div>
-                </div>
-            </template>
-            <form class="form-stack" @submit.prevent="createChannel">
-                <FloatLabel variant="on">
-                    <InputText id="channel-name" v-model="channelForm.name" fluid />
-                    <label for="channel-name">Channel name</label>
-                </FloatLabel>
-                <FloatLabel variant="on">
-                    <Textarea id="channel-about" v-model="channelForm.description" rows="3" auto-resize fluid />
-                    <label for="channel-about">What is it for?</label>
-                </FloatLabel>
-                <div class="switch-row">
-                    <div>
-                        <strong>Private channel</strong>
-                        <small>Only invited people can find and open it.</small>
-                    </div>
-                    <ToggleSwitch v-model="channelForm.private" />
-                </div>
-                <MultiSelect
-                    v-if="channelForm.private"
-                    v-model="channelForm.member_ids"
-                    :options="office.members.filter((person) => person.id !== auth.user.id)"
-                    option-label="name"
-                    option-value="id"
-                    placeholder="Add people"
-                    display="chip"
-                    filter
-                    fluid
-                >
-                    <template #option="slotProps">
-                        <div class="select-person">
-                            <PersonAvatar :person="slotProps.option" />
-                            <span>{{ slotProps.option.name }}</span>
-                        </div>
-                    </template>
-                </MultiSelect>
-                <ChannelPosting
-                    v-if="channelForm.private && office.can('chat.moderate')"
-                    v-model:posting="channelForm.posting"
-                    v-model:poster-ids="channelForm.poster_ids"
-                    :people="office.members.filter((person) => channelForm.member_ids.includes(person.id))"
-                />
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="channelOpen = false" />
-                    <Button type="submit" label="Create channel" icon="pi pi-arrow-right" :loading="busy" />
-                </div>
-            </form>
-        </Dialog>
+        <WelcomeDialog :visible="welcomeOpen" :name="auth.user?.name.split(' ')[0]" @update:visible="closeWelcome()" @guide="closeWelcome(() => router.push(`/w/${office.slug}/guide`))" @theme="closeWelcome(() => { ui.themeOpen = true; })" />
 
-        <Dialog v-model:visible="dmOpen" modal :style="{ width: '26rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-send" /></span>
-                    <div><strong>Start a direct message</strong><small>Only the two of you can read it.</small></div>
-                </div>
-            </template>
-            <form class="form-stack" @submit.prevent="startDm">
-                <Select
-                    v-model="dmUser"
-                    :options="office.members.filter((person) => person.id !== auth.user.id)"
-                    option-label="name"
-                    option-value="id"
-                    placeholder="Choose a teammate"
-                    filter
-                    fluid
-                >
-                    <template #option="slotProps">
-                        <div class="select-person">
-                            <span class="presence-avatar" :class="{ online: slotProps.option.online }">
-                                <PersonAvatar :person="slotProps.option" />
-                            </span>
-                            <span>
-                                <strong>{{ slotProps.option.name }}</strong>
-                                <small>{{ slotProps.option.title || slotProps.option.email }}</small>
-                            </span>
-                        </div>
-                    </template>
-                </Select>
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="dmOpen = false" />
-                    <Button type="submit" label="Open conversation" icon="pi pi-arrow-right" :disabled="!dmUser" />
-                </div>
-            </form>
-        </Dialog>
-
-        <Dialog v-model:visible="workspaceOpen" modal :style="{ width: '32rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-box" /></span>
-                    <div><strong>Your workspaces</strong><small>Jump into another company or open a new one.</small></div>
-                </div>
-            </template>
-            <div class="workspace-list">
-                <button
-                    v-for="item in auth.user.workspaces"
-                    :key="item.slug"
-                    type="button"
-                    class="workspace-option"
-                    :class="{ current: item.slug === office.slug }"
-                    @click="workspaceOpen = false; router.push(`/w/${item.slug}`)"
-                >
-                    <Avatar
-                        :image="item.logo_url || undefined"
-                        :label="!item.logo_url ? item.name.slice(0, 1) : undefined"
-                        shape="circle"
-                        :style="{ background: item.slug === office.slug ? '#0e7c66' : '#e4dfd2', color: item.slug === office.slug ? '#fff' : '#25231f' }"
-                    />
-                    <span>
-                        <strong>{{ item.name }}</strong>
-                        <small>{{ item.role }}</small>
-                    </span>
-                    <i v-if="item.slug === office.slug" class="pi pi-check" />
-                    <i v-else class="pi pi-arrow-right" />
-                </button>
-            </div>
-            <Divider />
-            <form class="form-stack" @submit.prevent="createWorkspace">
-                <p class="form-label">Open a new workspace</p>
-                <FloatLabel variant="on">
-                    <InputText id="workspace-name" v-model="workspaceForm.name" maxlength="80" fluid />
-                    <label for="workspace-name">Company or team name</label>
-                </FloatLabel>
-                <Select v-model="workspaceForm.timezone" :options="zones" filter fluid />
-                <Button type="submit" label="Create workspace" icon="pi pi-plus" :loading="busy" :disabled="!workspaceForm.name.trim() || busy" />
-            </form>
-        </Dialog>
-
-        <Dialog v-model:visible="shortcutsOpen" modal :style="{ width: '34rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-key" /></span>
-                    <div><strong>Keyboard shortcuts</strong><small>Move around without reaching for the mouse.</small></div>
-                </div>
-            </template>
-            <div class="shortcut-grid">
-                <div><span>Command palette</span><kbd>⌘</kbd><kbd>K</kbd></div>
-                <div><span>Shortcuts</span><kbd>?</kbd></div>
-                <div><span>Send message</span><kbd>↵</kbd></div>
-                <div><span>New line</span><kbd>⇧</kbd><kbd>↵</kbd></div>
-                <div><span>Bold</span><kbd>⌘</kbd><kbd>B</kbd></div>
-                <div><span>Italic</span><kbd>⌘</kbd><kbd>I</kbd></div>
-                <div><span>Open channel</span><kbd>⌘</kbd><kbd>K</kbd><kbd>↵</kbd></div>
-                <div><span>Attendance</span><kbd>⌘</kbd><kbd>K</kbd><kbd>⇧</kbd><kbd>A</kbd></div>
-            </div>
-        </Dialog>
-
-        <Dialog v-model:visible="permissionsOpen" modal :style="{ width: '28rem' }" class="smack-dialog" :closable="true">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-shield" /></span>
-                    <div>
-                        <strong>Allow SmackChat access</strong>
-                        <small>{{ office.needsLocation ? 'Location for attendance and alerts for new messages.' : 'Alerts for new messages.' }}</small>
-                    </div>
-                </div>
-            </template>
-            <div class="permission-list">
-                <div v-for="item in permissionItems" :key="item.key" class="permission-row">
-                    <span class="permission-icon"><i :class="item.icon" /></span>
-                    <span>
-                        <strong>{{ item.title }}</strong>
-                        <small>{{ item.detail }}</small>
-                    </span>
-                    <Tag :value="permissionLabel(item.state)" :severity="permissionSeverity(item.state)" />
-                </div>
-            </div>
-            <div class="dialog-actions">
-                <Button label="Not now" text severity="secondary" type="button" :disabled="permissionsBusy" @click="skipPermissions" />
-                <Button
-                    label="Allow access"
-                    icon="pi pi-check"
-                    type="button"
-                    :loading="permissionsBusy"
-                    @click="allowPermissions"
-                />
-            </div>
-        </Dialog>
-
-        <CommandPalette @channel="channelOpen = true" @dm="dmOpen = true" @workspaces="workspaceOpen = true" @ask="agentOpen = true" />
+        <CommandPalette @channel="dialog = 'channel'" @dm="dialog = 'dm'" @workspaces="dialog = 'workspaces'" @ask="agentOpen = true" />
 
         <AssistantFloat v-if="ui.preferences.assistantButton && office.workspace.assistant?.enabled && !route.meta.assistant" :key="office.slug" />
 
         <Dialog v-model:visible="agentOpen" modal :style="{ width: '28rem' }" class="smack-dialog">
             <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-sparkles" /></span>
-                    <div>
-                        <strong>Ask on-device AI</strong>
-                        <small>It sends messages and updates your clock. No extra confirm.</small>
-                    </div>
-                </div>
+                <div class="dialog-title"><div><strong>Ask on-device AI</strong><small>It sends messages and changes your shift without asking again.</small></div></div>
             </template>
             <AgentAsk :heading="false" @close="agentOpen = false" />
         </Dialog>
@@ -877,12 +521,42 @@ function openNotifications(event) {
         <BrandMark size="lg" />
         <strong>SmackChat is not answering</strong>
         <span>You are still signed in. It tries again by itself, a little later each time.</span>
-        <Button label="Try now" icon="pi pi-refresh" size="small" severity="secondary" :loading="retrying" @click="load(route.params.slug)" />
+        <Button label="Try now" icon="pi pi-refresh" severity="secondary" :loading="retrying" @click="load(route.params.slug)" />
     </div>
 
-    <div v-else class="boot-screen">
+    <div v-else class="boot-screen" role="status">
         <BrandMark size="boot" />
         <strong>Opening {{ route.params.slug || 'your workspace' }}</strong>
-        <span>Warming up the floor clock…</span>
     </div>
 </template>
+
+<style scoped>
+.alert-banner {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    margin: 0 12px 10px 1px;
+    min-height: 40px;
+    padding: 6px 18px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--glass);
+    box-shadow: var(--sheet);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.alert-banner:hover { background: var(--tile); }
+@media (max-width: 1080px) { .alert-banner { margin-inline: 12px; } }
+.alert-banner:focus-visible { outline-offset: -2px; }
+.alert-banner .pi { color: var(--muted); }
+
+.alert-do {
+    margin-left: auto;
+    color: var(--primary);
+    font-weight: 500;
+    white-space: nowrap;
+}
+</style>

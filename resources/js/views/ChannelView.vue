@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
@@ -17,21 +17,24 @@ import {
 } from '@/ai';
 import api, { errorText } from '@/api';
 import { deliverMessage, leaveConversation, openConversation } from '@/conversations';
-import { plainText, revealMessage, sealDocument, searchMessages, sessionKey } from '@/e2e';
-import ChannelPosting from '@/components/ChannelPosting.vue';
+import { plainText, revealMessage, sealDocument, sessionKey } from '@/e2e';
+import AiDownloadDialog from '@/components/AiDownloadDialog.vue';
+import ChannelDetails from '@/components/chat/ChannelDetails.vue';
+import ChatHeader from '@/components/chat/ChatHeader.vue';
+import ConversationSearch from '@/components/chat/ConversationSearch.vue';
+import SummaryCard from '@/components/chat/SummaryCard.vue';
+import SummaryPick from '@/components/chat/SummaryPick.vue';
+import TimesheetSummary from '@/components/chat/TimesheetSummary.vue';
+import ThreadPanel from '@/components/chat/ThreadPanel.vue';
+import UiCount from '@/components/ui/UiCount.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
 import Composer from '@/components/Composer.vue';
 import EmojiPicker from '@/components/EmojiPicker.vue';
-import MessageAttachments from '@/components/MessageAttachments.vue';
-import MessageBody from '@/components/MessageBody.vue';
 import MessageReaders from '@/components/MessageReaders.vue';
 import MessageRow from '@/components/MessageRow.vue';
 import PendingMessage from '@/components/PendingMessage.vue';
-import PollCard from '@/components/PollCard.vue';
 import PollComposer from '@/components/PollComposer.vue';
-import SummaryPick from '@/components/SummaryPick.vue';
-import TimesheetSummary from '@/components/TimesheetSummary.vue';
 import { dayAfter } from '@/lib/ahead';
-import { ballotOf } from '@/lib/ballot';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
@@ -40,16 +43,20 @@ import { recapAsked, recapDays, recapHas, recapMoments } from '@/lib/recap';
 import { useHistoryScroll } from '@/lib/scroll';
 import { addUpTimesheets, readEntry } from '@/lib/timesheet';
 import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
+import { usePageName } from '@/page';
+import GradualBlur from '@/components/bits/GradualBlur/GradualBlur.vue';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
 import { useOfficeStore } from '@/stores/office';
-import { formatClock, formatDay, isoDate, isoDateInZone, sameDay, timeAgo } from '@/time';
+import { useUiStore } from '@/stores/ui';
+import { formatDay, isoDate, isoDateInZone, isToday, sameDay } from '@/time';
 
 const props = defineProps({ channel: { type: String, required: true } });
 const route = useRoute();
 const router = useRouter();
 const office = useOfficeStore();
+const ui = useUiStore();
 const auth = useAuthStore();
 const calls = useCallStore();
 const toast = useToast();
@@ -81,24 +88,16 @@ const typing = ref('');
 const editing = ref(null);
 const pollOpen = ref(false);
 const detailsOpen = ref(false);
+/** The thread that was open last, to bring it back. */
+const lastThread = ref(null);
 const searchOpen = ref(false);
-const searchQuery = ref('');
-const searchResults = ref([]);
-const searchBusy = ref(false);
 const focusedId = ref(null);
-const savingChannel = ref(false);
-const savingMembers = ref(false);
-const memberIds = ref([]);
-const savingPosting = ref(false);
-const postingForm = reactive({ posting: 'everyone', poster_ids: [] });
 const reactionTarget = ref(null);
 const reactionPop = ref(null);
 const readersPop = ref(null);
 const readersFor = ref(null);
 let readersOpener = null;
-const channelForm = reactive({ topic: '', description: '' });
 const arriving = ref(new Set());
-const emojis = ['👍', '❤️', '😄', '🎉', '✅', '👀', '🚀', '🔥'];
 const channelSummary = ref('');
 const channelSummaryOpen = ref(true);
 const channelSummaryBusy = ref(false);
@@ -130,14 +129,22 @@ let keyRetry;
 let stopTyping = () => {};
 let stopListening = () => {};
 let typingTimer;
-let searchTimer;
-let searchToken = 0;
 let focusTimer;
 let channelSummaryRun = 0;
 let threadSummaryRun = 0;
 const arriveTimers = new Map();
 
 const transcript = useHistoryScroll(scroller, () => chat.roots);
+const moving = ref(false);
+let stillTimer;
+
+function onScroll() {
+    transcript.look();
+    moving.value = true;
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(() => { moving.value = false; }, 900);
+}
+
 const threadScroll = useHistoryScroll(threadScroller, () => chat.state.thread?.timeline || null);
 
 const current = computed(() => office.channels.find((item) => item.slug === props.channel));
@@ -169,19 +176,16 @@ const mentionPeople = computed(() => {
     const ids = new Set(current.value.member_ids || []);
     return office.members.filter((person) => ids.has(person.id));
 });
-const channelMembers = computed(() => {
-    if (!current.value) return [];
+/** What the top bar says beside the name. A topic it finds by itself. */
+usePageName(() => (current.value?.description && !current.value.topic ? { note: current.value.description } : null));
 
-    if (current.value.type === 'public') {
-        return office.members;
-    }
+/** Files of the messages that are loaded, the newest first. */
+const files = computed(() => messages.value.toReversed().flatMap((message) => (message.attachments || []).map((file) => ({ file, by: message.user?.name || 'Someone', at: message.created_at }))));
+/** What the thread button brings: the one that was open, or the newest one here. */
+const offeredThread = computed(() => messages.value.find((message) => message.id === lastThread.value) || messages.value.findLast((message) => message.reply_count));
 
-    const ids = new Set(memberIds.value);
-    return office.members.filter((person) => ids.has(person.id));
-});
-const canManageMembers = computed(() => current.value?.type === 'private' || (current.value?.type === 'attendance' && office.can('timesheets.manage')));
-const canChoosePosters = computed(() => current.value?.type === 'private' && office.can('chat.moderate'));
-const savedMembers = computed(() => office.members.filter((person) => current.value?.member_ids?.includes(person.id)));
+/** Everyone who reads this conversation. */
+const readers = computed(() => (current.value ? mentionPeople.value : []));
 const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}-${editing.value.attempt || 0}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
@@ -216,10 +220,8 @@ const channelAiMessages = computed(() => messages.value
     .slice(-60)
     .filter((item) => messagePlainForAi(item))
     .slice(-30)
-    .map((item) => ({
-        name: item.user?.name || (item.system_type ? 'System' : 'Someone'),
-        text: messagePlainForAi(item),
-    })));
+    .filter((item) => !item.system_type)
+    .map((item) => ({ name: item.user?.name || 'Someone', text: messagePlainForAi(item) })));
 const threadContextMessages = computed(() => threadAiMessages.value.slice(-30).map((item) => ({
     name: item.user?.name || (item.system_type ? 'System' : 'Someone'),
     text: item.text,
@@ -333,18 +335,6 @@ function cancelDownload() {
     downloadConfirm.value = false;
 }
 
-watch(current, (channel) => {
-    channelForm.topic = channel?.topic || '';
-    channelForm.description = channel?.description || '';
-    memberIds.value = [...(channel?.member_ids || [])];
-}, { immediate: true });
-
-// The channel list is fetched again and again; only a real change may replace what is being chosen.
-watch(() => JSON.stringify([current.value?.id, current.value?.posting, current.value?.poster_ids]), () => {
-    postingForm.posting = current.value?.posting || 'everyone';
-    postingForm.poster_ids = [...(current.value?.poster_ids || [])];
-}, { immediate: true });
-
 watch([transcript.atEnd, () => Boolean(thread.value)], () => readNow());
 
 watch(canPost, (allowed) => {
@@ -380,37 +370,6 @@ watch(() => route.query.thread, async (id) => {
 watch([() => current.value?.id, thread], () => {
     reportViewing(current.value?.id ?? null, thread.value?.id ?? null, covered());
 }, { immediate: true });
-
-watch(searchQuery, (value) => {
-    clearTimeout(searchTimer);
-    const needle = value.trim();
-
-    if (needle.length < 2) {
-        searchToken += 1;
-        searchResults.value = [];
-        searchBusy.value = false;
-        return;
-    }
-
-    searchBusy.value = true;
-    const token = ++searchToken;
-    searchTimer = setTimeout(async () => {
-        try {
-            const results = await searchMessages(office, needle, props.channel);
-            if (token === searchToken) {
-                searchResults.value = results;
-            }
-        } catch {
-            if (token === searchToken) {
-                searchResults.value = [];
-            }
-        } finally {
-            if (token === searchToken) {
-                searchBusy.value = false;
-            }
-        }
-    }, 240);
-});
 
 function queryToken(value) {
     const token = Array.isArray(value) ? value[0] : value;
@@ -512,6 +471,7 @@ async function restoreThread(token) {
 }
 
 function closeThread() {
+    lastThread.value = thread.value?.id || null;
     chat.closeThread();
     resetThreadSummaryUi();
     syncThreadQuery(null);
@@ -1070,6 +1030,11 @@ async function sendReply({ document, attachments }) {
     threadScroll.toEnd();
 }
 
+function toggleThread() {
+    if (thread.value) closeThread();
+    else if (offeredThread.value) openThread(offeredThread.value);
+}
+
 /** `reply` is the token of a reply to open the thread at. Without it, a thread opens at its newest one. */
 async function openThread(message, { focus = true, history: step = 'push', reply = '' } = {}) {
     if (!message?.id) {
@@ -1115,6 +1080,32 @@ function isEmojiOnly(message) {
     return isEmojiOnlyText(text);
 }
 
+/** What is not needed often is by its name in one menu, not as one more picture on every message. */
+const moreMenu = ref(null);
+const moreFor = ref(null);
+/** On a touch screen: the message whose tools are out. */
+const toolsOf = ref(null);
+const moreItems = computed(() => {
+    const message = moreFor.value;
+    if (!message) return [];
+    const own = message.user?.id === auth.user.id && !message.system_type;
+    const row = document.getElementById(`msg-${message.id}`);
+
+    // The press in the menu has to end first, or the list of readers takes it for one beside it and closes.
+    return [
+        { label: 'Copy text', icon: 'pi pi-copy', command: () => copyMessage(message) },
+        canPost.value && own && !message.poll && !message.parent_id && { label: 'Edit', icon: 'pi pi-pencil', command: () => startEdit(message) },
+        listsReaders.value && own && !message.parent_id && { label: 'Who has seen it', icon: 'pi pi-eye', command: () => setTimeout(() => openReaders({ currentTarget: row?.querySelector('.msg-content') }, message)) },
+        canDelete(message) && { separator: true },
+        canDelete(message) && { label: 'Delete', icon: 'pi pi-trash', class: 'menu-danger', command: () => remove(message) },
+    ].filter(Boolean);
+});
+
+function openMore(event, message) {
+    moreFor.value = message;
+    moreMenu.value.toggle(event);
+}
+
 function openReactions(event, message) {
     reactionTarget.value = message;
     reactionPop.value.toggle(event);
@@ -1143,8 +1134,7 @@ function remove(message) {
     confirm.require({
         message: 'This removes the message for everyone in the conversation.',
         header: 'Delete message',
-        icon: 'pi pi-trash',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: async () => {
             try {
@@ -1203,71 +1193,12 @@ function showDay(message, index, list) {
     return !sameDay(list[index - 1].created_at, message.created_at);
 }
 
-function channelIcon(type) {
-    if (type === 'dm') return 'pi pi-user';
-    if (type === 'attendance') return 'pi pi-clipboard';
-    if (type === 'private') return 'pi pi-lock';
+function dayName(iso) {
+    if (isToday(iso)) return 'Today';
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
 
-    return 'pi pi-hashtag';
-}
-
-function subtitle() {
-    if (isDm.value) return 'Only the two of you can read this conversation';
-    if (current.value?.topic) return current.value.topic;
-    if (current.value?.description) return current.value.description;
-
-    return 'Start the conversation';
-}
-
-async function saveChannel() {
-    savingChannel.value = true;
-    try {
-        await api.patch(`/workspaces/${slug}/channels/${props.channel}`, {
-            topic: channelForm.topic,
-            description: channelForm.description,
-        });
-        await office.refreshChannels();
-        toast.add({ severity: 'success', summary: 'Conversation updated', life: 2200 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Conversation', detail: errorText(error), life: 3000 });
-    } finally {
-        savingChannel.value = false;
-    }
-}
-
-async function saveMembers() {
-    savingMembers.value = true;
-    try {
-        const { data } = await api.put(`/workspaces/${slug}/channels/${props.channel}/members`, {
-            member_ids: memberIds.value,
-        });
-        memberIds.value = data.member_ids;
-        await Promise.all([office.refreshChannels(), office.refreshMembers()]);
-        toast.add({ severity: 'success', summary: 'Members updated', life: 2200 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Members', detail: errorText(error), life: 3000 });
-    } finally {
-        savingMembers.value = false;
-    }
-}
-
-async function savePosting() {
-    savingPosting.value = true;
-    try {
-        await api.put(`/workspaces/${slug}/channels/${props.channel}/posting`, postingForm);
-        await office.refreshChannels();
-        toast.add({ severity: 'success', summary: 'Who can send updated', life: 2200 });
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Who can send', detail: errorText(error), life: 3000 });
-    } finally {
-        savingPosting.value = false;
-    }
-}
-
-function openSearch() {
-    searchOpen.value = true;
-    searchQuery.value = '';
-    searchResults.value = [];
+    return sameDay(iso, yesterday) ? 'Yesterday' : formatDay(iso);
 }
 
 function startHuddle(kind = 'audio') {
@@ -1295,7 +1226,6 @@ async function highlightMessage(id) {
 }
 
 async function goToResult(result) {
-    searchOpen.value = false;
     const query = result.message.parent_ref
         ? { m: result.message.parent_ref, reply: result.message.ref }
         : { m: result.message.ref };
@@ -1398,8 +1328,8 @@ onBeforeUnmount(() => {
     clearTimeout(pollTimer);
     clearTimeout(keyRetry);
     clearTimeout(typingTimer);
-    clearTimeout(searchTimer);
     clearTimeout(focusTimer);
+    clearTimeout(stillTimer);
     arriveTimers.forEach((timer) => clearTimeout(timer));
     arriveTimers.clear();
     stopTyping();
@@ -1413,243 +1343,143 @@ onBeforeUnmount(() => {
 
 <template>
     <div class="chat" :class="{ 'with-thread': thread }">
-        <header class="chat-header">
-            <div class="chat-identity">
-                <PersonAvatar
-                    v-if="isDm"
-                    :person="current?.people?.[0]"
-                    :name="current?.label"
-                    size="large"
-                />
-                <span v-else class="chat-icon" :class="`type-${current?.type}`">
-                    <i :class="channelIcon(current?.type)" />
-                </span>
-                <div class="chat-copy">
-                    <div class="chat-title-line">
-                        <h1>{{ current?.label || props.channel }}</h1>
-                        <Tag v-if="current?.type === 'private'" value="Private" severity="secondary" />
-                        <Tag v-if="current?.type === 'attendance'" value="Private ledger" severity="warn" />
-                    </div>
-                    <p>{{ subtitle() }}</p>
-                </div>
-            </div>
+        <div class="chat-main">
+            <ChatHeader
+                v-if="current"
+                :channel="current"
+                :people="readers"
+                :call="channelCall"
+                :can-call="canHuddle"
+                :call-noun="callNoun"
+                :ai="aiReady || isTimesheets"
+                :ai-note="isTimesheets ? 'Added up, without AI' : aiBadgeLabel || ''"
+                :summing="channelSummaryBusy"
+                :thread-open="Boolean(thread)"
+                :has-thread="Boolean(thread || offeredThread)"
+                @call="startHuddle"
+                @summarize="askSummary()"
+                @search="searchOpen = true"
+                @details="detailsOpen = true"
+                @thread="toggleThread"
+            />
 
-            <div class="chat-tools">
-                <span v-if="aiBadgeLabel" class="ai-ready-badge chat-ai-badge">{{ aiBadgeLabel }}</span>
-                <Tag
-                    v-if="channelCall"
-                    severity="success"
-                    :value="`${isDm ? 'Call' : 'Huddle'} · ${channelCall.participants.length}`"
-                    class="huddle-tag"
-                />
-                <Button
-                    v-if="canHuddle"
-                    icon="pi pi-phone"
-                    text
-                    rounded
-                    :severity="channelCall ? 'success' : undefined"
-                    :aria-label="channelCall ? `Join the ${callNoun}` : `Start an audio ${callNoun}`"
-                    v-tooltip.bottom="channelCall ? `Join ${callNoun} · ${channelCall.participants.length} in` : `Start an audio ${callNoun}`"
-                    @click="startHuddle(channelCall?.kind || 'audio')"
-                />
-                <Button
-                    v-if="canHuddle"
-                    icon="pi pi-video"
-                    text
-                    rounded
-                    :aria-label="`Start a video ${callNoun}`"
-                    v-tooltip.bottom="`Start a video ${callNoun}`"
-                    @click="startHuddle('video')"
-                />
-                <Button
-                    v-if="aiReady || isTimesheets"
-                    icon="pi pi-sparkles"
-                    text
-                    rounded
-                    :loading="channelSummaryBusy"
-                    aria-label="Summarize"
-                    v-tooltip.bottom="isTimesheets ? 'Summarize · added up, without AI' : aiBadgeLabel || 'Summarize · on-device'"
-                    @click="askSummary()"
-                />
-                <Button icon="pi pi-search" text rounded aria-label="Search conversation" v-tooltip.bottom="'Search this conversation'" @click="openSearch" />
-                <Button icon="pi pi-info-circle" text rounded aria-label="Conversation details" v-tooltip.bottom="'Details'" @click="detailsOpen = true" />
-                <Tag
-                    v-if="office.workspace.plan === 'standard'"
-                    severity="secondary"
-                    :value="`${office.workspace.retention_days}-day history`"
-                    class="history-tag"
-                />
-                <Tag v-else severity="success" value="Forever archive" class="history-tag" />
-            </div>
-        </header>
-
-        <div class="chat-body">
-            <section ref="scroller" class="transcript" @scroll.passive="transcript.look">
-                <div class="transcript-inner">
-                    <div v-if="history.hasOlder && history.ready" class="history-edge">
-                        <Button v-if="history.olderFailed" label="Load earlier messages" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.roots.older()" />
-                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading earlier messages" />
-                    </div>
-
-                    <section
-                        v-if="channelSummaryBusy || channelSummary || timesheet"
-                        class="ai-summary-card channel-ai-summary"
-                        :class="{ collapsed: !channelSummaryOpen && (channelSummary || timesheet) }"
-                    >
-                        <header class="ai-summary-head">
-                            <div>
-                                <p class="card-kicker">{{ isTimesheets ? 'Hours' : 'On-device AI · Private' }}</p>
-                                <strong>{{ channelSummaryTitle }}</strong>
-                                <small v-if="channelSummaryNote" class="ai-summary-meta">{{ channelSummaryNote }}</small>
-                            </div>
-                            <div class="ai-summary-actions">
-                                <Button
-                                    v-if="!channelSummaryBusy"
-                                    icon="pi pi-calendar"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Choose another period"
-                                    v-tooltip.top="'Choose another period'"
-                                    @click="askSummary()"
-                                />
-                                <Button
-                                    v-if="channelSummary || timesheet"
-                                    :icon="channelSummaryOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Toggle summary"
-                                    @click="channelSummaryOpen = !channelSummaryOpen"
-                                />
-                                <Button
-                                    icon="pi pi-times"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Dismiss summary"
-                                    @click="dismissChannelSummary"
-                                />
-                            </div>
-                        </header>
-                        <p v-if="ai.modelState === 'downloading'" class="ai-summary-progress">
-                            {{ ai.downloadLabel }}
-                        </p>
-                        <p v-else-if="channelSummaryBusy && !channelSummary" class="ai-summary-progress">
-                            {{ isTimesheets ? 'Adding up the check-outs.' : 'Reading the messages.' }}
-                        </p>
-                        <div v-if="timesheet && channelSummaryOpen" class="ai-summary-body">
-                            <TimesheetSummary :sheet="timesheet" :attendance="`/w/${office.slug}/attendance`" />
+            <div class="chat-body">
+                <section ref="scroller" class="transcript" :class="{ moving }" @scroll.passive="onScroll">
+                    <div class="transcript-inner">
+                        <div v-if="history.hasOlder && history.ready" class="history-edge">
+                            <Button v-if="history.olderFailed" label="Load earlier messages" size="small" severity="secondary" @click="chat.roots.older()" />
+                            <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading earlier messages" />
                         </div>
-                        <div
-                            v-else-if="channelSummary && channelSummaryOpen"
-                            class="ai-summary-body"
-                            v-html="formatAiMarkdown(channelSummary)"
-                        />
-                    </section>
 
-                    <div v-if="!history.ready && !history.failed" class="message-skeletons">
-                        <Skeleton v-for="index in 5" :key="index" :height="index === 1 ? '4.2rem' : '3.2rem'" border-radius="16px" />
-                    </div>
-
-                    <div v-else-if="!history.ready" class="channel-empty" role="alert">
-                        <h2>This conversation did not load</h2>
-                        <p>Check your connection, then try again.</p>
-                        <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load().catch(() => {})" />
-                    </div>
-
-                    <div v-else-if="!messages.length && !pending.length" class="channel-empty">
-                        <span class="empty-mark" :class="`type-${current?.type}`"><i :class="channelIcon(current?.type)" /></span>
-                        <h2>{{ isDm ? `Say hi to ${current?.label}` : `Welcome to ${current?.label}` }}</h2>
-                        <p>{{ current?.description || 'This is the very beginning. Make it useful.' }}</p>
-                        <div v-if="canPost" class="prompt-chips">
-                            <button type="button" @click="prompt('Hey team, here is what I am working on today: ')">Share an update</button>
-                            <button type="button" @click="prompt('Quick question: ')">Ask a question</button>
-                            <button type="button" @click="prompt('👋 Hello!')">Say hello</button>
-                        </div>
-                    </div>
-
-                    <template v-for="(message, index) in messages" :key="message.id">
-                        <div v-if="showDay(message, index, messages)" class="day-divider">
-                            <span>{{ formatDay(message.created_at) }}</span>
-                        </div>
-                        <div v-if="message.id === unreadFrom" class="unread-divider" role="separator"><span>New</span></div>
-
-                        <div
-                            v-if="message.system_type === 'attendance'"
-                            class="system-row"
-                            :id="`msg-${message.id}`"
+                        <SummaryCard
+                            v-if="channelSummaryBusy || channelSummary || timesheet"
+                            v-model:open="channelSummaryOpen"
+                            :title="channelSummaryTitle"
+                            :icon="isTimesheets ? 'pi pi-clock' : undefined"
+                            :note="channelSummaryNote"
+                            :html="channelSummary ? formatAiMarkdown(channelSummary) : ''"
+                            :busy="channelSummaryBusy"
+                            :waiting="isTimesheets ? 'Adding up the check-outs.' : 'Reading the messages.'"
+                            :can-pick="!channelSummaryBusy"
+                            @pick="askSummary()"
+                            @close="dismissChannelSummary"
                         >
-                            <Message severity="secondary" :closable="false" icon="pi pi-stopwatch">
-                                {{ message.text }}
-                            </Message>
+                            <template v-if="timesheet" #default><TimesheetSummary :sheet="timesheet" :attendance="`/w/${office.slug}/attendance`" /></template>
+                        </SummaryCard>
+
+                        <!-- The shape of a conversation while there is none yet. -->
+                        <div v-if="!history.ready && !history.failed" class="ghosts" aria-hidden="true">
+                            <div v-for="(lines, index) in [[62], [88, 46], [38], [74, 80, 30], [54]]" :key="index">
+                                <i /><span><b />
+                                    <b v-for="(width, line) in lines" :key="line" :style="{ width: `${width}%` }" />
+                                </span>
+                            </div>
                         </div>
-                        <MessageRow
-                            v-else
-                            :message="message"
-                            :mine="message.user?.id === auth.user.id"
-                            :stacked="stacked(message, index, messages)"
-                            :focused="focusedId === message.id"
-                            :arriving="arriving.has(message.id)"
-                            :emoji-only="isEmojiOnly(message)"
-                            :can-post="canPost"
-                            :can-delete="canDelete(message)"
-                            :receipt="receipts[message.id]"
-                            :has-readers="listsReaders && message.user?.id === auth.user.id && !message.system_type"
-                            @readers="openReaders($event, message)"
-                            @react="react(message, $event)"
-                            @pick-reaction="openReactions($event, message)"
-                            @thread="openThread(message)"
-                            @copy="copyMessage(message)"
-                            @edit="startEdit(message)"
-                            @remove="remove(message)"
+
+                        <UiEmpty v-else-if="!history.ready" kind="state" icon="pi pi-exclamation-circle" title="This conversation did not load" role="alert">
+                            Check your connection, then try again.
+                            <template #action><Button label="Try again" severity="secondary" @click="load().catch(() => {})" /></template>
+                        </UiEmpty>
+
+                        <UiEmpty v-else-if="!messages.length && !pending.length" kind="state" icon="pi pi-comments" :title="isDm ? `No messages with ${current?.label} yet` : 'No messages yet'">
+                            {{ current?.description || (canPost ? 'Write the first one below.' : 'Nothing has been said here yet.') }}
+                            <template v-if="canPost" #action>
+                                <div class="starts">
+                                    <Button label="Share an update" size="small" severity="secondary" @click="prompt('Hey team, here is what I am working on today: ')" />
+                                    <Button label="Ask a question" size="small" severity="secondary" @click="prompt('Quick question: ')" />
+                                    <Button label="Say hello" size="small" severity="secondary" @click="prompt('Hello!')" />
+                                </div>
+                            </template>
+                        </UiEmpty>
+
+                        <template v-for="(message, index) in messages" :key="message.id">
+                            <div v-if="showDay(message, index, messages)" class="line-across day"><span>{{ dayName(message.created_at) }}</span></div>
+                            <div v-if="message.id === unreadFrom" class="line-across unread-divider" role="separator"><span>New</span></div>
+
+                            <p v-if="message.system_type === 'attendance'" :id="`msg-${message.id}`" class="system-row">
+                                <i class="pi pi-clock" aria-hidden="true" />{{ message.text }}
+                            </p>
+                            <MessageRow
+                                v-else
+                                :message="message"
+                                :stacked="message.id !== unreadFrom && stacked(message, index, messages)"
+                                :focused="focusedId === message.id"
+                                :arriving="arriving.has(message.id)"
+                                :emoji-only="isEmojiOnly(message)"
+                                :can-post="canPost"
+                                :open="toolsOf === message.id"
+                                :receipt="receipts[message.id]"
+                                :has-readers="listsReaders && message.user?.id === auth.user.id && !message.system_type"
+                                @readers="openReaders($event, message)"
+                                @react="react(message, $event); toolsOf = null"
+                                @pick-reaction="openReactions($event, message)"
+                                @thread="openThread(message)"
+                                @more="openMore($event, message)"
+                                @tap="toolsOf = toolsOf === message.id ? null : message.id"
+                            />
+                        </template>
+
+                        <div v-if="history.hasNewer" class="history-edge">
+                            <Button v-if="history.newerFailed" label="Load later messages" size="small" severity="secondary" @click="chat.roots.newer()" />
+                            <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later messages" />
+                        </div>
+
+                        <PendingMessage
+                            v-for="(item, index) in pending"
+                            :key="item.id"
+                            :item="item"
+                            :stacked="stackedPending(item, index, pending, messages.at(-1))"
+                            :emoji-only="isEmojiOnly(item)"
+                            @retry="retryMessage(item.id)"
+                            @discard="discardMessage(item)"
                         />
-                    </template>
-
-                    <div v-if="history.hasNewer" class="history-edge">
-                        <Button v-if="history.newerFailed" label="Load later messages" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.roots.newer()" />
-                        <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later messages" />
                     </div>
+                </section>
 
-                    <PendingMessage
-                        v-for="(item, index) in pending"
-                        :key="item.id"
-                        :item="item"
-                        :stacked="stackedPending(item, index, pending, messages.at(-1))"
-                        :emoji-only="isEmojiOnly(item)"
-                        @retry="retryMessage(item.id)"
-                        @discard="discardMessage(item)"
-                    />
-                </div>
+                <!-- Words that go on under the field lose their focus there. At the end there is nothing under it. -->
+                <GradualBlur v-if="!transcript.atEnd.value && !ui.still" height="56px" :strength="1.1" :layers="5" :z-index="4" />
 
                 <Transition name="jump">
-                    <Button
+                    <button
                         v-if="(!transcript.atEnd.value || history.hasNewer) && messages.length"
-                        icon="pi pi-arrow-down"
-                        rounded
+                        type="button"
                         class="jump-latest"
-                        :label="fresh ? `${fresh} new` : undefined"
                         :aria-label="fresh ? `Jump to latest, ${fresh} new` : 'Jump to latest'"
-                        v-tooltip.left="'Jump to latest'"
                         @click="jumpToLatest"
-                    />
+                    >
+                        <i class="pi pi-arrow-down" aria-hidden="true" />
+                        <span v-if="fresh"><UiCount :value="fresh" /> new</span>
+                    </button>
                 </Transition>
-            </section>
+            </div>
 
             <footer class="composer-dock">
-                <div v-if="typing && !thread" class="typing-line">
-                    <span class="typing-dots"><i /><i /><i /></span>
-                    <strong>{{ typing }}</strong> is typing…
-                </div>
                 <div v-if="editing" class="editing-line">
-                    <i class="pi pi-pencil" />
+                    <i class="pi pi-pencil" aria-hidden="true" />
                     <span>Editing a message</span>
-                    <Button label="Cancel" link size="small" @click="cancelEdit" />
+                    <button type="button" class="text-link" @click="cancelEdit">Cancel</button>
                 </div>
-                <p v-if="!canPost" class="composer-locked">
-                    <i class="pi pi-lock" />
-                    <span>{{ cannotPost }}</span>
-                </p>
+                <p v-if="!canPost" class="composer-locked"><i class="pi pi-lock" aria-hidden="true" /><span>{{ cannotPost }}</span></p>
                 <Composer
                     v-else
                     ref="composerRef"
@@ -1668,252 +1498,113 @@ onBeforeUnmount(() => {
                     @summarize="askSummary"
                     @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
                 />
+                <p v-if="typing && !thread" class="typing-line"><strong>{{ typing }}</strong> is typing</p>
             </footer>
+        </div>
 
-            <aside v-if="thread" class="thread-panel">
-                <header class="thread-head">
-                    <div>
-                        <p class="card-kicker">Thread</p>
-                        <h2>{{ current?.label || 'Conversation' }}</h2>
-                    </div>
-                    <div class="thread-head-actions">
-                        <Button
-                            v-if="replies.length >= 3"
-                            icon="pi pi-sparkles"
-                            text
-                            rounded
-                            size="small"
-                            :loading="threadSummaryBusy"
-                            :severity="showThreadSummaryCard ? 'secondary' : undefined"
-                            aria-label="Summarize thread"
-                            v-tooltip.bottom="aiBadgeLabel || (showThreadSummaryCard ? 'Refresh thread summary · on-device' : 'Summarize thread · on-device')"
-                            @click="summarizeThread({ force: !!threadSummary })"
-                        />
-                        <Button icon="pi pi-times" text rounded aria-label="Close thread" @click="closeThread" />
-                    </div>
-                </header>
-
-                <div ref="threadScroller" class="thread-scroll" @scroll.passive="threadScroll.look">
-                    <div class="thread-inner">
-                    <section
+        <ThreadPanel v-if="thread" :title="current?.label || 'Conversation'" @close="closeThread">
+            <div ref="threadScroller" class="thread-scroll" @scroll.passive="threadScroll.look">
+                <div class="thread-inner">
+                    <SummaryCard
                         v-if="showThreadSummaryCard"
-                        class="ai-summary-card thread-ai-summary"
-                        :class="{ collapsed: !threadSummaryOpen && threadSummary }"
-                    >
-                        <header class="ai-summary-head">
-                            <div>
-                                <p class="card-kicker">On-device AI · Private</p>
-                                <strong>Thread TL;DR</strong>
-                                <small v-if="threadSummary && !threadSummaryBusy" class="ai-summary-meta">
-                                    {{ threadSummaryFromCache ? 'Saved on this device' : 'Just generated' }}
-                                    · stays until a new reply
-                                </small>
-                            </div>
-                            <div class="ai-summary-actions">
-                                <Button
-                                    v-if="threadSummary && !threadSummaryBusy"
-                                    icon="pi pi-refresh"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Refresh thread summary"
-                                    v-tooltip.top="'Regenerate'"
-                                    @click="summarizeThread({ force: true })"
-                                />
-                                <Button
-                                    v-if="threadSummary"
-                                    :icon="threadSummaryOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Toggle thread summary"
-                                    @click="threadSummaryOpen = !threadSummaryOpen"
-                                />
-                                <Button
-                                    icon="pi pi-times"
-                                    text
-                                    rounded
-                                    size="small"
-                                    aria-label="Hide thread summary"
-                                    @click="dismissThreadSummary"
-                                />
-                            </div>
-                        </header>
-                        <p v-if="ai.modelState === 'downloading'" class="ai-summary-progress">
-                            {{ ai.downloadLabel }}
-                        </p>
-                        <p v-else-if="threadSummaryBusy && !threadSummary" class="ai-summary-progress">
-                            The thread notes will land in this card.
-                        </p>
-                        <div
-                            v-if="threadSummary && threadSummaryOpen"
-                            class="ai-summary-body"
-                            v-html="formatAiMarkdown(threadSummary)"
-                        />
-                    </section>
+                        v-model:open="threadSummaryOpen"
+                        class="thread-summary"
+                        title="This thread in short"
+                        :note="threadSummary && !threadSummaryBusy ? `${threadSummaryFromCache ? 'Saved on this device' : 'Just made'}. It stays until a new reply.` : ''"
+                        :html="threadSummary ? formatAiMarkdown(threadSummary) : ''"
+                        :busy="threadSummaryBusy"
+                        waiting="Reading the replies."
+                        :can-refresh="Boolean(threadSummary) && !threadSummaryBusy"
+                        @refresh="summarizeThread({ force: true })"
+                        @close="dismissThreadSummary"
+                    />
 
-                    <article class="thread-parent">
-                        <div class="thread-parent-head">
-                            <PersonAvatar :person="thread.user" color="#928875" />
-                            <div><strong>{{ thread.user?.name }}</strong><time>{{ formatClock(thread.created_at) }}</time></div>
-                        </div>
-                        <div class="thread-parent-body" :class="{ 'is-emoji-only': isEmojiOnly(thread) }">
-                            <PollCard v-if="ballotOf(thread)" :message="thread" :can-post="canPost" />
-                            <MessageBody v-else-if="thread.document" :node="thread.document" />
-                            <p v-else-if="thread.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
-                            <MessageAttachments
-                                v-if="thread.attachments?.length"
-                                :items="thread.attachments"
-                                :mine="thread.user?.id === auth.user.id"
-                            />
-                        </div>
-                        <div v-if="thread.reactions?.length" class="msg-foot">
-                            <button
-                                v-for="reaction in thread.reactions"
-                                :key="reaction.emoji"
-                                type="button"
-                                class="reaction"
-                                :class="{ mine: reaction.mine }"
-                                @click="react(thread, reaction.emoji)"
-                            >
-                                {{ reaction.emoji }} <span>{{ reaction.count }}</span>
-                            </button>
-                        </div>
-                    </article>
+                    <MessageRow
+                        :id="`thread-${thread.id}`"
+                        :message="thread"
+                        :emoji-only="isEmojiOnly(thread)"
+                        :can-post="canPost"
+                        :open="toolsOf === `parent-${thread.id}`"
+                        reply
+                        @react="react(thread, $event); toolsOf = null"
+                        @pick-reaction="openReactions($event, thread)"
+                        @more="openMore($event, thread)"
+                        @tap="toolsOf = toolsOf === `parent-${thread.id}` ? null : `parent-${thread.id}`"
+                    />
 
-                    <p v-if="threadHistory && !threadHistory.ready && !threadHistory.failed" class="thread-empty">Loading replies…</p>
+                    <p v-if="threadHistory && !threadHistory.ready && !threadHistory.failed" class="thread-empty" role="status">Loading replies…</p>
                     <div v-else-if="threadHistory?.failed && !replies.length" class="thread-empty" role="alert">
                         <p>The replies did not load.</p>
-                        <Button label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="openThread(thread, { history: 'replace' })" />
+                        <Button label="Try again" size="small" severity="secondary" @click="openThread(thread, { history: 'replace' })" />
                     </div>
                     <p v-else-if="!replies.length && !pendingReplies.length" class="thread-empty">No replies yet.</p>
-                    <div v-else class="thread-replies-row">
-                        <div class="thread-replies-label">
-                            <span>{{ replyCount }} {{ replyCount === 1 ? 'reply' : 'replies' }}</span>
-                        </div>
-                        <button
-                            v-if="showThreadSummarizeCta"
-                            type="button"
-                            class="thread-summarize-cta"
-                            @click="summarizeThread()"
-                        >
-                            <i :class="threadSummaryHidden && threadSummary ? 'pi pi-eye' : 'pi pi-sparkles'" />
-                            {{ threadSummaryHidden && threadSummary ? 'Show summary' : 'Summarize thread' }}
-                        </button>
+                    <div v-else class="thread-count">
+                        <span><UiCount :value="replyCount" /> {{ replyCount === 1 ? 'reply' : 'replies' }}</span>
+                        <button v-if="showThreadSummarizeCta" type="button" class="text-link" @click="summarizeThread()">{{ threadSummaryHidden && threadSummary ? 'Show summary' : 'Summarize' }}</button>
                     </div>
 
                     <div v-if="threadHistory?.hasOlder" class="history-edge">
-                        <Button v-if="threadHistory.olderFailed" label="Load earlier replies" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.state.thread.timeline.older()" />
+                        <Button v-if="threadHistory.olderFailed" label="Load earlier replies" size="small" severity="secondary" @click="chat.state.thread.timeline.older()" />
                         <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading earlier replies" />
                     </div>
 
-                    <article
-                        v-for="reply in replies"
-                        :id="`msg-${reply.id}`"
-                        :key="reply.id"
-                        class="thread-reply"
-                        :class="{
-                            mine: reply.user?.id === auth.user.id,
-                            deleted: reply.deleted,
-                            focused: focusedId === reply.id,
-                            arriving: arriving.has(reply.id),
-                        }"
-                    >
-                        <PersonAvatar :person="reply.user" color="#928875" />
-                        <div>
-                            <div class="thread-reply-head">
-                                <strong>{{ reply.user?.id === auth.user.id ? 'You' : reply.user?.name }}</strong>
-                                <time>{{ formatClock(reply.created_at) }}</time>
-                            </div>
-                            <div class="thread-reply-body" :class="{ 'is-emoji-only': isEmojiOnly(reply) }">
-                                <p v-if="reply.deleted" class="deleted-copy">This reply was deleted.</p>
-                                <template v-else>
-                                    <MessageBody v-if="reply.document" :node="reply.document" />
-                                    <p v-else-if="reply.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
-                                    <MessageAttachments
-                                        v-if="reply.attachments?.length"
-                                        :items="reply.attachments"
-                                        :mine="reply.user?.id === auth.user.id"
-                                    />
-                                </template>
-                                <div v-if="!reply.deleted" class="msg-tools thread-tools">
-                                    <Button 
-                                        icon="pi pi-face-smile"
-                                        text
-                                        rounded
-                                        size="small"
-                                        severity="secondary"
-                                        aria-label="React"
-                                        @click="openReactions($event, reply)"
-                                    />
-                                    <Button
-                                        v-if="canDelete(reply)"
-                                        icon="pi pi-trash"
-                                        text
-                                        rounded
-                                        size="small"
-                                        severity="danger"
-                                        aria-label="Delete reply"
-                                        @click="remove(reply)"
-                                    />
-                                </div>
-                            </div>
-                            <div v-if="reply.reactions?.length" class="msg-foot">
-                                <button
-                                    v-for="reaction in reply.reactions"
-                                    :key="reaction.emoji"
-                                    type="button"
-                                    class="reaction"
-                                    :class="{ mine: reaction.mine }"
-                                    @click="react(reply, reaction.emoji)"
-                                >
-                                    {{ reaction.emoji }} <span>{{ reaction.count }}</span>
-                                </button>
-                            </div>
-                        </div>
-                    </article>
+                    <MessageRow
+                        v-for="(message, index) in replies"
+                        :key="message.id"
+                        :message="message"
+                        :stacked="stacked(message, index, replies)"
+                        :focused="focusedId === message.id"
+                        :arriving="arriving.has(message.id)"
+                        :emoji-only="isEmojiOnly(message)"
+                        :can-post="canPost"
+                        :open="toolsOf === message.id"
+                        reply
+                        @react="react(message, $event); toolsOf = null"
+                        @pick-reaction="openReactions($event, message)"
+                        @more="openMore($event, message)"
+                        @tap="toolsOf = toolsOf === message.id ? null : message.id"
+                    />
+
                     <div v-if="threadHistory?.hasNewer" class="history-edge">
-                        <Button v-if="threadHistory.newerFailed" label="Load later replies" icon="pi pi-refresh" size="small" severity="secondary" outlined @click="chat.state.thread.timeline.newer()" />
+                        <Button v-if="threadHistory.newerFailed" label="Load later replies" size="small" severity="secondary" @click="chat.state.thread.timeline.newer()" />
                         <i v-else class="pi pi-spin pi-spinner" role="status" aria-label="Loading later replies" />
                     </div>
 
                     <PendingMessage
-                        v-for="item in pendingReplies"
+                        v-for="(item, index) in pendingReplies"
                         :key="item.id"
                         :item="item"
+                        narrow
+                        :stacked="stackedPending(item, index, pendingReplies, replies.at(-1))"
                         :emoji-only="isEmojiOnly(item)"
                         @retry="retryMessage(item.id)"
                         @discard="discardMessage(item)"
                     />
-                    </div>
                 </div>
+            </div>
 
-                <footer class="thread-composer">
-                    <div v-if="typing" class="typing-line">
-                        <span class="typing-dots"><i /><i /><i /></span>
-                        <strong>{{ typing }}</strong> is typing…
-                    </div>
-                    <p v-if="!canPost" class="composer-locked">
-                        <i class="pi pi-lock" />
-                        <span>{{ cannotPost }}</span>
-                    </p>
-                    <Composer
-                        v-else
-                        ref="threadComposerRef"
-                        :key="`reply-${thread.id}`"
-                        placeholder="Reply…"
-                        submit-label="Reply"
-                        :members="mentionPeople"
-                        :channel="props.channel"
-                        :draft-key="`reply-${office.slug}-${thread.id}`"
-                        :context-messages="threadContextMessages"
-                        @send="sendReply"
-                        @summarize="summarizeThread()"
-                        @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
-                    />
-                </footer>
-            </aside>
-        </div>
+            <template #composer>
+                <p v-if="!canPost" class="composer-locked"><i class="pi pi-lock" aria-hidden="true" /><span>{{ cannotPost }}</span></p>
+                <Composer
+                    v-else
+                    ref="threadComposerRef"
+                    :key="`reply-${thread.id}`"
+                    placeholder="Reply"
+                    submit-label="Reply"
+                    compact
+                    :members="mentionPeople"
+                    :channel="props.channel"
+                    :draft-key="`reply-${office.slug}-${thread.id}`"
+                    :context-messages="threadContextMessages"
+                    @send="sendReply"
+                    @summarize="summarizeThread()"
+                    @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
+                />
+                <p v-if="typing" class="typing-line"><strong>{{ typing }}</strong> is typing</p>
+            </template>
+        </ThreadPanel>
+
+        <Menu ref="moreMenu" :model="moreItems" popup />
 
         <Popover ref="reactionPop">
             <EmojiPicker for-reactions @select="pickReaction" />
@@ -1924,181 +1615,294 @@ onBeforeUnmount(() => {
         </Popover>
 
         <PollComposer v-model:visible="pollOpen" :channel="current?.label" @send="post" />
-
-        <Drawer v-model:visible="detailsOpen" position="right" class="details-drawer">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-info-circle" /></span>
-                    <div><strong>Conversation details</strong><small>Context, people, and history.</small></div>
-                </div>
-            </template>
-
-            <div v-if="current" class="details-body">
-                <section class="details-hero">
-                    <span class="empty-mark small" :class="`type-${current.type}`"><i :class="channelIcon(current.type)" /></span>
-                    <div>
-                        <h2>{{ current.label }}</h2>
-                        <p>{{ current.type === 'attendance' ? 'Private attendance ledger' : current.type === 'dm' ? 'Direct message' : `${current.type} channel` }}</p>
-                    </div>
-                </section>
-
-                <section v-if="canPost" class="detail-section">
-                    <header><span>About</span></header>
-                    <FloatLabel variant="on">
-                        <InputText id="detail-topic" v-model="channelForm.topic" fluid />
-                        <label for="detail-topic">Topic</label>
-                    </FloatLabel>
-                    <FloatLabel variant="on">
-                        <Textarea id="detail-description" v-model="channelForm.description" rows="3" auto-resize fluid />
-                        <label for="detail-description">Description</label>
-                    </FloatLabel>
-                    <Button label="Save details" icon="pi pi-check" size="small" :loading="savingChannel" @click="saveChannel" />
-                </section>
-
-                <section v-else-if="current.topic || current.description" class="detail-section">
-                    <header><span>About</span></header>
-                    <p v-if="current.topic">{{ current.topic }}</p>
-                    <p v-if="current.description" class="fine">{{ current.description }}</p>
-                </section>
-
-                <section class="detail-section">
-                    <header>
-                        <span>Members · {{ channelMembers.length }}</span>
-                        <Tag v-if="current.type === 'public'" value="Everyone" severity="secondary" />
-                    </header>
-                    <ul class="member-list">
-                        <li v-for="person in channelMembers" :key="person.id">
-                            <span class="presence-avatar" :class="{ online: person.online }">
-                                <PersonAvatar :person="person" />
-                            </span>
-                            <span><strong>{{ person.name }}</strong><small>{{ person.title || person.email }}</small></span>
-                            <Tag :value="person.role" severity="secondary" />
-                        </li>
-                    </ul>
-
-                    <template v-if="canManageMembers">
-                        <p class="fine">Add or remove the people who can read this conversation.</p>
-                        <MultiSelect
-                            v-model="memberIds"
-                            :options="office.members"
-                            option-label="name"
-                            option-value="id"
-                            display="chip"
-                            filter
-                            placeholder="Choose members"
-                            fluid
-                        >
-                            <template #option="slotProps">
-                                <div class="select-person">
-                                    <PersonAvatar :person="slotProps.option" />
-                                    <span>{{ slotProps.option.name }}</span>
-                                </div>
-                            </template>
-                        </MultiSelect>
-                        <Button label="Update members" icon="pi pi-users" size="small" :loading="savingMembers" @click="saveMembers" />
-                    </template>
-                </section>
-
-                <section v-if="canChoosePosters" class="detail-section">
-                    <header><span>Sending</span></header>
-                    <ChannelPosting
-                        v-model:posting="postingForm.posting"
-                        v-model:poster-ids="postingForm.poster_ids"
-                        :people="savedMembers"
-                        :disabled="savingPosting"
-                    />
-                    <Button label="Save who can send" icon="pi pi-check" size="small" :loading="savingPosting" @click="savePosting" />
-                </section>
-
-                <section class="detail-section">
-                    <header><span>History</span></header>
-                    <div class="history-note">
-                        <i :class="office.workspace.plan === 'archive' ? 'pi pi-verified' : 'pi pi-history'" />
-                        <div>
-                            <strong>{{ office.workspace.plan === 'archive' ? 'Kept forever' : `${office.workspace.retention_days}-day history` }}</strong>
-                            <p>{{ office.workspace.plan === 'archive' ? 'Every message stays in this workspace.' : `Older messages are pruned automatically.${office.manages ? ' Upgrade to keep everything.' : ''}` }}</p>
-                        </div>
-                    </div>
-                    <Button
-                        v-if="office.isOwner && office.workspace.plan !== 'archive'"
-                        label="Keep history forever"
-                        icon="pi pi-sparkles"
-                        size="small"
-                        severity="secondary"
-                        outlined
-                        @click="router.push(`/w/${office.slug}/billing`)"
-                    />
-                </section>
-            </div>
-        </Drawer>
-
+        <ChannelDetails v-model:visible="detailsOpen" :channel="current" :can-post="canPost" :files="files" />
+        <ConversationSearch v-model:visible="searchOpen" :channel="props.channel" @open="goToResult" />
         <SummaryPick v-if="current" v-model:visible="summaryPick" :label="current.label" :today="recapToday()" :has-new="Boolean(newFrom)" :newest="newestDay" :things="isTimesheets ? 'check-outs' : 'messages'" :note="isTimesheets ? 'Adds up the hours people worked' : 'It is made on this device and sent nowhere'" @pick="summarizeChannel" />
-
-        <Dialog v-model:visible="downloadConfirm" modal :style="{ width: '28rem' }" class="smack-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-download" /></span>
-                    <div><strong>Download Offline AI</strong><small>One-time setup · stays on this device</small></div>
-                </div>
-            </template>
-            <div class="ai-download-dialog">
-                <p>
-                    Download Offline AI ({{ ai.modelSizeHint }})? Downloads once to this device so you can
-                    rewrite, draft, and summarize E2E messages privately offline. If the full model cannot
-                    run here, a smaller one is used automatically.
-                </p>
-                <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-                    <div class="ai-download-copy">
-                        <i class="pi pi-cloud-download" />
-                        <span>{{ ai.downloadLabel }}</span>
-                    </div>
-                    <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
-                </div>
-                <div class="link-actions">
-                    <Button label="Not now" text severity="secondary" size="small" :disabled="downloadBusy" @click="cancelDownload" />
-                    <Button
-                        label="Download Once & Enable"
-                        icon="pi pi-download"
-                        size="small"
-                        :loading="downloadBusy"
-                        :disabled="ai.modelState === 'downloading'"
-                        @click="confirmDownload"
-                    />
-                </div>
-            </div>
-        </Dialog>
-
-        <Dialog v-model:visible="searchOpen" modal :style="{ width: '36rem' }" class="smack-dialog search-dialog">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-search" /></span>
-                    <div><strong>Search this conversation</strong><small>Find a decision, a link, or a detail.</small></div>
-                </div>
-            </template>
-            <div class="conversation-search">
-                <IconField>
-                    <InputIcon class="pi pi-search" />
-                    <InputText v-model="searchQuery" placeholder="Search messages in this conversation…" fluid autofocus />
-                </IconField>
-                <span v-if="searchBusy" class="search-status"><i class="pi pi-spin pi-spinner" /> Searching…</span>
-                <div v-if="searchResults.length" class="search-results">
-                    <button v-for="result in searchResults" :key="result.message.id" type="button" class="search-result" @click="goToResult(result)">
-                        <span class="search-result-head">
-                            <strong>{{ result.message.user?.name }}</strong>
-                            <time>{{ formatDay(result.message.created_at) }} · {{ formatClock(result.message.created_at) }}</time>
-                        </span>
-                        <span class="search-result-body">{{ result.snippet }}</span>
-                    </button>
-                </div>
-                <div v-else-if="searchQuery.length >= 2 && !searchBusy" class="search-empty">
-                    <i class="pi pi-search" />
-                    <p>No messages matched “{{ searchQuery }}”.</p>
-                </div>
-                <div v-else-if="searchQuery.length < 2" class="search-empty">
-                    <i class="pi pi-comments" />
-                    <p>Type at least two characters to search this conversation.</p>
-                </div>
-            </div>
-        </Dialog>
+        <AiDownloadDialog v-model:visible="downloadConfirm" :busy="downloadBusy" @confirm="confirmDownload" @cancel="cancelDownload" />
     </div>
 </template>
+
+<style scoped>
+.chat {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.chat-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.chat-body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* A short conversation stands at the bottom, over the field. */
+.transcript {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    /* A message that is pulled aside does not make the page wider. */
+    overflow: hidden auto;
+    overflow-anchor: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.transcript-inner {
+    flex: none;
+    margin-top: auto;
+    padding: 12px 0 10px;
+}
+
+.transcript-inner:has(> .empty-state) { margin-block: auto; }
+
+.history-edge {
+    display: grid;
+    place-items: center;
+    min-height: 32px;
+    margin: 4px 0;
+    color: var(--muted);
+}
+
+/* The day, and where reading stopped: a hairline with the word in the middle. */
+.line-across {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px var(--edge);
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+    pointer-events: none;
+}
+
+.line-across::before,
+.line-across::after {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--line));
+    content: "";
+}
+
+.line-across::after { transform: scaleX(-1); }
+
+.unread-divider { color: var(--primary); }
+
+.unread-divider::before,
+.unread-divider::after { background: var(--primary); }
+
+/* While someone scrolls, the day they are in stays at the top, without its line. It goes when they stop. */
+@supports (container-type: scroll-state) {
+    .day {
+        position: sticky;
+        top: 4px;
+        z-index: 5;
+        container-type: scroll-state;
+    }
+
+    .day span { transition: opacity var(--motion-base) ease; }
+
+    @container scroll-state(stuck: top) {
+        .day::before,
+        .day::after { opacity: 0; }
+
+        .day span {
+            margin: -4px;
+            padding: 3px 10px;
+            border: 0;
+            border-radius: 14px;
+            background: var(--glass);
+            box-shadow: var(--float);
+            backdrop-filter: blur(14px) saturate(1.6);
+        }
+
+        .transcript:not(.moving) .day span { opacity: 0; }
+    }
+}
+
+.system-row {
+    display: flex;
+    gap: 12px;
+    padding: 6px var(--edge);
+    color: var(--muted);
+    line-height: 1.55;
+}
+
+.system-row .pi {
+    width: 34px;
+    padding-left: 9px;
+    line-height: 20px;
+}
+
+.ghosts > div {
+    display: flex;
+    gap: 12px;
+    padding: 8px var(--edge);
+    animation: ghost 1.6s ease-in-out infinite;
+}
+
+.ghosts i {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 36%;
+    background: var(--surface-3);
+}
+
+.ghosts span {
+    display: grid;
+    flex: 1;
+    gap: 9px;
+    max-width: 620px;
+    padding-top: 4px;
+}
+
+.ghosts b {
+    height: 11px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-3);
+}
+
+.ghosts b:first-child { width: 110px; }
+
+@keyframes ghost {
+    50% { opacity: 0.5; }
+}
+
+.starts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.jump-latest {
+    position: absolute;
+    right: var(--edge);
+    bottom: 10px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: center;
+    min-width: 38px;
+    height: 38px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 19px;
+    background: var(--glass);
+    backdrop-filter: blur(14px) saturate(1.6);
+    box-shadow: var(--float);
+    color: var(--ink);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.jump-latest:hover { background: var(--surface); }
+.jump-latest span { color: var(--primary); }
+
+.jump-enter-active,
+.jump-leave-active { transition: opacity var(--motion-fast) ease, scale var(--motion-base) var(--curve-spring); }
+.jump-enter-from,
+.jump-leave-to { opacity: 0; scale: 0.7; }
+
+.composer-dock {
+    position: relative;
+    flex: none;
+    padding: 0 var(--edge) 20px;
+}
+
+/* In the room under the field, so that nothing moves when someone begins to type. */
+.typing-line {
+    position: absolute;
+    right: var(--edge);
+    bottom: 1px;
+    left: calc(var(--edge) + 1px);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.typing-line strong { color: var(--text); font-weight: 500; }
+
+.editing-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 8px;
+    color: var(--muted);
+}
+
+.editing-line button { margin-left: auto; }
+
+.composer-locked {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    color: var(--muted);
+}
+
+.thread-scroll {
+    position: relative;
+    min-width: 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.thread-inner { padding: 8px 0 14px; }
+.thread-summary { margin-inline: 12px; }
+
+.thread-count {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 18px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.thread-count::after {
+    flex: 1;
+    order: 1;
+    height: 1px;
+    background: var(--line);
+    content: "";
+}
+
+.thread-count button { order: 2; }
+
+.thread-empty {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    padding: 8px 18px;
+    color: var(--muted);
+}
+
+@media (max-width: 1080px) {
+    .with-thread .composer-dock { display: none; }
+    .composer-dock { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+}
+
+.reduce-motion .ghosts > div { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ghosts > div { animation: none; } }
+</style>

@@ -5,6 +5,7 @@ import { forgetOutbox } from '@/outbox';
 import { clearFeedPictures } from '@/feedFiles';
 import { clearAttachmentCache } from '@/lib/attachments';
 import { sendFromPlace } from '@/lib/place';
+import { WELCOME } from '@/lib/welcome';
 import { disablePush } from '@/push';
 
 export const useAuthStore = defineStore('auth', {
@@ -83,6 +84,11 @@ export const useAuthStore = defineStore('auth', {
             this.user = data.user;
 
             return data.user;
+        },
+        /** The welcome of this version was closed. When the server does not hear it, it comes once more on the next visit. */
+        sawWelcome() {
+            this.user.welcome_seen = WELCOME;
+            api.patch('/me', { welcome_seen: WELCOME }).catch(() => {});
         },
         async updateAvatar(file) {
             const body = new FormData();

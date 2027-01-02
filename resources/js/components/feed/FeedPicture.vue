@@ -65,3 +65,24 @@ watch(() => props.file.ref, () => { if (src.value) load(); });
         <i v-else-if="failed" class="pi pi-image" aria-hidden="true" />
     </span>
 </template>
+
+<style scoped>
+.feed-picture {
+    display: grid;
+    /* The frame is the size, not the picture: a tall one would push its row out of it and be cut at the foot. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--surface-3);
+    color: var(--faint);
+}
+
+img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+</style>

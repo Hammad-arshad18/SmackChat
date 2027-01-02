@@ -29,7 +29,7 @@ const groups = computed(() => {
         <section v-for="group in groups" :key="group.key">
             <h3>{{ group.label }} <span>{{ group.people.length }}</span></h3>
             <ul>
-                <li v-for="person in group.people" :key="person.id">
+                <li v-for="person in group.people" :key="person.id" class="who">
                     <PersonAvatar :person="person" />
                     <span>{{ person.name }}</span>
                 </li>
@@ -38,3 +38,40 @@ const groups = computed(() => {
         <p v-if="!groups.length" class="fine">Read receipts are off.</p>
     </div>
 </template>
+
+<style scoped>
+.readers {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    width: min(16rem, 72vw);
+    max-height: min(20rem, 50vh);
+    overflow-y: auto;
+    outline: none;
+}
+
+h3 {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+}
+
+ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+</style>

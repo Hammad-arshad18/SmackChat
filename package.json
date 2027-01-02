@@ -16,6 +16,7 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
+        "@fontsource-variable/geist": "^6.0.2",
         "@huggingface/transformers": "^4.3.2",
         "@primeuix/themes": "^2.0.3",
         "@tesseract.js-data/eng": "^1.0.0",
@@ -30,9 +31,9 @@
         "ably": "^2.30.0",
         "dynaura": "^0.2.2",
         "heic-to": "^1.6.7",
+        "motion-v": "^2.15.0",
         "pdfjs-dist": "^6.5.438",
         "pinia": "^4.1.0",
-        "primeicons": "^8.0.2",
         "primevue": "^5.0.4",
         "tesseract.js": "^7.0.0",
         "tesseract.js-core": "^7.0.0",

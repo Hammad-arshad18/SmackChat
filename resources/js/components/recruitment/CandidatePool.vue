@@ -1,88 +1,74 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue';
-import api, { errorText } from '@/api';
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import CandidatePeek from '@/components/recruitment/CandidatePeek.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiPick from '@/components/ui/UiPick.vue';
+import UiRecords from '@/components/ui/UiRecords.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiState from '@/components/ui/UiState.vue';
+import { shortDay } from '@/lib/employees';
 import { SOURCES, sourceLabel, stageOf } from '@/lib/recruitment';
-import { useRecruitmentRefresh } from '@/recruitment';
+import { toneOf, useRecords } from '@/records';
 import { useOfficeStore } from '@/stores/office';
+import { openBeside } from '@/page';
 
-/** Everyone the company considered or considers, whichever opening it was for. */
+/** Everyone the company considered or considers, whichever opening it was for, with the one that is open beside them. */
 const office = useOfficeStore();
-const data = ref(null);
-const failed = ref('');
-const words = ref('');
+const route = useRoute();
+const router = useRouter();
 const source = ref(null);
-const page = ref(1);
-const pages = computed(() => Math.max(1, Math.ceil((data.value?.total || 0) / (data.value?.per_page || 1))));
+const sources = [{ value: null, label: 'Any source' }, ...SOURCES];
+const list = useRecords('smack-recruitment', { path: () => `/workspaces/${office.slug}/recruitment/candidates`, params: () => ({ source: source.value || undefined }), key: 'candidates' });
+const empty = computed(() => (list.words || source.value ? 'No candidates match.' : 'Nobody is in the pool yet. Add a candidate, or drop a batch of CVs.'));
 
-useRecruitmentRefresh(load);
-let typing = null;
-watch(words, () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => turn(1), 250);
-});
-watch(source, () => {
-    if (data.value) data.value = { ...data.value, candidates: null };
-    turn(1);
-});
-function turn(to) {
-    page.value = to;
-
-    return load();
-}
-const panel = ref(null);
-async function leaf(to) {
-    await turn(to);
-    await nextTick();
-    panel.value?.scrollIntoView({ block: 'start' });
-}
-let asked = 0;
-async function load() {
-    const mine = ++asked;
-    try {
-        const { data: answer } = await api.get(`/workspaces/${office.slug}/recruitment/candidates`, { params: { q: words.value.trim() || undefined, source: source.value || undefined, page: page.value } });
-        if (mine !== asked) return true;
-        data.value = answer;
-        failed.value = '';
-
-        return true;
-    } catch (error) {
-        if (mine === asked && !data.value?.candidates) failed.value = errorText(error);
-
-        return false;
-    }
-}
-const detail = (row) => [row.headline, row.location, sourceLabel(row.source)].filter(Boolean).join(' · ');
+const opened = computed(() => route.query.candidate || null);
+const open = (ref) => openBeside(router, route, 'candidate', ref);
 </script>
 
 <template>
-    <section ref="panel" class="panel asset-panel">
-        <div class="asset-filters">
-            <Select v-model="source" :options="SOURCES" option-label="label" option-value="value" show-clear placeholder="Any source" aria-label="Where candidates came from" class="recruit-source" />
-            <InputText v-model="words" class="asset-search" type="search" placeholder="Name, email, title or place" aria-label="Search candidates" maxlength="120" />
-        </div>
-        <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!data?.candidates" height="10rem" border-radius="14px" />
-        <ul v-else-if="data.candidates.length" class="asset-list">
-            <li v-for="row in data.candidates" :key="row.ref">
-                <RouterLink :to="`/w/${office.slug}/recruitment/candidates/${row.ref}`" class="asset-line">
-                    <PersonAvatar :name="row.name" />
-                    <div class="setting-copy">
-                        <strong>{{ row.name }}</strong>
-                        <small v-if="detail(row)">{{ detail(row) }}</small>
-                        <small v-if="!row.has_cv" class="asset-problem">No CV yet</small>
-                    </div>
-                    <span class="asset-state recruit-applied">
-                        <span v-for="application in row.applications" :key="application.ref"><Tag :value="stageOf(application.stage).label" :severity="stageOf(application.stage).severity" /><small>{{ application.opening.title }}</small></span>
-                        <small v-if="!row.applications.length">In the pool</small>
-                    </span>
-                </RouterLink>
-            </li>
-        </ul>
-        <div v-else class="empty-mini"><i class="pi pi-users" /><p>{{ words || source ? 'No candidates match.' : 'Nobody is in the pool yet. Add a candidate, or drop a batch of CVs.' }}</p></div>
-        <div v-if="pages > 1" class="asset-pages">
-            <Button icon="pi pi-chevron-left" text rounded aria-label="Previous page" :disabled="page <= 1" @click="leaf(page - 1)" />
-            <span class="fine">Page {{ page }} of {{ pages }}</span>
-            <Button icon="pi pi-chevron-right" text rounded aria-label="Next page" :disabled="page >= pages" @click="leaf(page + 1)" />
-        </div>
-    </section>
+    <UiSplit>
+        <UiBar><slot /><template #end><slot name="end" /></template></UiBar>
+        <UiBar>
+            <UiSearch v-model="list.words" placeholder="Name, email, title or place" />
+            <UiPick v-model="source" label="Source" :options="sources" />
+            <span v-if="list.rows" class="count-note">{{ list.total === 1 ? '1 candidate' : `${list.total} candidates` }}</span>
+        </UiBar>
+        <UiRecords v-slot="{ sortable }" :list="list" :opened="opened" icon="pi pi-users" :empty="empty" :min-width="opened ? '560px' : '760px'" @open="(row) => open(row.ref)">
+            <Column field="name" header="Name" :sortable="sortable" class="wide-cell">
+                <template #body="{ data }"><button type="button" class="who" :aria-label="`Open ${data.name}`" @click.stop="open(data.ref)"><PersonAvatar :name="data.name" /><span class="two-lines"><strong>{{ data.name }}</strong><small v-if="data.headline">{{ data.headline }}</small></span></button></template>
+            </Column>
+            <Column header="Considered for">
+                <template #body="{ data }">
+                    <span v-for="application in data.applications" :key="application.ref" class="considered"><UiState :tone="toneOf(stageOf(application.stage).severity)">{{ stageOf(application.stage).label }}</UiState><small>{{ application.opening.title }}</small></span>
+                    <span v-if="!data.applications.length" class="muted">In the pool</span>
+                </template>
+            </Column>
+            <Column v-if="!opened" field="location" header="Lives in" :sortable="sortable" />
+            <Column v-if="!opened" field="source" header="Source" :sortable="sortable"><template #body="{ data }">{{ sourceLabel(data.source) }}</template></Column>
+            <Column field="has_cv" header="CV" :sortable="sortable" class="nowrap"><template #body="{ data }"><UiState v-if="!data.has_cv" tone="warn">No CV yet</UiState><template v-else>Yes</template></template></Column>
+            <Column v-if="!opened" field="added_at" header="Added" :sortable="sortable" class="num nowrap" header-class="num"><template #body="{ data }">{{ shortDay(data.added_at?.slice(0, 10)) }}</template></Column>
+        </UiRecords>
+
+        <template v-if="opened" #peek><CandidatePeek :key="opened" :candidate="opened" @close="open()" @changed="list.load()" /></template>
+    </UiSplit>
 </template>
+
+<style scoped>
+.considered {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.considered small {
+    overflow: hidden;
+    max-width: 200px;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.considered .state { flex: none; }
+</style>

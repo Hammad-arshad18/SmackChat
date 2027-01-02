@@ -96,6 +96,22 @@ class RealtimeEventsTest extends TestCase
         $this->actingAs($this->worker)->patchJson('/api/me', ['menu' => null])->assertOk()->assertJsonPath('user.menu', null);
     }
 
+    public function test_everyone_is_welcomed_once_and_nobody_else_hears_it(): void
+    {
+        $this->assertStringContainsString('WELCOME = '.User::WELCOME.';', file_get_contents(resource_path('js/lib/welcome.js')));
+        $this->actingAs($this->worker)->getJson('/api/me')->assertJsonPath('user.welcome_seen', 0);
+
+        $this->bag->events = [];
+        $this->patchJson('/api/me', ['welcome_seen' => User::WELCOME])->assertOk()->assertJsonPath('user.welcome_seen', User::WELCOME);
+        $this->assertSame([], $this->bag->events);
+        $this->getJson('/api/me')->assertJsonPath('user.welcome_seen', User::WELCOME);
+        $this->actingAs($this->owner)->getJson('/api/me')->assertJsonPath('user.welcome_seen', 0);
+
+        foreach ([0, User::WELCOME + 1, 'yes'] as $wrong) {
+            $this->patchJson('/api/me', ['welcome_seen' => $wrong])->assertUnprocessable();
+        }
+    }
+
     public function test_a_new_device_asks_for_keys_and_shared_keys_are_announced(): void
     {
         $this->bag->events = [];

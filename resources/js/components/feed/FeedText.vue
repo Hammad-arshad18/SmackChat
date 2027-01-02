@@ -13,3 +13,16 @@ const parts = computed(() => textParts(props.text, props.mentions));
 <template>
     <p class="feed-text"><template v-for="(part, index) in parts" :key="index"><span v-if="part.mention" class="feed-mention">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></p>
 </template>
+
+<style scoped>
+.feed-text {
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.feed-mention {
+    color: var(--primary);
+    font-weight: 500;
+}
+</style>

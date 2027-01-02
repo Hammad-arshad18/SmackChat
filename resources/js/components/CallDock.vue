@@ -1,8 +1,13 @@
 <script setup>
+/**
+ * A call: the card in the corner, its dark stage once there is a picture, folded and full screen, and
+ * who is calling (CallRing.vue). Everything about the connection is in stores/calls.js.
+ */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useToast } from '@/toast';
 import CallAudio from '@/components/CallAudio.vue';
+import CallRing from '@/components/CallRing.vue';
 import CallVideo from '@/components/CallVideo.vue';
 import { unlockAudio } from '@/lib/ringtone';
 import { useAuthStore } from '@/stores/auth';
@@ -459,46 +464,43 @@ watch(() => office.slug, async (slug) => {
 </script>
 
 <template>
+    <!-- A stage is dark in both themes, so it takes the dark values of every colour with it. -->
     <div
         v-if="calls.inCall"
         ref="dock"
-        class="call-dock"
-        :class="{ expanded, stage: stageMode, minimized: minimized && !expanded, duo }"
+        class="call-dock floats"
+        :class="{ expanded, stage: stageMode, minimized: minimized && !expanded, duo, 'app-dark': stageMode }"
         role="dialog"
         :aria-label="`${kindLabel} ${noun}`"
     >
-        <header class="call-dock-head">
-            <div class="call-dock-title">
-                <p class="card-kicker">{{ kindLabel }} {{ noun }}</p>
+        <header>
+            <div class="call-name">
                 <strong>{{ calls.call.channel_label || 'Call' }}</strong>
+                <small>{{ kindLabel }} {{ noun }}</small>
             </div>
-            <div class="call-dock-meta">
-                <span class="call-status" :class="status.timer ? 'timer' : 'pulse'" aria-live="polite">{{ status.text }}</span>
-                <Button
-                    v-if="!expanded"
-                    :icon="minimized ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-                    text
-                    rounded
-                    size="small"
-                    :aria-label="minimized ? `Show the ${noun}` : `Minimize the ${noun}`"
-                    v-tooltip.bottom="minimized ? 'Show' : 'Minimize'"
-                    @click="minimized = !minimized"
-                />
-                <Button
-                    :icon="expanded ? 'pi pi-window-minimize' : 'pi pi-expand'"
-                    text
-                    rounded
-                    size="small"
-                    :aria-label="expanded ? 'Exit full screen' : 'Full screen'"
-                    v-tooltip.bottom="expanded ? 'Exit full screen' : 'Full screen'"
-                    @click="toggleExpanded"
-                />
-            </div>
+            <span class="call-status" :class="{ waits: !status.timer }" aria-live="polite">{{ status.text }}</span>
+            <Button
+                v-if="!expanded"
+                :icon="minimized ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                text
+                size="small"
+                :aria-label="minimized ? `Show the ${noun}` : `Minimize the ${noun}`"
+                v-tooltip.bottom="minimized ? 'Show' : 'Minimize'"
+                @click="minimized = !minimized"
+            />
+            <Button
+                :icon="expanded ? 'pi pi-window-minimize' : 'pi pi-expand'"
+                text
+                size="small"
+                :aria-label="expanded ? 'Exit full screen' : 'Full screen'"
+                v-tooltip.bottom="expanded ? 'Exit full screen' : 'Full screen'"
+                @click="toggleExpanded"
+            />
         </header>
 
         <div class="call-stage" :class="{ outgoing: waiting, 'has-pin': Boolean(focusTile) && !waiting }" @pointerdown="pumpAudio">
             <div v-if="waiting" class="call-outgoing">
-                <span class="call-outgoing-pulse"><i class="pi pi-phone" /></span>
+                <span class="call-outgoing-mark"><i class="pi pi-phone" aria-hidden="true" /></span>
                 <strong>{{ outgoingLabel }}</strong>
                 <small>Waiting for an answer</small>
             </div>
@@ -508,7 +510,7 @@ watch(() => office.slug, async (slug) => {
                     v-for="tile in orderedTiles"
                     :key="tile.id"
                     class="call-tile"
-                    :class="{ local: tile.local, share: tile.share, pinned: focusTile?.id === tile.id, film: focusTile && focusTile.id !== tile.id }"
+                    :class="{ pinned: focusTile?.id === tile.id, film: focusTile && focusTile.id !== tile.id }"
                     @click="focusOn(tile)"
                 >
                     <!-- Picture only. Voices play from the sinks below. -->
@@ -519,9 +521,7 @@ watch(() => office.slug, async (slug) => {
                         :mirror="tile.local && calls.cameraOn && !calls.sharing"
                         :fit="tile.share ? 'contain' : 'cover'"
                     />
-                    <div v-else class="call-audio-avatar">
-                        <PersonAvatar :person="tile.person" :name="tile.name" :size="focusTile?.id === tile.id ? 'xlarge' : 'large'" />
-                    </div>
+                    <PersonAvatar v-else :person="tile.person" :name="tile.name" size="xlarge" />
                     <button
                         v-if="showPins"
                         type="button"
@@ -533,8 +533,8 @@ watch(() => office.slug, async (slug) => {
                         <i class="pi pi-thumbtack" />
                     </button>
                     <span class="call-tile-name">
-                        {{ tile.name }}
-                        <i v-if="tile.local && !calls.micOn" class="pi pi-microphone call-muted" />
+                        <span>{{ tile.name }}</span>
+                        <i v-if="tile.local && !calls.micOn" class="pi pi-microphone-slash" />
                         <em v-if="tile.share">Screen</em>
                     </span>
                 </div>
@@ -557,89 +557,410 @@ watch(() => office.slug, async (slug) => {
             <i class="pi pi-volume-up" /> Tap to hear the {{ noun }}
         </button>
 
-        <footer class="call-controls">
+        <footer>
             <Button
-                icon="pi pi-microphone"
-                rounded
+                :icon="calls.micOn ? 'pi pi-microphone' : 'pi pi-microphone-slash'"
                 :severity="calls.micOn ? 'secondary' : 'danger'"
                 :aria-label="calls.micOn ? 'Mute' : 'Unmute'"
-                :class="{ 'call-off': !calls.micOn }"
                 v-tooltip.top="calls.micOn ? 'Mute' : 'Unmute'"
                 @click="calls.toggleMic()"
             />
             <Button
-                icon="pi pi-video"
-                rounded
+                :icon="calls.cameraOn ? 'pi pi-video' : 'pi pi-video-slash'"
                 severity="secondary"
                 :aria-label="calls.cameraOn ? 'Turn camera off' : 'Turn camera on'"
-                :class="{ 'call-off': !calls.cameraOn }"
                 v-tooltip.top="calls.cameraOn ? 'Camera off' : 'Camera on'"
                 @click="calls.toggleCamera()"
             />
             <Button
                 v-if="canShare"
                 icon="pi pi-desktop"
-                rounded
                 :severity="calls.sharing ? 'success' : 'secondary'"
                 :aria-label="calls.sharing ? 'Stop sharing' : 'Share screen'"
                 v-tooltip.top="calls.sharing ? 'Stop sharing' : 'Share screen'"
                 @click="calls.toggleShare()"
             />
-            <Button
-                :label="calls.outgoing ? 'Cancel' : (isDm ? 'End' : 'Leave')"
-                icon="pi pi-phone"
-                severity="danger"
-                rounded
-                class="call-leave"
-                @click="calls.leave()"
-            />
+            <Button :label="calls.outgoing ? 'Cancel' : (isDm ? 'End' : 'Leave')" icon="pi pi-phone" severity="danger" class="call-leave" @click="calls.leave()" />
         </footer>
-        <span class="call-plan-note">
+        <small class="call-plan">
             {{ calls.outgoing ? 'Free peer-to-peer ' + noun : (office.workspace?.calls?.group_enabled ? 'Group ' + noun : 'One-to-one free ' + noun) }}
-        </span>
+        </small>
     </div>
 
-    <div
+    <CallRing
         v-if="calls.incoming && !calls.inCall"
-        class="call-ring"
-        role="alertdialog"
-        :aria-label="`Incoming ${kindLabel} ${noun} from ${ringName}`"
-    >
-        <div class="call-ring-card">
-            <div class="call-ring-who">
-                <p class="call-ring-app"><i :class="ringIcon" /> SmackChat {{ kindLabel }} {{ noun }}</p>
-                <h2>{{ ringName }}</h2>
-                <p class="call-ring-sub">{{ ringLine }}</p>
-            </div>
-
-            <div class="call-ring-avatar">
-                <span class="call-ring-wave wave-one" />
-                <span class="call-ring-wave wave-two" />
-                <PersonAvatar :person="caller" :name="ringName" size="xlarge" />
-            </div>
-
-            <div class="call-ring-actions">
-                <button
-                    type="button"
-                    class="call-ring-btn decline"
-                    aria-label="Decline"
-                    :disabled="calls.busy"
-                    @click="calls.declineIncoming()"
-                >
-                    <span class="call-ring-icon"><i class="pi pi-phone" /></span>
-                    <em aria-hidden="true">Decline</em>
-                </button>
-                <button
-                    type="button"
-                    class="call-ring-btn accept"
-                    aria-label="Accept"
-                    :disabled="calls.busy"
-                    @click="calls.acceptIncoming()"
-                >
-                    <span class="call-ring-icon"><i :class="calls.busy ? 'pi pi-spin pi-spinner' : ringIcon" /></span>
-                    <em aria-hidden="true">Accept</em>
-                </button>
-            </div>
-        </div>
-    </div>
+        :person="caller"
+        :name="ringName"
+        :line="ringLine"
+        :icon="ringIcon"
+        :label="`Incoming ${kindLabel} ${noun} from ${ringName}`"
+        :busy="calls.busy"
+        @accept="calls.acceptIncoming()"
+        @decline="calls.declineIncoming()"
+    />
 </template>
+
+<style scoped>
+.call-dock {
+    /* The card, what the people are on, and each of them. On a stage these are the dark values. */
+    --call-ground: var(--surface);
+    --call-stage: var(--surface-2);
+    --call-tile: var(--surface-3);
+    /* Behind a name on a picture, which can have any colour. */
+    --call-veil: color-mix(in srgb, var(--canvas) 72%, transparent);
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    width: min(340px, calc(100vw - 24px));
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--call-ground);
+    box-shadow: var(--float-high);
+    color: var(--text);
+}
+
+.call-dock.stage { --call-stage: var(--side); }
+
+.call-dock.stage:not(.expanded, .minimized) {
+    width: min(560px, calc(100vw - 28px));
+    height: min(64vh, 520px);
+}
+
+header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 8px 8px 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+.minimized header { border-bottom: 0; }
+
+.call-name {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.call-name strong {
+    overflow: hidden;
+    color: var(--ink);
+    font-size: var(--type-md);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+small { color: var(--muted); }
+.call-name small::first-letter { text-transform: uppercase; }
+
+.call-status {
+    padding: 0 6px;
+    color: var(--ink);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.call-status.waits {
+    color: var(--muted);
+    animation: call-pulse 2s ease-in-out infinite;
+}
+
+.call-stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+    max-height: 46vh;
+    padding: 8px;
+    overflow: auto;
+    background: var(--call-stage);
+}
+
+.stage .call-stage {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}
+
+.minimized :is(.call-stage, .call-plan) { display: none; }
+
+.call-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 132px;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--call-tile);
+}
+
+/* Voices play from here; nothing to see. */
+.call-sinks { display: none; }
+
+/* One person in focus, everyone else in a strip under them. */
+.call-stage.has-pin {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: 92px;
+    align-content: stretch;
+}
+
+.has-pin .call-tile.pinned {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    min-height: 0;
+}
+
+.call-dock:not(.stage) .has-pin .call-tile.pinned { min-height: 180px; }
+
+.has-pin .call-tile.film {
+    height: 92px;
+    min-height: 0;
+    cursor: pointer;
+}
+
+/* Two people: the other person fills the stage and you sit in the corner. */
+.duo .has-pin .call-tile.film {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 3;
+    width: clamp(96px, 26%, 200px);
+    height: auto;
+    aspect-ratio: 4 / 3;
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--float);
+}
+
+.expanded .call-stage { padding: 16px; }
+
+.expanded .call-stage:not(.has-pin, .outgoing) {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 320px));
+    /* Or the rows shrink to what fits, and the tiles lie over each other. */
+    grid-auto-rows: max-content;
+    align-content: center;
+    justify-content: center;
+}
+
+.expanded .call-stage:not(.has-pin) .call-tile { aspect-ratio: 4 / 3; }
+
+.call-pin {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--call-veil);
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.call-pin.active {
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+.call-tile-name,
+.call-stage-note {
+    position: absolute;
+    z-index: 2;
+    max-width: calc(100% - 12px);
+    border-radius: var(--radius-xs);
+    background: var(--call-veil);
+    color: var(--ink);
+    font-size: var(--type-sm);
+    white-space: nowrap;
+}
+
+.call-tile-name {
+    bottom: 6px;
+    left: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+}
+
+.call-tile-name > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.call-tile-name .pi {
+    color: var(--danger);
+    font-size: 13px;
+}
+
+.call-tile-name em {
+    color: var(--muted);
+    font-style: normal;
+}
+
+.call-stage-note {
+    top: 12px;
+    left: 50%;
+    z-index: 4;
+    padding: 5px 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transform: translateX(-50%);
+}
+
+.call-stage.outgoing {
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    min-height: 180px;
+}
+
+.call-outgoing {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    padding: 20px 12px;
+    text-align: center;
+}
+
+.call-outgoing strong {
+    color: var(--ink);
+    font-size: var(--type-md);
+}
+
+.call-outgoing-mark {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    margin-bottom: 12px;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 20px;
+}
+
+.call-outgoing-mark::after {
+    position: absolute;
+    inset: -4px;
+    border: 2px solid var(--bar);
+    border-radius: 50%;
+    animation: call-pulse 2s ease-in-out infinite;
+    content: "";
+}
+
+.call-sound {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border: 0;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.call-sound:hover { background: var(--primary-strong); }
+
+footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    border-top: 1px solid var(--line);
+}
+
+footer .p-button.p-component { height: 36px; }
+footer .p-button.p-button-icon-only.p-component { width: 40px; }
+.call-leave :deep(.pi-phone) { transform: rotate(135deg); }
+
+.call-plan {
+    flex: none;
+    margin-top: -4px;
+    padding: 0 12px 10px;
+    text-align: center;
+}
+
+.call-dock.expanded {
+    inset: 0;
+    z-index: 120;
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+}
+
+.call-dock:fullscreen {
+    inset: auto;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+}
+
+@keyframes call-pulse {
+    50% { opacity: 0.35; }
+}
+
+@media (max-width: 640px) {
+    .call-dock,
+    .call-dock.stage:not(.expanded, .minimized) {
+        right: calc(8px + env(safe-area-inset-right));
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        left: calc(8px + env(safe-area-inset-left));
+        width: auto;
+    }
+
+    .call-dock.stage:not(.expanded, .minimized) { height: min(62dvh, 520px); }
+
+    .call-dock.expanded {
+        inset: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    .call-dock:not(.stage) .call-stage { max-height: 40vh; }
+    .expanded .call-stage { padding: 8px; }
+    .expanded .call-stage:not(.has-pin, .outgoing) { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
+    .call-stage.has-pin {
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        grid-auto-rows: 76px;
+    }
+
+    .has-pin .call-tile.film { height: 76px; }
+
+    .duo .has-pin .call-tile.film {
+        right: 14px;
+        bottom: 14px;
+        height: auto;
+    }
+
+    footer .p-button.p-component,
+    footer .p-button.p-button-icon-only.p-component {
+        min-width: 48px;
+        height: 48px;
+    }
+
+    .call-sound { padding: 14px; }
+}
+
+@media (pointer: coarse) {
+    .call-pin {
+        width: 40px;
+        height: 40px;
+    }
+}
+</style>

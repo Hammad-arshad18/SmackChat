@@ -31,3 +31,29 @@ watch(refused, (items) => {
         </div>
     </Dialog>
 </template>
+
+<style scoped>
+.unsent-link {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    margin-top: 6px;
+    padding: 0 8px;
+    border: 1px solid var(--danger-line);
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    color: var(--danger-ink);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.unsent-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+</style>

@@ -6,8 +6,14 @@ import PayPeople from '@/components/payroll/PayPeople.vue';
 import PayReports from '@/components/payroll/PayReports.vue';
 import PayRequests from '@/components/payroll/PayRequests.vue';
 import PayRuns from '@/components/payroll/PayRuns.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
 import { useOfficeStore } from '@/stores/office';
 
+/**
+ * Payroll, a tab for each part of it. A part puts its own buttons at the end of the bar (`#pay-do`) and
+ * what is open beside its list (`#pay-peek`).
+ */
 const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
@@ -24,18 +30,19 @@ const choose = (value) => router.push({ query: { tab: value } });
 </script>
 
 <template>
-    <div class="page payroll-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Payroll</p>
-                <h1 class="display-title">{{ tabs.length > 1 ? 'Payroll' : 'Your pay' }}</h1>
-                <p class="lede">{{ tabs.length > 1 ? 'Salaries, payslips, and everything on the way to payday.' : 'Payslips, expenses, and money ahead of payday.' }}</p>
-            </div>
-            <div v-if="office.can('payroll.setup')" class="page-tools">
-                <Button label="Rules and pay items" icon="pi pi-sliders-h" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/settings#payroll`)" />
-            </div>
-        </header>
-        <SelectButton v-if="tabs.length > 1" :model-value="current.value" :options="tabs" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Part of payroll" @update:model-value="choose" />
+    <UiSplit>
+        <UiBar>
+            <UiSegment v-if="tabs.length > 1" :model-value="current.value" :options="tabs" aria-label="Part of payroll" @update:model-value="choose" />
+            <template #end>
+                <Button v-if="office.can('payroll.setup')" label="Set up" severity="secondary" aria-label="Rules and pay items" @click="router.push(`/w/${office.slug}/settings#payroll`)" />
+                <span id="pay-do" class="outlet" />
+            </template>
+        </UiBar>
         <component :is="current.view" :key="current.value" />
-    </div>
+        <template #peek><div id="pay-peek" class="outlet" /></template>
+    </UiSplit>
 </template>
+
+<style scoped>
+.outlet { display: contents; }
+</style>

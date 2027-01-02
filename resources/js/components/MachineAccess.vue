@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import MachineOffices from '@/components/MachineOffices.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { changeLabel, changeText, isOpen } from '@/lib/machine';
 import { createPoll } from '@/lib/poll';
 import { useOfficeStore } from '@/stores/office';
+import { useToast } from '@/toast';
 
 /** One person on the attendance machine: where they are on it, adding them, and what is still on its way. */
 const props = defineProps({ person: { type: Object, required: true } });
@@ -57,7 +59,7 @@ const summary = computed(() => {
     if (blocked.value) return 'Blocked in BioTime. Settings, Attendance can allow them again.';
     const names = access.value.offices.filter((row) => access.value.employees.some((item) => item.office_ids?.includes(row.id))).map((row) => row.name);
 
-    return `BioTime ID ${access.value.employees.map((row) => row.code).join(', ')}${names.length ? ` · ${names.join(', ')}` : ''}`;
+    return `BioTime ID ${access.value.employees.map((row) => row.code).join(', ')}${names.length ? `, ${names.join(', ')}` : ''}`;
 });
 
 async function openAdd() {
@@ -111,32 +113,28 @@ const retry = () => run('retry', async () => {
 </script>
 
 <template>
-    <div v-if="access && (access.on_machine || access.offices.length)" class="setting access-summary">
+    <div v-if="access && (access.on_machine || access.offices.length)" class="setting machine">
         <div class="setting-copy">
-            <strong>Attendance machine <Tag v-if="change && (isOpen(change) || failed)" :value="changeLabel(change).text" :severity="changeLabel(change).severity" /></strong>
+            <strong>Attendance machine</strong>
+            <UiState v-if="change && (isOpen(change) || failed)" :tone="failed ? 'danger' : 'warn'">{{ changeLabel(change).text }}</UiState>
             <small aria-live="polite">{{ summary }}</small>
         </div>
         <div class="setting-control">
-            <Button v-if="failed" label="Try again" size="small" severity="secondary" outlined :loading="busy === 'retry'" @click="retry" />
-            <Button v-if="!access.on_machine && ready.length && !isOpen(change)" label="Add to machine" icon="pi pi-plus" size="small" severity="secondary" outlined @click="openAdd" />
-            <Button v-else-if="access.on_machine && ready.length > 1 && !blocked && !isOpen(change)" label="Offices" icon="pi pi-building" size="small" severity="secondary" outlined @click="editing = true" />
+            <Button v-if="failed" label="Try again" size="small" severity="secondary" :loading="busy === 'retry'" @click="retry" />
+            <Button v-if="!access.on_machine && ready.length && !isOpen(change)" label="Add to machine" size="small" severity="secondary" @click="openAdd" />
+            <Button v-else-if="access.on_machine && ready.length > 1 && !blocked && !isOpen(change)" label="Offices" size="small" severity="secondary" @click="editing = true" />
         </div>
 
         <MachineOffices :person="person" :access="editing ? access : null" @close="editing = false" @saved="show" />
 
         <Dialog v-model:visible="adding" modal :style="{ width: '30rem' }" class="smack-dialog">
             <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-plus" /></span>
-                    <div><strong>Add {{ person.name }} to the machine</strong><small>They become an employee in BioTime. Afterwards, register their finger or face at the machine.</small></div>
-                </div>
+                <div class="dialog-title"><div><strong>Add {{ person.name }} to the machine</strong><small>They become an employee in BioTime. Afterwards, register their finger or face at the machine.</small></div></div>
             </template>
-            <div v-if="sameName" class="settings-note machine-same">
-                <i class="pi pi-info-circle" />
-                <span>BioTime already has {{ sameName.name }}, ID {{ sameName.code }}. If that is them, match them instead of adding a second one.
-                    <Button label="Match them" size="small" text :loading="busy === 'match'" @click="matchThem" /></span>
-            </div>
-            <form class="form-stack" @submit.prevent="add">
+            <form id="machine-add" class="form-stack" @submit.prevent="add">
+                <UiNotice v-if="sameName" tone="warn">BioTime already has {{ sameName.name }}, ID {{ sameName.code }}. If that is them, match them instead of adding a second one.
+                    <template #end><Button label="Match them" type="button" size="small" severity="secondary" :loading="busy === 'match'" @click="matchThem" /></template>
+                </UiNotice>
                 <div v-if="ready.length > 1" class="field">
                     <label for="machine-office">Office</label>
                     <Select :model-value="form.office_id" input-id="machine-office" :options="ready" option-label="name" option-value="id" fluid @update:model-value="pick" />
@@ -144,17 +142,25 @@ const retry = () => run('retry', async () => {
                 <div class="field">
                     <label for="machine-code">BioTime ID</label>
                     <InputText id="machine-code" v-model="form.code" inputmode="numeric" maxlength="20" autocomplete="off" aria-describedby="machine-code-help" fluid />
-                    <small id="machine-code-help" class="fine">The next free number. It cannot easily be changed later, because punches are kept under it.</small>
+                    <small id="machine-code-help">The next free number. It cannot easily be changed later, because punches are kept under it.</small>
                 </div>
                 <div class="field">
                     <label for="machine-department">Department in BioTime</label>
                     <Select v-model="form.department_id" input-id="machine-department" :options="place?.departments || []" option-label="name" option-value="id" filter placeholder="Choose" fluid />
                 </div>
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="adding = false" />
-                    <Button type="submit" label="Add to machine" :loading="busy === 'add'" :disabled="!/^\d{1,20}$/.test(form.code.trim()) || !form.department_id" />
-                </div>
             </form>
+            <template #footer>
+                <Button label="Cancel" severity="secondary" type="button" @click="adding = false" />
+                <Button type="submit" form="machine-add" label="Add to machine" :loading="busy === 'add'" :disabled="!/^\d{1,20}$/.test(form.code.trim()) || !form.department_id" />
+            </template>
         </Dialog>
     </div>
 </template>
+
+<style scoped>
+.machine {
+    margin-top: 8px;
+    padding: 12px 0 0;
+    border-color: var(--line);
+}
+</style>

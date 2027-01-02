@@ -5,7 +5,7 @@ import { MORE, moved, orderOf, toSave, usualOrder } from '@/lib/menu';
 import { useAuthStore } from '@/stores/auth';
 import { useToast } from '@/toast';
 
-/** Each person's own menu: drag a page, or the line under which pages are folded. */
+/** Each person's own menu: drag a page, or the line between what stands above the conversations and below them. */
 const visible = defineModel('visible', { type: Boolean, default: false });
 const props = defineProps({ links: { type: Array, required: true } });
 const auth = useAuthStore();
@@ -16,7 +16,7 @@ const dragged = ref(null);
 const said = ref('');
 const busy = ref(false);
 
-const rows = computed(() => order.value.map((key) => (key === MORE ? { key, label: 'Under More' } : props.links.find((link) => link.key === key))).filter(Boolean));
+const rows = computed(() => order.value.map((key) => (key === MORE ? { key, label: 'Below the conversations' } : props.links.find((link) => link.key === key))).filter(Boolean));
 const usual = computed(() => usualOrder(props.links));
 const isUsual = computed(() => String(order.value) === String(usual.value));
 
@@ -81,7 +81,7 @@ async function save() {
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '25rem' }" class="smack-dialog" header="Arrange your menu">
         <div class="form-stack">
-            <p id="menu-order-help" class="fine">Drag a page to where you want it. Pages below the line are folded under More. Only your own menu changes.</p>
+            <p id="menu-order-help" class="fine">Drag a page to where you want it. Pages below the line stand under your conversations, in Workplace. Only your own menu changes.</p>
             <ol ref="list" class="menu-order">
                 <li v-for="(row, index) in rows" :key="row.key" :data-key="row.key" :class="{ dragged: dragged === row.key, 'menu-line': row.key === MORE }" @pointerdown="grab($event, row.key)">
                     <button type="button" class="menu-grip" :aria-label="`Move ${row.label}, place ${index + 1} of ${rows.length}`" aria-describedby="menu-order-help menu-order-keys" @keydown.up.prevent="step(row.key, -1)" @keydown.down.prevent="step(row.key, 1)"><i class="pi pi-bars" aria-hidden="true" /></button>
@@ -94,8 +94,66 @@ async function save() {
         </div>
         <template #footer>
             <Button label="Reset" text severity="secondary" class="menu-reset" :disabled="isUsual" @click="order = usual" />
-            <Button label="Cancel" text severity="secondary" @click="visible = false" />
+            <Button label="Cancel" severity="secondary" @click="visible = false" />
             <Button label="Save" :loading="busy" @click="save" />
         </template>
     </Dialog>
 </template>
+
+<style scoped>
+.menu-order {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    user-select: none;
+}
+
+.menu-order li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    padding-right: 12px;
+    border-radius: var(--radius-sm);
+    cursor: grab;
+}
+
+.menu-order li:hover { background: var(--hover); }
+.menu-order li.dragged { background: var(--selected); cursor: grabbing; }
+.menu-order li > i { width: 16px; color: var(--muted); font-size: 16px; }
+
+.menu-line {
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+}
+
+.menu-line::after {
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+    content: '';
+}
+
+.menu-grip {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--faint);
+    cursor: inherit;
+    touch-action: none;
+}
+
+.menu-reset.p-button { margin-right: auto; }
+
+@media (pointer: coarse) {
+    .menu-order li,
+    .menu-grip { height: 44px; }
+    .menu-grip { width: 44px; }
+}
+</style>
