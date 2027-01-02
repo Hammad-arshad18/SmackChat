@@ -1,4 +1,5 @@
 import api from '@/api';
+import { openSealed } from '@/lib/sealed';
 
 const CACHE_NAME = 'smack-attachments-v1';
 const MAX_MEMORY = 48;
@@ -118,9 +119,12 @@ function remember(id, blob) {
     return url;
 }
 
-/** A file in the company's bucket comes straight from there, with a link that works for a few minutes. */
+/**
+ * A file in the company's bucket comes straight from there, with a link that works for a few minutes.
+ * What is in the bucket is encrypted: the link comes with the key, and the file is opened here.
+ */
 async function download(token, direct) {
-    const { data } = direct ? await api.get(`/attachments/${token}/link`) : { data: null };
+    const { data } = direct ? await api.get(`/attachments/${token}/link`, { params: { sealed: 1 } }) : { data: null };
 
     // A link that does not run out is this server's own address: the file is not where browsers can reach it any more.
     if (!data?.expires_at) {
@@ -133,8 +137,9 @@ async function download(token, direct) {
     }
 
     const response = await fetch(data.url, { credentials: 'omit' });
+    if (!response.ok) return null;
 
-    return response.ok ? response.blob() : null;
+    return data.key ? openSealed(await response.blob(), data.key, data.type) : response.blob();
 }
 
 export async function fetchAttachmentBlobUrl(id, ref = null, direct = false) {

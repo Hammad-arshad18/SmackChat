@@ -23,6 +23,10 @@ business decisions that cannot live in the repository. Work top to bottom.
    office tokens. If it changes, every office needs a new connector token.
    It also decrypts the R2 keys of every company: without it no file in their
    buckets opens until each owner enters the keys again.
+   Files are encrypted with it as well, unless `SMACKCHAT_FILES_KEY` is set: then
+   keep that one just as safe, away from this server. A file whose key is lost
+   cannot be opened by anyone, from a backup either. To change either, put the old
+   one in `APP_PREVIOUS_KEYS` or `SMACKCHAT_FILES_PREVIOUS_KEYS` and leave it there.
    Payroll depends on it most: every salary, payslip and bank account is encrypted
    with it, and nobody can enter those again. Without `APP_KEY` they are lost. To
    change it, put the old key in `APP_PREVIOUS_KEYS` and leave it there.
@@ -135,6 +139,19 @@ business decisions that cannot live in the repository. Work top to bottom.
   connects one, the scheduler moves them (`php artisan smackchat:move-files`,
   `--dry-run` to look first) and keeps the originals. Delete those with
   `php artisan smackchat:delete-old-copies` when you are satisfied.
+- **Encrypted files** — every file is encrypted before it is stored, in a bucket
+  and on this server (`SMACKCHAT_ENCRYPT_FILES`, on by default). Nothing has to be
+  set: the key of each file is drawn from `SMACKCHAT_FILES_KEY`, or from `APP_KEY`
+  while that is empty. Files that were stored before are encrypted by the same
+  `smackchat:move-files`, a part each minute, and they keep opening meanwhile.
+  To do it all at once after the update, on this server's disk and in every bucket:
+  `php artisan smackchat:encrypt-files --dry-run` says what is not encrypted, and
+  `php artisan smackchat:encrypt-files` encrypts it and says what is left. It can
+  be stopped and run again. **The originals stay, not encrypted, until you run
+  `php artisan smackchat:encrypt-files --delete-originals`** (or
+  `smackchat:delete-old-copies`): open a few files first, then run it for the
+  disk and the buckets to hold nothing readable. The mobile app loads and sends
+  encrypted files through this server until it can encrypt itself.
 - **Payroll** — off until the owner turns it on in **Settings → Payroll**. Nothing is
   needed in `.env`. No country's rules are built in: each company enters its own taxes
   and rates, and should have them checked by an accountant. SmackChat does not send money.

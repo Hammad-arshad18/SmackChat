@@ -38,9 +38,10 @@ class FeedFileController extends ApiController
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'size' => ['required', 'integer', 'min:0'],
+            'sealed' => ['sometimes', 'boolean'],
         ]);
 
-        return response()->json($this->files->issue($this->workspace($request), $request->user(), $data['name'], (int) $data['size']), 201);
+        return response()->json($this->files->issue($this->workspace($request), $request->user(), $data['name'], (int) $data['size'], $request->boolean('sealed')), 201, ['Cache-Control' => 'private, no-store']);
     }
 
     /** The app says the upload is done. The file is checked before anyone can post it. */
@@ -86,7 +87,7 @@ class FeedFileController extends ApiController
     /** A link to load the file straight from the company's bucket; `url` is null when it has to come from here. */
     public function link(Request $request, string $workspace, string $file)
     {
-        return response()->json($this->files->link($this->file($request, $file), $request->query('size') === 'thumb'), 200, ['Cache-Control' => 'private, no-store']);
+        return response()->json($this->files->link($this->file($request, $file), $request->query('size') === 'thumb', $request->boolean('sealed')), 200, ['Cache-Control' => 'private, no-store']);
     }
 
     private function made(FeedFile $file)

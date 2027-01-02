@@ -59,7 +59,7 @@ class FeedController extends ApiController
         return response()->json([
             ...(isset($data['before']) ? [] : [
                 'pinned' => $this->presenter->posts($workspace, $viewer, $this->posts->pinned($workspace)),
-                'uploads' => ['direct' => $files->direct($workspace), 'types' => UploadRules::limits(UploadRules::FEED)],
+                'uploads' => [...$files->uploads($workspace), 'types' => UploadRules::limits(UploadRules::FEED)],
                 // The viewer's own posts that wait for their time.
                 'scheduled' => $this->posts->waitingOf($workspace, $request->user())->count(),
             ]),

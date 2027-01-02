@@ -97,8 +97,10 @@ class FeedPresenter
             'width' => $file->width,
             'height' => $file->height,
             // In a bucket the app can reach: ask `…/files/{ref}/link` instead of loading it through this server.
-            'direct' => $this->files->reachable($file),
-            'thumb' => $linked ? $this->files->link($file, small: true) : null,
+            // `sealed` is the same for an app that opens encrypted files: it asks with `?sealed=1`.
+            ...$this->files->reachable($file),
+            // Only an app that reads `sealed` uses this for an encrypted file, so its key can come with it.
+            'thumb' => $linked ? $this->files->link($file, small: true, opens: true) : null,
         ];
     }
 

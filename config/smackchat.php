@@ -63,6 +63,20 @@ return [
         ],
     ],
 
+    // Every file a company adds is encrypted before it is stored, in its bucket or on this server
+    // (App\Support\FileCipher). What is in R2 cannot be read without a key of this server.
+    'files' => [
+        // Off stores new files as they are. Files that are encrypted are still opened.
+        'encrypt' => (bool) env('SMACKCHAT_ENCRYPT_FILES', true),
+        // The secret every file's key is drawn from: any long random text, or `base64:` and 32
+        // bytes. Empty uses APP_KEY. Keep a copy of it away from this server: without it no file
+        // can be opened, from a backup either.
+        'key' => env('SMACKCHAT_FILES_KEY'),
+        // Former secrets, separated by commas: files made with them are still opened. Those of
+        // APP_PREVIOUS_KEYS count as well.
+        'previous_keys' => array_values(array_filter(array_map('trim', explode(',', (string) env('SMACKCHAT_FILES_PREVIOUS_KEYS', ''))))),
+    ],
+
     // Pictures in chat and on the feed are made smaller on this server before they are kept
     // (App\Support\PictureCompressor): same type, same size in points. Videos and documents are not.
     'pictures' => [

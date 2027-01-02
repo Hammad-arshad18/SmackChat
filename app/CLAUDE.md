@@ -23,6 +23,7 @@ Laravel 12 JSON API. Controllers validate and delegate; behavior lives in `Servi
 
 - Keep, read and delete files with `FileStore` only, on `diskFor($workspace)`. `keep()` stores the file and then runs your closure that writes the row. A test fails on `Storage::` anywhere else.
 - A new kind of file needs a `disk` column, an entry in `FileMover::kinds()` and `held()`, and its place in `AuthController::destroy`.
+- Files are stored encrypted (`Support/FileCipher`). `FileStore` does it by the name of the file, which `FileStore::newPath` makes: give it the folder and the extension, and never build a name yourself. What `FileStore` gives back is always the opened file, so nothing else has to know. A copy inside one disk gets its name from `FileStore::copyPath`.
 
 ## Ids in URLs
 

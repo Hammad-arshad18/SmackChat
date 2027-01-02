@@ -17,4 +17,14 @@ abstract class TestCase extends BaseTestCase
         // production; run it inline here so assertions see the effect.
         $this->withoutDefer();
     }
+
+    /**
+     * For a test that plays an app which puts a file in the bucket as it is, or that looks at what
+     * is stored: files from before they were encrypted are still taken and read this way.
+     * `FileEncryptionTest` has the same ways with files encrypted, which is how a server runs.
+     */
+    protected function storeFilesAsTheyAre(): void
+    {
+        config(['smackchat.files.encrypt' => false]);
+    }
 }

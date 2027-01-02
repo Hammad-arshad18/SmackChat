@@ -30,13 +30,14 @@ const percent = computed(() => (total.value ? Math.floor((storage.value.files / 
 /* What the last round could not move. Those are not on their way. */
 const stuck = computed(() => Math.min(storage.value.waiting_total, storage.value.missing + storage.value.failed));
 /* Browsers reaching the bucket is worth having, not needed: the files move without it. */
-const STEPS = ['Connect a bucket', 'Move older files', 'Turn on direct uploads'];
+const STEPS = computed(() => ['Connect a bucket', storage.value?.encrypted ? 'Move and encrypt older files' : 'Move older files', 'Turn on direct uploads']);
 const at = computed(() => (!storage.value.connected ? 0 : storage.value.waiting_total ? 1 : storage.value.direct ? 3 : 2));
 const facts = computed(() => [
     { label: 'Bucket', value: storage.value.bucket },
     { label: 'Access key', value: storage.value.key },
     { label: 'Files in it', value: storage.value.files.toLocaleString() },
     { label: 'Uploads', value: storage.value.direct ? 'Straight to the bucket' : 'Through the server' },
+    ...(storage.value.encrypted ? [{ label: 'Encryption', value: 'Each file with a key of its own' }] : []),
 ]);
 const policy = JSON.stringify([{
     AllowedOrigins: [window.location.origin],
@@ -60,7 +61,9 @@ onUnmounted(() => poll.stop());
 function show(data) {
     storage.value = data.storage;
     if (office.workspace?.uploads) {
-        office.workspace.uploads.direct = data.storage.direct;
+        // An encrypted file goes straight to the bucket too, once the browser has encrypted it.
+        office.workspace.uploads.direct = data.storage.direct && !data.storage.encrypted;
+        office.workspace.uploads.sealed = data.storage.direct && data.storage.encrypted;
     }
 }
 
@@ -180,14 +183,14 @@ function disconnect() {
 
             <SettingRow v-if="storage.connected && storage.waiting_total" label="Older files" stacked>
                 <template #help>
-                    <span v-if="storage.waiting_total > stuck" role="status">{{ storage.files.toLocaleString() }} of {{ total.toLocaleString() }} are in your bucket. They keep opening while they are moved. </span>
+                    <span v-if="storage.waiting_total > stuck" role="status">{{ storage.files.toLocaleString() }} of {{ total.toLocaleString() }} are in your bucket{{ storage.encrypted ? ' and encrypted' : '' }}. They keep opening while the others are {{ storage.encrypted ? 'moved and encrypted' : 'moved' }}. </span>
                     <template v-if="stuck">{{ count(stuck, 'older file') }} could not be moved{{ storage.missing ? `, of which ${storage.missing.toLocaleString()} could not be found where ${storage.missing === 1 ? 'it' : 'they'} should be` : '' }}. SmackChat tries again every hour.</template>
                 </template>
                 <ProgressBar :value="percent" :show-value="false" class="moved" aria-label="Files moved" />
             </SettingRow>
             <SettingRow v-if="storage.old_copies" label="Originals of moved files">
                 <template #help>
-                    {{ count(storage.old_copies, 'moved file') }} still {{ storage.old_copies === 1 ? 'has its original' : 'have their originals' }} in the old place. Deleting a file deletes its original too.
+                    {{ count(storage.old_copies, 'moved file') }} still {{ storage.old_copies === 1 ? 'has its original' : 'have their originals' }} in the old place{{ storage.encrypted ? ', as it was stored before: not encrypted' : '' }}. Deleting a file deletes its original too.
                     Whoever runs the server can delete them all with <code class="code">php artisan smackchat:delete-old-copies</code>.
                 </template>
             </SettingRow>

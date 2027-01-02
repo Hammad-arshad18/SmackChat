@@ -69,6 +69,9 @@ class Attachment extends Model
 
     public function present(): array
     {
+        $direct = app(FileStore::class)->direct($this->disk);
+        $sealed = FileStore::sealed($this->path);
+
         return [
             'id' => $this->id,
             'ref' => $this->ref(),
@@ -81,7 +84,9 @@ class Attachment extends Model
             'kind' => $this->kind(),
             'url' => $this->url(),
             // In a bucket the app can reach: ask `{url}/link` for a short-lived link instead of loading it through this server.
-            'direct' => app(FileStore::class)->direct($this->disk),
+            'direct' => $direct && ! $sealed,
+            // The same for an app that opens encrypted files: `{url}/link?sealed=1` has the key as well.
+            'sealed' => $direct && $sealed,
         ];
     }
 }
