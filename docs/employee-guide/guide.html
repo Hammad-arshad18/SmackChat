@@ -1,0 +1,473 @@
+<!doctype html>
+<!--
+  The guide for employees that "What is new in V2" opens (resources/js/views/GuideView.vue).
+  After a change here, or new pictures in images/, print it again from the top of the repository and look at every page:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --allow-file-access-from-files \
+    --no-pdf-header-footer --generate-pdf-document-outline \
+    --print-to-pdf=resources/guide/SmackChat-employee-guide.pdf docs/employee-guide/guide.html
+
+  resources/guide/cover.webp is its first page, 480 points wide. Make it again when the cover changes.
+
+  The pictures show an invented company. Never put a real one in: everyone who uses SmackChat can open this.
+  Each .sheet is one page. A page that holds too much runs over its foot, so move something to the next.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SmackChat guide for employees</title>
+<meta name="author" content="SmackChat">
+<style>
+@font-face { font-family: Geist; src: url('../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+@page { size: A4; margin: 0; }
+:root { --ink: #08130f; --text: #1d2a25; --muted: #51625b; --line: #dbe4e0; --soft: #f3f8f6; --green: #08694d; --fill: #dff4ea; --pine: #04231a; --lumen: #6ff2c1; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; color: var(--text); font: 400 9.6pt/1.52 Geist, sans-serif; counter-reset: page; }
+.sheet { position: relative; width: 210mm; height: 297mm; padding: 29mm 18mm 20mm; overflow: hidden; break-after: page; counter-increment: page; }
+.sheet:last-child { break-after: auto; }
+.top { position: absolute; inset: 12mm 18mm auto; display: flex; justify-content: space-between; color: var(--muted); font-size: 8pt; }
+.sheet:not(.cover)::after { position: absolute; right: 18mm; bottom: 10mm; color: var(--muted); font-size: 8.5pt; content: counter(page); }
+h1, h2, h3, p, ol, ul, dl, dd, figure, table { margin: 0; }
+h2 { display: flex; align-items: baseline; gap: 4mm; margin-bottom: 6mm; color: var(--ink); font-size: 23pt; font-weight: 600; line-height: 1.15; letter-spacing: -0.03em; }
+h2 b { color: var(--green); font-weight: 600; }
+h3 { color: var(--ink); font-size: 10pt; font-weight: 600; line-height: 1.4; }
+p + p, p + ul, p + ol, ol + p, ul + p { margin-top: 2.2mm; }
+strong { color: var(--ink); font-weight: 600; }
+a { color: var(--green); text-decoration: none; }
+.row { display: grid; grid-template-columns: 39mm 1fr; gap: 6mm; padding: 4mm 0; border-top: 0.25mm solid var(--line); }
+.row.first { border-top: 0; padding-top: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; align-items: start; }
+ol.steps { padding: 0; list-style: none; counter-reset: step; }
+ol.steps li { position: relative; padding-left: 8.5mm; counter-increment: step; }
+ol.steps li + li { margin-top: 2mm; }
+ol.steps li::before { position: absolute; left: 0; top: 0.2mm; width: 5.2mm; height: 5.2mm; border-radius: 1.7mm; background: var(--fill); color: var(--green); font-size: 8pt; font-weight: 650; line-height: 5.2mm; text-align: center; content: counter(step); }
+ul { padding-left: 4.5mm; }
+ul li + li { margin-top: 1.2mm; }
+ul li::marker { color: var(--green); }
+figure { margin: 4mm 0 5mm; }
+figure img { display: block; width: 100%; border: 0.25mm solid var(--line); border-radius: 3.2mm; }
+figcaption { margin-top: 1.8mm; color: var(--muted); font-size: 8pt; line-height: 1.4; }
+.tip { padding: 3.4mm 4.5mm; border-radius: 3.2mm; background: var(--fill); color: #0b3b2c; }
+.tip strong { color: #06291f; }
+.gap { margin-top: 5mm; }
+
+.cover { padding: 0; background: var(--pine); color: #effcf6; }
+.cover .light { position: absolute; inset: 0; background: radial-gradient(circle 190mm at 100% 0, rgba(64, 214, 160, .36), rgba(64, 214, 160, .1) 50%, rgba(64, 214, 160, 0)); }
+.cover .in { position: relative; padding: 24mm 18mm 0; }
+.cover .brand { display: flex; align-items: center; gap: 3.5mm; font-size: 14pt; font-weight: 600; letter-spacing: -0.02em; }
+.cover .brand img { width: 12mm; height: 12mm; }
+.cover h1 { margin-top: 30mm; font-size: 46pt; font-weight: 600; line-height: 1.02; letter-spacing: -0.045em; }
+.cover .lead { max-width: 136mm; margin-top: 7mm; color: #c4e3d7; font-size: 13pt; line-height: 1.5; }
+.cover .shot { position: absolute; left: 18mm; top: 158mm; width: 226mm; border-radius: 4.5mm; border: 0.3mm solid #2c5a4a; }
+.cover .ver { position: absolute; top: 27.5mm; right: 18mm; color: #a6ccbd; font-size: 9pt; }
+
+.contents { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10mm; }
+.contents a { display: grid; grid-template-columns: 8mm 1fr auto; padding: 2.5mm 0; border-bottom: 0.25mm solid var(--line); color: var(--ink); font-weight: 500; }
+.contents a b { color: var(--green); font-weight: 600; }
+.contents a span { color: var(--muted); font-weight: 400; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 2.25mm 3mm 2.25mm 0; border-bottom: 0.25mm solid var(--line); text-align: left; vertical-align: top; line-height: 1.42; }
+th { color: var(--ink); font-weight: 550; }
+thead th { padding-top: 0; color: var(--muted); font-size: 8pt; font-weight: 450; }
+tr:last-child > * { border-bottom: 0; }
+.fill { margin-top: 4mm; padding: 1mm 4.5mm; border-radius: 3.2mm; background: var(--soft); }
+.fill th { width: 45mm; }
+.box { display: inline-block; width: 3mm; height: 3mm; margin: 0 1.4mm 0 0; border: 0.3mm solid var(--muted); border-radius: 0.8mm; vertical-align: -0.3mm; }
+.box + span { margin-right: 6mm; }
+
+.map { display: grid; grid-template-columns: 62mm 1fr; gap: 14mm; }
+.map .pic { position: relative; }
+.map .pic img { display: block; width: 62mm; border: 0.25mm solid var(--line); border-radius: 4mm; }
+.n { display: inline-block; font-style: normal; width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--green); color: #fff; font-size: 8pt; font-weight: 650; line-height: 5.4mm; text-align: center; }
+.map .pic .n { position: absolute; left: calc(100% + 3.6mm); transform: translateY(-50%); }
+.map .pic .n::before { position: absolute; top: 50%; right: 100%; width: 3.6mm; height: 0.3mm; background: var(--green); content: ''; }
+.map dl > div { display: grid; grid-template-columns: 8.5mm 1fr; }
+.map dl > div + div { margin-top: 3.2mm; }
+.map dt { color: var(--ink); font-weight: 600; }
+.map dd { grid-column: 2; }
+
+.clock { display: grid; grid-template-columns: 85mm 1fr; gap: 3.4mm 7mm; align-items: center; }
+.clock img { display: block; height: 7.6mm; border-radius: 4mm; }
+.phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11mm; padding: 0 5mm; }
+.phones figure { margin: 0; }
+.phones img { border-radius: 5.5mm; }
+.side { display: grid; grid-template-columns: 1fr 66mm; gap: 8mm; align-items: start; }
+.side figure { margin: 0; }
+.trouble th { width: 62mm; }
+.trouble td, .trouble th { padding-block: 2.05mm; }
+</style>
+</head>
+<body>
+
+<section class="sheet cover">
+  <div class="light"></div>
+  <div class="in">
+    <div class="brand"><img src="../../public/brand/logo-mark-256.png" alt="">SmackChat</div>
+    <h1>Guide for<br>employees</h1>
+    <p class="lead">Messages, working hours and leave in one place. This guide shows where everything is and how a normal day goes.</p>
+  </div>
+  <div class="ver">Version 2, January 2027</div>
+  <img class="shot" src="images/today.jpg" alt="The Today page: the clock of the day, who is in, unread messages and what is coming up">
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Contents</span></div>
+  <h2>Start here</h2>
+  <p>Sections 1 to 3 are enough for your first day. Come back to the rest when you need it. “HR” in this guide means whoever looks after people in your company.</p>
+  <p>The pictures show an invented company called Bayline Supplies. Your screen shows your own company, and perhaps fewer pages: each company turns on only what it uses.</p>
+  <nav class="contents gap">
+    <a href="#s1"><b>1</b>Signing in<span>3</span></a><a href="#s7"><b>7</b>Calls<span>14</span></a>
+    <a href="#s2"><b>2</b>Finding your way around<span>4</span></a><a href="#s8"><b>8</b>Feed, pay, supplies and more<span>15</span></a>
+    <a href="#s3"><b>3</b>Checking in and out<span>6</span></a><a href="#s9"><b>9</b>On your phone<span>17</span></a>
+    <a href="#s4"><b>4</b>Looking at your hours<span>8</span></a><a href="#s10"><b>10</b>Your profile and your details<span>18</span></a>
+    <a href="#s5"><b>5</b>Leave<span>9</span></a><a href="#s11"><b>11</b>Who can see what<span>19</span></a>
+    <a href="#s6"><b>6</b>Messages<span>11</span></a><a href="#s12"><b>12</b>When something doesn’t work<span>20</span></a>
+  </nav>
+
+  <h3 class="gap" style="margin-top:9mm">If you used the old version</h3>
+  <p>Your messages, hours, leave and password are the same. These things moved:</p>
+  <table style="margin-top:3mm">
+    <thead><tr><th>What</th><th>Where it is now</th></tr></thead>
+    <tr><th>Check in, breaks, check out</th><td>At the top right of every page, and large on Today</td></tr>
+    <tr><th>Attendance, Leave, People</th><td>Under Workplace in the sidebar, below your conversations</td></tr>
+    <tr><th>Reply, react, edit, delete</th><td>Point at the message, or tap it on a phone</td></tr>
+    <tr><th>Light or dark screen</th><td>Press your name at the foot of the sidebar</td></tr>
+  </table>
+
+  <h3 style="margin-top:8mm">For your office</h3>
+  <p>If you print this guide for your team, fill this in first.</p>
+  <div class="fill"><table>
+    <tr><th>SmackChat address</th><td></td></tr>
+    <tr><th>Who to ask for help</th><td></td></tr>
+    <tr><th>We check in</th><td><i class="box"></i><span>in SmackChat</span><i class="box"></i><span>at the machine</span><i class="box"></i><span>either</span></td></tr>
+    <tr><th>To check in, you need</th><td><i class="box"></i><span>nothing extra</span><i class="box"></i><span>office Wi-Fi</span><i class="box"></i><span>location</span></td></tr>
+  </table></div>
+</section>
+
+<section class="sheet" id="s1">
+  <div class="top"><span>SmackChat guide for employees</span><span>Signing in</span></div>
+  <h2><b>1</b>Signing in</h2>
+  <div class="row first"><h3>The first time</h3><div>
+    <p>You get an invitation by email. Its link works for 14 days, and only for the email address it was sent to.</p>
+    <ol class="steps">
+      <li>Open the link. Check that the company name and the email address are right.</li>
+      <li>Type your name as colleagues know it.</li>
+      <li>Choose a password of at least 8 characters and type it twice.</li>
+      <li>Press <strong>Join the workspace</strong>. You arrive on the Today page.</li>
+    </ol>
+    <p>If you already have a SmackChat account with that email, press <strong>Log in first</strong> under the form.</p>
+  </div></div>
+  <figure style="margin:2mm 12mm 4mm"><img src="images/invite.jpg" alt="The invitation page with the fields for name and password"><figcaption>The invitation page.</figcaption></figure>
+  <div class="row"><h3>After that</h3><p>Go to your company’s SmackChat address, enter your work email and password, and press <strong>Log in</strong>. Leave <strong>New workspace</strong> alone: it opens a separate, empty company.</p></div>
+  <div class="row"><h3>Forgotten your password</h3><div><p>Press <strong>Forgot password?</strong> and enter your work email. The link you get works for one hour. A new password signs you out on every device.</p></div></div>
+  <div class="row"><h3>Shared computers</h3><p>Log out when you finish: press your name at the foot of the sidebar, then <strong>Log out</strong>.</p></div>
+</section>
+
+<section class="sheet" id="s2">
+  <div class="top"><span>SmackChat guide for employees</span><span>Finding your way around</span></div>
+  <h2><b>2</b>Finding your way around</h2>
+  <div class="map">
+    <div class="pic"><img src="images/sidebar.jpg" alt="The sidebar with six numbered parts">
+      <i class="n" style="top:8.9%">1</i><i class="n" style="top:14%">2</i><i class="n" style="top:22.5%">3</i><i class="n" style="top:42%">4</i><i class="n" style="top:58%">5</i><i class="n" style="top:95.2%">6</i>
+    </div>
+    <dl>
+      <div><i class="n">1</i><dt>Search</dt><dd>Finds messages, people and pages. Ctrl + K opens it from anywhere (⌘ K on a Mac).</dd></div>
+      <div><i class="n">2</i><dt>Today</dt><dd>The start page: your clock, who is in, unread messages and what is coming up.</dd></div>
+      <div><i class="n">3</i><dt>Channels</dt><dd>Conversations by subject. Everyone in the company can read a channel with a #. Only the people who were added can read one with a padlock. The number is how many messages you haven’t read, and the tick marks everything as read.</dd></div>
+      <div><i class="n">4</i><dt>Direct messages</dt><dd>Conversations between you and one other person. A green dot means they are online.</dd></div>
+      <div><i class="n">5</i><dt>Workplace</dt><dd>
+        <strong>Attendance</strong> has your hours, day by day.<br>
+        <strong>Leave</strong> has your balance and your requests.<br>
+        <strong>Schedule</strong> shows office hours and holidays.<br>
+        <strong>People</strong> is the staff list, and has your own details.<br>
+        The others are there only if your company uses them.<br>
+        The two arrows let you put the pages in your own order.</dd></div>
+      <div><i class="n">6</i><dt>You</dt><dd>Press your name for your profile, a dark screen, colours, “What is new in V2” and Log out. The sign beside it opens Settings.</dd></div>
+    </dl>
+  </div>
+  <p class="tip" style="margin-top:4mm"><strong>On a phone</strong> the sidebar is hidden. Press the three lines at the top left to open it.</p>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Finding your way around</span></div>
+  <h3>The Today page</h3>
+  <figure><img src="images/today.jpg" alt="The Today page"><figcaption>Today at 11:40. Sara checked in at 9:02, and the lit ticks are the hours she has worked.</figcaption></figure>
+  <div class="row"><h3>Your clock</h3><p>The dark panel has your hours so far, your week, the annual leave you have left, and the buttons for a break and for checking out.</p></div>
+  <div class="row"><h3>Team today</h3><p>Who is online, on leave or offline. Press a person to see more about them or to write to them.</p></div>
+  <div class="row"><h3>Unread and Coming up</h3><p>On the right are the conversations you haven’t read, then the next holidays, your own leave, and colleagues who will be away.</p></div>
+  <div class="row"><div><h3>The bell</h3></div><div class="side">
+    <p>The bell at the top right has what you were told: an answer to your leave request, a new payslip, a comment on your post. A red dot means something is new. Press a line to open what it is about.</p>
+    <figure><img src="images/bell.jpg" alt="The list of notifications under the bell"></figure>
+  </div></div>
+</section>
+
+<section class="sheet" id="s3">
+  <div class="top"><span>SmackChat guide for employees</span><span>Checking in and out</span></div>
+  <h2><b>3</b>Checking in and out</h2>
+  <p>The clock is at the top right of every page. Today has the same clock, larger. It doesn’t matter which one you use.</p>
+  <div class="clock" style="margin:7mm 0 8mm">
+    <img src="images/clock-idle.jpg" alt="Not checked in, with the button Check in"><p><strong>When you arrive,</strong> press Check in.</p>
+    <img src="images/clock-in.jpg" alt="Checked in, 2h 41m, with the buttons Take a break and Check out"><p><strong>While you work,</strong> the clock runs. You can close SmackChat or switch off the computer, and it keeps counting.</p>
+    <img src="images/clock-break.jpg" alt="On a break, with the buttons End break and Check out"><p><strong>For lunch or another break,</strong> press Take a break when you leave and End break when you are back. Breaks aren’t counted as work.</p>
+    <img src="images/clock-done.jpg" alt="Done, with the hours of the day"><p><strong>When you go home,</strong> press Check out. Your hours are sent to the office timesheet.</p>
+  </div>
+  <p class="tip"><strong>Don’t check out for lunch.</strong> Check out ends the day, and you can’t check in a second time on the same date. Take a break when you are coming back.</p>
+  <div style="height:5mm"></div>
+  <div class="row"><h3>If you forget to check out</h3><p>The clock runs until you stop it. The next time, SmackChat asks you to check out of the open shift before you start a new one. Do that, then tell HR when you really left. They can correct the day. You can’t change it yourself.</p></div>
+  <div class="row"><h3>Overtime</h3><div><p>A full day is the office hours less the break. With hours of 9:00 to 18:00 and a one-hour break, that is 8 hours. Work beyond it is shown as overtime, and so is work on a day off, a holiday or a full day of leave.</p><p>SmackChat counts the hours. Whether overtime is paid is for your company to say.</p></div></div>
+  <div class="row"><h3>“Outside scheduled hours”</h3><p>You checked in before the office opened, or after it closed. The time still counts, and you don’t need to do anything.</p></div>
+  <div class="row"><h3>On a phone</h3><p>Above most pages there is room for one button only. Open Today to check out.</p></div>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Checking in and out</span></div>
+  <div class="row first"><h3>If your office checks where you are</h3><div>
+    <p>Some companies accept a check-in only from the office. The clock then says what is needed: the office network, your location, or both. Breaks and checking out need it too.</p>
+    <p>The first time, your browser asks whether SmackChat may use your location. Choose <strong>Allow</strong>. SmackChat asks for your position when you press the button and doesn’t follow you during the day.</p>
+    <p>If it says you are too far away while you are at your desk, turn on Wi-Fi on that device, even if you don’t connect to a network. A phone or laptop finds its position much better that way.</p>
+  </div></div>
+  <div class="row"><h3>If your office has an attendance machine</h3><div>
+    <p>If the clock says <strong>Punch at the office machine</strong> and has no buttons, use the machine at the door. Your hours still show in SmackChat, with a few differences:</p>
+    <ul>
+      <li>The figure on the clock stands still and moves when the machine sends its next report. This is normal.</li>
+      <li>If you go out during the day, use the machine when you leave and again when you return.</li>
+      <li>After closing time, every use of the machine counts as leaving. If you use it again later, the later time is kept.</li>
+      <li>The day is final early the next morning, not when you walk out.</li>
+      <li>If the machine saw you only once, the day shows that no check-out was recorded, and zero hours. Tell HR, so that they can put in the right times.</li>
+    </ul>
+  </div></div>
+  <div class="row"><h3>Shorter or longer hours for a time</h3><p>Your company can set special office hours between two dates, for example in Ramadan. The clock, overtime and the length of a full day follow them by themselves. Schedule shows which hours apply.</p></div>
+</section>
+
+<section class="sheet" id="s4">
+  <div class="top"><span>SmackChat guide for employees</span><span>Looking at your hours</span></div>
+  <h2><b>4</b>Looking at your hours</h2>
+  <p>Open <strong>Attendance</strong>. It shows the current month, and the arrows at the top right go to other months. The boxes add up your hours, overtime, breaks and leave.</p>
+  <figure><img src="images/day.jpg" alt="A month in Attendance with one day open beside it"><figcaption>January for one employee, with the 14th open. Sara stayed until 19:15, so 1h 13m of that day is overtime.</figcaption></figure>
+  <div class="row"><h3>What the days mean</h3><div><ul>
+    <li>A <strong>green bar</strong> is a day you worked. It is full when the day was, and its dark end is overtime.</li>
+    <li><strong>Orange</strong> is a day that stayed under a full one.</li>
+    <li><strong>Blue</strong> is leave and <strong>pink</strong> is a holiday. Striped days are days off.</li>
+    <li><strong>No hours</strong> is a working day without attendance or leave. If that is wrong, tell HR.</li>
+  </ul></div></div>
+  <div class="row"><h3>One day in detail</h3><p>Press a day. It opens beside the month with every check-in, break and check-out. <strong>Ledger</strong> has the same days as a list.</p></div>
+  <div class="row"><h3>If a day is wrong</h3><p>Tell HR the date and the right times. Only people who look after attendance can change a day, and you see the correction here once it is saved. Look at your week every Friday, while everyone still remembers it.</p></div>
+</section>
+
+<section class="sheet" id="s5">
+  <div class="top"><span>SmackChat guide for employees</span><span>Leave</span></div>
+  <h2><b>5</b>Leave</h2>
+  <div class="side" style="grid-template-columns:1fr 78mm">
+    <div>
+      <ol class="steps">
+        <li>Open <strong>Leave</strong> and press <strong>Ask for leave</strong>.</li>
+        <li>Choose the type, for example annual or sick leave. Under it you see what you have left.</li>
+        <li>Choose the first and the last day. For a single day, pick the same date twice. You can then take the full day, the morning or the afternoon.</li>
+        <li>Add a reason if you want to.</li>
+        <li>Read the line above the buttons. It says how many days this is and what you will have left.</li>
+        <li>Press <strong>Send request</strong>.</li>
+      </ol>
+      <p>The name at the top of the form is the person who decides. You are told as soon as they have.</p>
+      <p class="tip gap">Wait for the approval before you book a flight.</p>
+    </div>
+    <figure><img src="images/ask.jpg" alt="The form Ask for leave, for two days of annual leave" style="border:0;box-shadow:0 0 0 .25mm var(--line)"><figcaption>Asking for two days.</figcaption></figure>
+  </div>
+  <div style="height:6mm"></div>
+  <div class="row"><h3>Asking afterwards</h3><p>If you were ill, you can enter the leave when you are back. SmackChat accepts dates up to 90 days in the past.</p></div>
+  <div class="row"><h3>Changing your mind</h3><div><p>Press <strong>Withdraw</strong> while nobody has decided, or <strong>Cancel</strong> once the leave is approved. You can cancel until the day before it starts. After that, ask the person who decides. Cancelled days go back to your balance.</p><p>A request can’t be edited. To move the dates, take it back and send a new one.</p></div></div>
+  <div class="row"><h3>More days than you have</h3><p>You can still ask. The days beyond your balance are unpaid unless the person who decides says otherwise, and the form warns you first. For half a day, they decide whether it is paid.</p></div>
+  <div class="row"><h3>Your balance</h3><div><p>The leave year runs from 1 January to 31 December. Some types let you carry unused days into the next year, up to a limit. The Leave page lists those by themselves.</p><p>Depending on the type, weekends and holidays inside your leave may not be counted. The form always shows the exact number before you send it.</p></div></div>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Leave</span></div>
+  <h3>Following your request</h3>
+  <figure><img src="images/leave.jpg" alt="The Leave page with balances, two requests and who is away"><figcaption>The Leave page. One request is approved, the other is still with Nadia. Below is who will be away.</figcaption></figure>
+  <div class="row"><h3>How far it is</h3><div>
+    <table>
+      <tr><th style="width:26mm">Pending</th><td>You asked, and nobody has decided yet. These days are not off your balance.</td></tr>
+      <tr><th>Waiting</th><td>Approved, and the days are still to come. They are off your balance.</td></tr>
+      <tr><th>Used</th><td>The days have been.</td></tr>
+      <tr><th>Declined</th><td>The answer was no, sometimes with a note. Press the request to read it.</td></tr>
+    </table>
+  </div></div>
+  <div class="row"><h3>All your requests</h3><p><strong>Your requests</strong> lists everything you asked for in a year. The arrows beside the year go back and forward.</p></div>
+  <div class="row"><h3>Who sees it</h3><p>Everyone in the company can see that you are away, the dates and the type. <strong>That includes sick leave.</strong> Only the person who decides, the owner and the admins can read your reason.</p></div>
+</section>
+
+<section class="sheet" id="s6">
+  <div class="top"><span>SmackChat guide for employees</span><span>Messages</span></div>
+  <h2><b>6</b>Messages</h2>
+  <p>Open a channel or a person in the sidebar, type at the bottom and press Enter. Shift + Enter starts a new line. On a phone, press <strong>Send</strong>.</p>
+  <figure><img src="images/thread.jpg" alt="A channel with a thread open on the right"><figcaption>A channel, with a thread open on the right. The answers about order 4127 stay together there.</figcaption></figure>
+  <div class="row"><h3>Writing to someone for the first time</h3><p>Press the + beside <strong>Direct messages</strong> and choose their name. A message you didn’t finish stays where you left it, on that device.</p></div>
+  <div class="row"><h3>Replying in a thread</h3><p>A thread keeps the answers to one message together, and the channel stays easy to read. “3 replies” under a message opens its thread.</p></div>
+  <div class="row"><h3>Getting someone’s attention</h3><p>Type @ and the first letters of a name, then choose the person from the list.</p></div>
+  <div class="row"><h3>Without a connection</h3><p>Your message waits and is sent by itself when you are online again. If one can’t be sent, it stays with <strong>Retry</strong> and <strong>Delete</strong> beside it.</p></div>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Messages</span></div>
+  <h3>What you can do with a message</h3>
+  <p>Point at a message with the mouse, or tap it on a phone. A small bar appears on it: react with an emoji, reply in a thread, or open the menu with three dots.</p>
+  <figure><img src="images/tools.jpg" alt="The bar on a message with its menu open: Forward, Copy text, Edit, Who has seen it, Delete"><figcaption>Your own message, with its menu open.</figcaption></figure>
+  <div class="row"><h3>Forward</h3><p>Sends the message, with its files, to other channels or colleagues. You can add a note. The name of a private channel is never passed on.</p></div>
+  <div class="row"><h3>Edit and delete</h3><p>Only for your own messages. An edited message says so, and a deleted one leaves a line in its place. A reply in a thread can be deleted but not edited.</p></div>
+  <div class="row"><h3>Who has seen it</h3><p>“Seen” under your message means it was on the other person’s screen. You can turn this off in Settings, under Profile. Then nobody sees what you have read, and you don’t see it of others either.</p></div>
+  <h3 style="margin-top:6mm">Around the message box</h3>
+  <figure><img src="images/composer.jpg" alt="The message box with the formatting buttons shown"></figure>
+  <div class="row first"><h3>The buttons</h3><p>From left to right: attach files, formatting, mention someone, emoji, make a poll, and write with AI. Polls are for channels.</p></div>
+  <div class="row"><h3>Files and photos</h3><div><p>Press the paper clip, or drag files into the message. You can send up to 10 at once, each up to 20 MB: photos, short videos, PDF, Word, Excel, text and zip files. They open inside SmackChat.</p><p><strong>Don’t send passport copies, bank details or medical papers in a channel.</strong> Section 10 says where your documents go.</p></div></div>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Messages</span></div>
+  <div class="row first"><h3>Finding an old message</h3><div>
+    <p>Press Ctrl + K (⌘ K on a Mac) and type at least two characters. To look in one conversation only, open it and press the magnifying glass above it. The search covers recent messages, not the whole history.</p>
+    <figure><img src="images/search.jpg" alt="Searching for 4127 finds two messages and one channel" style="border:0"></figure>
+    <p>In some companies older messages are deleted automatically, often after 90 days. <strong>Details and files</strong> above a conversation says so. Save what you need to keep somewhere else.</p>
+  </div></div>
+  <div class="row"><h3>Catching up</h3><p>After a day away, open the menu with three dots above a conversation and choose <strong>Summarize</strong>. Pick what is new, today, yesterday, the last 7 days or any other day. Some browsers don’t have this.</p></div>
+  <div class="row"><h3>Starting a channel</h3><p>Anyone can. Press the + beside <strong>Channels</strong>, give it a short name and say what it is for. Turn on <strong>Private channel</strong> if only some people should read it, and add them. Look first whether there is already a channel for the subject.</p></div>
+  <div class="row"><h3>Channels you can only read</h3><p>In some private channels only certain people can send. Where you would type, it says “Only chosen people can send messages here.” You can still read and react. If you need to send something there, ask an admin.</p></div>
+  <div class="row"><h3>The AI button</h3><div><p>The sparkle can make what you typed shorter, more professional or more casual, or correct its grammar. The arrow beside it then brings your own words back. It works on your device, and your messages aren’t sent to an AI company. The first time it may need a large download, so use Wi-Fi. Some browsers don’t have it.</p><p class="tip"><strong>Be careful with Ask AI</strong> in the same menu. If you ask it for a message, it sends the message straight away. If you ask it to check you out, it does.</p></div></div>
+</section>
+
+<section class="sheet" id="s7">
+  <div class="top"><span>SmackChat guide for employees</span><span>Calls</span></div>
+  <h2><b>7</b>Calls</h2>
+  <p>Calls are between two people. Open your conversation with someone and press the telephone for a voice call, or the camera for video.</p>
+  <p>The first time, your browser asks to use the microphone and camera. Choose <strong>Allow</strong>, or the other person won’t hear you.</p>
+  <div class="two gap">
+    <figure style="margin-top:0"><img src="images/ring.jpg" alt="An incoming voice call with a red and a green button" style="border-radius:4mm"><figcaption>An incoming call. Red declines, green answers.</figcaption></figure>
+    <figure style="margin-top:0"><img src="images/call.jpg" alt="The window of a voice call with its buttons"><figcaption>During a call.</figcaption></figure>
+  </div>
+  <div class="row"><h3>During the call</h3><p>The buttons are, from left to right: microphone, camera, share your screen, and end the call. You can go on using SmackChat while you talk. The small arrow makes the window smaller, and the one beside it fills the screen.</p></div>
+  <div class="row"><h3>If you hear nothing</h3><p>Look for <strong>Tap to hear the call</strong> and press it. Some browsers keep the sound off until you do.</p></div>
+  <div class="row"><h3>Missed calls</h3><p>A call that nobody answers stops after about a minute. If notifications are on, the other person sees that they missed it.</p></div>
+  <div class="row"><h3>Your ringtone</h3><p>Choose Marimba, Classic or Chime in Settings, under Notifications. You hear it when you pick it.</p></div>
+</section>
+
+<section class="sheet" id="s8">
+  <div class="top"><span>SmackChat guide for employees</span><span>Feed, pay, supplies and more</span></div>
+  <h2><b>8</b>Feed, pay, supplies and more</h2>
+  <p>Your company chooses which of these it uses. If a page isn’t in your sidebar, it is off.</p>
+  <div class="side gap" style="grid-template-columns:1fr 72mm">
+    <div>
+      <h3>Feed</h3>
+      <p>News, pictures and documents for the whole company. Write in the box at the top and press <strong>Post</strong>. The arrow beside it posts later, at a time you choose.</p>
+      <p>Press the thumb to like a post, the face for another emoji, and <strong>Comment</strong> to answer.</p>
+      <p>You can change the words of your own post, or delete it, in its menu with three dots.</p>
+      <p>In some companies only certain people can post. Everyone can read.</p>
+    </div>
+    <figure><img src="images/feed.jpg" alt="The Feed with two posts"></figure>
+  </div>
+  <div class="row" style="margin-top:6mm"><h3>Payroll</h3><div>
+    <p>Your payslips. You are told when a new one is ready. Press <strong>Open payslip</strong> to see every line, and <strong>Open as PDF</strong> to keep or print it.</p>
+    <p>If you paid for something for the company, press <strong>Add an expense</strong> and add a photo of the receipt. You get the money back with a later payslip. <strong>Ask for an advance</strong> asks for money ahead of payday. Both need an approval, and your company can turn either of them off.</p>
+  </div></div>
+  <figure style="margin-top:1mm"><img src="images/pay.jpg" alt="The Payroll page with a payslip open beside it"><figcaption>Your pay, with a payslip open. Nobody sees this but you and the people who do the payroll.</figcaption></figure>
+</section>
+
+<section class="sheet">
+  <div class="top"><span>SmackChat guide for employees</span><span>Feed, pay, supplies and more</span></div>
+  <div class="row first"><h3>Supplies</h3><div>
+    <p>Ask for paper, pens or anything else the office buys.</p>
+    <ol class="steps">
+      <li>Press <strong>New request</strong> and add the items, with how many of each.</li>
+      <li>Press <strong>Send for approval</strong>. The form says who approves it.</li>
+      <li>You are told when it is approved, and again when the items are ready for you.</li>
+      <li>When you have them, open the request and press <strong>I received it</strong>.</li>
+    </ol>
+    <figure><img src="images/supplies.jpg" alt="The Supplies page with two requests"></figure>
+    <p>A request can’t be edited after you sent it. <strong>Request again</strong> fills in a new form from an old one.</p>
+  </div></div>
+  <div class="row"><h3>Assets</h3><div>
+    <p>What the company gave you to use, such as a laptop or a phone. If something breaks, press <strong>Report a problem</strong>, say what is wrong and add a photo. The page is in your sidebar while you have something.</p>
+    <figure><img src="images/assets.jpg" alt="The Assets page with a desk phone and a laptop"></figure>
+  </div></div>
+  <div class="row"><h3>Letters</h3><p>A salary certificate, or a letter for a bank or an embassy. Open <strong>HR</strong>, press <strong>Ask for a letter</strong> and say who it is for. HR writes and signs it, and you open it there.</p></div>
+  <div class="row"><h3>Tock</h3><div>
+    <p>An assistant you can ask in your own words: how much leave you have left, who is away next week, or to prepare a leave request. It shows you a card with what it would do, and nothing happens until you confirm it.</p>
+    <p>Tock uses an AI company that your employer chose, so what you type to it leaves SmackChat. It can’t read your chats.</p>
+  </div></div>
+</section>
+
+<section class="sheet" id="s9">
+  <div class="top"><span>SmackChat guide for employees</span><span>On your phone</span></div>
+  <h2><b>9</b>On your phone</h2>
+  <div class="phones">
+    <figure><img src="images/phone-today.jpg" alt="Today on a phone"><figcaption>Today, with your clock.</figcaption></figure>
+    <figure><img src="images/phone-menu.jpg" alt="The sidebar on a phone"><figcaption>The sidebar, behind the three lines at the top left.</figcaption></figure>
+    <figure><img src="images/phone-chat.jpg" alt="A channel on a phone"><figcaption>A channel. Tap a message to react or edit, or pull it to the right to reply.</figcaption></figure>
+  </div>
+  <div style="height:6mm"></div>
+  <div class="row"><h3>Put it on your home screen</h3><div class="two">
+    <div><p><strong>iPhone, in Safari</strong></p><ol class="steps" style="margin-top:1.5mm"><li>Open your SmackChat address.</li><li>Press Share, then <strong>Add to Home Screen</strong>.</li><li>Open the new icon and sign in.</li></ol></div>
+    <div><p><strong>Android, in Chrome</strong></p><ol class="steps" style="margin-top:1.5mm"><li>Open your SmackChat address.</li><li>Press the three dots, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Open the new icon and sign in.</li></ol></div>
+  </div></div>
+  <div class="row"><h3>The SmackChat app</h3><p>There is also a separate app, which looks different from this guide. To connect it to your company, open Settings on a computer, then <strong>Workspace</strong>, and scan the QR code there with the app.</p></div>
+  <div class="row"><h3>Notifications</h3><p>Press the bar at the top of SmackChat, or turn on <strong>Notifications</strong> in Settings, and choose Allow. Do this on each device. On an iPhone they work only when you open SmackChat from the home screen icon. A notification says who wrote, but never what: nobody can read your messages from a locked phone.</p></div>
+  <div class="row"><h3>Calls on a phone</h3><p>While SmackChat is open, a call fills the screen and rings. When it is closed you get a notification, which is easier to miss. For something urgent, ring the person’s number.</p></div>
+</section>
+
+<section class="sheet" id="s10">
+  <div class="top"><span>SmackChat guide for employees</span><span>Your profile and your details</span></div>
+  <h2><b>10</b>Your profile and your details</h2>
+  <div class="row first"><h3>Profile</h3><p>In <strong>Settings</strong>, under Profile, you can add a photo, correct your name and job title, and set a status such as “In a meeting”. Press <strong>Save profile</strong> afterwards. The quick statuses save themselves.</p></div>
+  <div class="row"><h3>Colours and a dark screen</h3><div><p>Press your name at the foot of the sidebar, then <strong>Theme and colours</strong>. Choose light or dark, and one of seven colours or your own. It changes only your screen, on this device.</p><figure style="margin-bottom:0"><img src="images/theme.jpg" alt="Choosing light or dark and a colour"></figure></div></div>
+  <div class="row"><h3>Your staff details</h3><div>
+    <p>Open <strong>People</strong>, press your own name, then <strong>My details</strong>. Keep your phone number, address, emergency contact, and your ID, passport and visa up to date yourself.</p>
+    <p>Details with a lock, such as your start date, are changed by HR. Ask them if one is wrong.</p>
+  </div></div>
+  <div class="row"><h3>Your documents</h3><div>
+    <p>On the same page, press <strong>Upload</strong> to hand in a passport copy, a visa or a certificate. Your company checks it first, and until then you can take it back. The documents in your record are there for you to open at any time.</p>
+    <p><strong>Fill in from a document</strong> reads the numbers and dates from a photo of your passport or ID, on your own device. Check what it found before you save.</p>
+  </div></div>
+  <div class="row"><h3>A copy of your data</h3><p>In Settings, under Account, press <strong>Download my data</strong>. <strong>Delete account</strong> on the same page can’t be undone, so talk to HR before you use it.</p></div>
+</section>
+
+<section class="sheet" id="s11">
+  <div class="top"><span>SmackChat guide for employees</span><span>Who can see what</span></div>
+  <h2><b>11</b>Who can see what</h2>
+  <table>
+    <tr><th style="width:58mm">Messages in a # channel</th><td>Everyone in the company</td></tr>
+    <tr><th>Messages in a private channel</th><td>The people in it. Someone added later may be able to read older messages too</td></tr>
+    <tr><th>Direct messages</th><td>You and the other person. Managers can’t open them</td></tr>
+    <tr><th>Posts and comments on the Feed</th><td>Everyone in the company</td></tr>
+    <tr><th>Whether you are online, your status</th><td>Everyone in the company</td></tr>
+    <tr><th>Your hours</th><td>You, the owner, the admins, and people who look after attendance</td></tr>
+    <tr><th>Leave: dates and type</th><td>Everyone in the company</td></tr>
+    <tr><th>Leave: your reason</th><td>You, the person who decides, the owner and the admins</td></tr>
+    <tr><th>Your payslips and bank details</th><td>You, the owner, and people who do the payroll</td></tr>
+    <tr><th>Your staff details</th><td>You, the owner, the admins, and people who look after employee records</td></tr>
+    <tr><th>Your documents</th><td>You, the owner, the admins, and people who look after documents. Each opening is noted</td></tr>
+    <tr><th>What you ask Tock</th><td>You. The AI company your employer chose receives it to answer you</td></tr>
+  </table>
+  <p class="tip gap"><strong>Messages are encrypted before they leave your device,</strong> so the server can’t read them. Files, photos and the Feed don’t have this protection.</p>
+</section>
+
+<section class="sheet" id="s12">
+  <div class="top"><span>SmackChat guide for employees</span><span>When something doesn’t work</span></div>
+  <h2><b>12</b>When something doesn’t work</h2>
+  <table class="trouble">
+    <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
+    <tr><th>Still the old look</th><td>Reload the page. If SmackChat is on your home screen, close it completely and open it again.</td></tr>
+    <tr><th>“This invite has expired”</th><td>Ask for a new one. Invitations last 14 days.</td></tr>
+    <tr><th>“Too many attempts”</th><td>The password was wrong five times. Wait five minutes, or use Forgot password?</td></tr>
+    <tr><th>“Your connection is not on an approved IP”</th><td>You aren’t on the office network. Connect to the office Wi-Fi, turn off mobile data and any VPN, and try again.</td></tr>
+    <tr><th>“Location is blocked”</th><td>Allow location for SmackChat in the browser, and check that location is on in the settings of the phone or computer.</td></tr>
+    <tr><th>“You are about 300 m away from the approved location”</th><td>Turn on Wi-Fi on the device and allow precise location. Move closer to a window and try again.</td></tr>
+    <tr><th>“Check out of the open shift before starting another”</th><td>You forgot to check out last time. Check out, check in again, and tell HR when you really left.</td></tr>
+    <tr><th>“You already finished today’s shift”</th><td>You have checked out today and can’t check in again. Tell HR if you are still working.</td></tr>
+    <tr><th>“No check-out was recorded”</th><td>The attendance machine saw you only once that day. Tell HR when you left.</td></tr>
+    <tr><th>“Waiting for the conversation key on this device”</th><td>Log out and sign in again with your password. If it stays, which can happen after a password reset, ask a colleague in that conversation to open SmackChat, then reload the page.</td></tr>
+    <tr><th>No notifications</th><td>Look in Settings, Notifications on that device, then in the settings of the phone or browser. On an iPhone, open SmackChat from the home screen icon.</td></tr>
+    <tr><th>The other person can’t hear you</th><td>Check that your microphone is on in the call, and that the browser may use it.</td></tr>
+    <tr><th>“SmackChat is not answering”</th><td>Usually the internet connection. You are still signed in, and it tries again by itself.</td></tr>
+  </table>
+  <p class="tip gap">For anything else, ask the owner or an admin of your workspace. Tell them what you pressed and what the screen said. A photo of the screen helps.</p>
+</section>
+</body>
+</html>

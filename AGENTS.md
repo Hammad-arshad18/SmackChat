@@ -63,7 +63,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/recruitment/openings/:opening` | `JobOpeningView.vue`, needs `recruitment.view`. `?stage=` is the stage shown |
 | `/w/:slug/recruitment/candidates/:candidate` | `CandidateView.vue`, needs `recruitment.view` |
 | `/w/:slug/hours` | `HoursView.vue` |
-| `/w/:slug/guide` | `GuideView.vue`: what moved and what is new in V2, for everyone. In the menu under the person's name |
+| `/w/:slug/guide` | `GuideView.vue`: the guide for employees (a PDF that comes with the app), what moved and what is new in V2, for everyone. In the menu under the person's name |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/access` | `AccessView.vue`, the owner only (`ownerOnly` in the router). `?person=` is who is open, `?by=permission` the other way around |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
@@ -513,7 +513,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*` (`Toolbox`, `Lookups`, `Suggestions`, `Modules`), `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/lib/aiText.js`, `resources/js/aiFacts.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
-| Welcome and guide | `WelcomeDialog.vue`, `GuideView.vue`, `lib/welcome.js`, `docs/UPGRADE-V2.md` |
+| Welcome and guide | `WelcomeDialog.vue`, `GuideView.vue`, `lib/welcome.js`, `docs/UPGRADE-V2.md`, `docs/employee-guide/guide.html` (what `resources/guide/SmackChat-employee-guide.pdf` is printed from; how is at its top) |
 | Look and themes | `resources/css/tokens.css`, `resources/css/*`, `resources/js/theme.js`, `lib/palette.js`, `colorTheme.js`, `ThemePicker.vue`, `resources/js/components/ui/*`, `resources/js/components/bits/*`, `resources/js/components/frame/*` |
 | Settings | `SettingsView.vue`, `resources/js/components/settings/*`, the `*Settings.vue` of each module |
 | Chat UI | `ChannelView.vue`, `resources/js/components/chat/*`, `Composer.vue`, `resources/js/components/composer/*` |
