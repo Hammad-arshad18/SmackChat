@@ -412,7 +412,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - Live: `feed.posted` and `feed.changed`, without data and at most once a second for each company. A tab does not ask for the people of the workspace on either: a new post adds one to the count in the menu, and only an open, visible feed asks `changes`, after a wait of its own (`refreshDelay`): from 1.2 seconds, and up to 11 the more people the company has. Without a live line an open, visible feed asks `changes` every 10 seconds instead of every two minutes (`feedPollWait`). Settings announce `member.changed`.
 - `smackchat:prune-history` also runs `FeedFiles::sweep`: links that ran out, files that were uploaded and not posted within a day, and the files of deleted posts. Nobody holds more than 40 files and links that are not posted. Taking a file back (`DELETE feed/files/{file}`, or `…/uploads/{upload}`) locks its row, so it cannot be taken out of a post that is being made with it.
 - Posts are never pruned. Someone who leaves keeps their posts under the name they posted with (`author_name`), without a photo. Deleting an account deletes their posts, comments, reactions and files everywhere (`FeedPosts::accountGoing`), and `/me/export` has `feed_posts` and `feed_comments`.
-- The mobile app has no feed yet. A notice of type `feed` points at `/w/{slug}/feed?post={ref}`.
+- The mobile app has the feed too: posts with pictures and documents, comments, reactions, posts that wait for their time, help with the wording, pins and the settings. It sends a file as `uploads.direct` says, through this server after a 409, and makes the small copy of a picture itself. It loads every picture and file through this server (`feed/files/{file}`, `?size=thumb`) and never from `thumb` or a link, so an encrypted file needs nothing of it. A notice of type `feed` points at `/w/{slug}/feed?post={ref}`.
 
 ## HR management
 
@@ -454,7 +454,8 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - `recruitment` in `GET /workspaces/{slug}` and `GET /members`: `enabled`, `sees`, `mine` (interviews they sit in) and `waiting` (those that began and still need their feedback, the count in the menu).
 - `recruitment_settings.keep_months` (12 at first, null for never): `smackchat:prune-candidates` deletes each night who was not hired and is not being considered, that long after the last thing that happened to them (`candidates.touched_at`), with files, interviews and history. Someone who was hired stays, and is not deleted by hand either.
 - Leaving the company takes someone off the panels they gave no feedback on. Deleting an account deletes the candidate profile it was hired into, and one with its email in a company it was in, with the files. Not in other companies: an address alone does not prove who someone is.
-- No tool of the assistant reads or writes recruitment, and the mobile app has none of it.
+- No tool of the assistant reads or writes recruitment.
+- The mobile app has recruitment too, through the same addresses: openings, candidates and their CVs (several at once), the stages, interviews with feedback and the calendar file, the offer with its email and letter, hiring, help with the wording, and Tock reading a CV. It can also read a CV with the AI on the phone: that opinion stays on the phone and is not saved here.
 
 ## Assistant
 
