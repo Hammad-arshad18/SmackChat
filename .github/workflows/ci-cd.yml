@@ -1,5 +1,5 @@
 # CI on every PR / push. SSH deploy to Hostinger on push/merge to main
-# (and manual workflow_dispatch), and to the staging site on push/merge to v2/redesign.
+# (and manual workflow_dispatch), and to the staging site on push/merge to staging.
 #
 # Another branch for staging: change it in two places, `on.push.branches` and the `if` of the deploy
 # job. Only main goes to the production folder; whatever else is deployed goes to staging.
@@ -28,7 +28,7 @@ name: CI/CD
 on:
   pull_request:
   push:
-    branches: [main, v2/redesign]
+    branches: [main, staging]
   workflow_dispatch:
 
 concurrency:
@@ -158,7 +158,7 @@ jobs:
   deploy:
     name: Deploy to Hostinger (SSH)
     needs: [test, frontend, migrate-mysql]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v2/redesign'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging'))
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
