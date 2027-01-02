@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * Chat files and profile photos. Where they are kept is up to FileStore: the company's own
@@ -110,6 +111,56 @@ class ChatFiles
         return $this->store->keep($disk, $path, $file, UploadRules::mime($extension), fn () => $this->record(
             $channel->id, $user->id, $disk, $path, $file->getClientOriginalName(), $extension, $size, $head,
         ));
+    }
+
+    /**
+     * Copies of a message's files for another conversation. Each is a file of its own, so deleting the
+     * original leaves it, and only people of the new conversation open it. All of them or none.
+     *
+     * @return list<Attachment>
+     */
+    public function copyFrom(Message $message, Channel $channel, User $user): array
+    {
+        $copies = [];
+
+        try {
+            foreach ($message->attachments()->orderBy('id')->get() as $file) {
+                $copies[] = $this->copy($file, $channel, $user);
+            }
+        } catch (Throwable $exception) {
+            // One that storage does not delete now is left to `sweepUnused`.
+            array_walk($copies, fn (Attachment $copy) => $this->discard($copy));
+
+            throw $exception;
+        }
+
+        return $copies;
+    }
+
+    private function copy(Attachment $file, Channel $channel, User $user): Attachment
+    {
+        abort_unless($this->store->exists($file->disk, $file->path), 422, 'A file of that message is no longer there.');
+
+        $disk = $this->store->diskFor($channel->workspace);
+        $path = $this->newPath($disk, $channel, $file->extension);
+
+        try {
+            $disk === $file->disk
+                ? $this->store->duplicate($disk, $file->path, $path)
+                : $this->store->transfer($file->disk, $file->path, $disk, $path, $file->mime_type);
+
+            return Attachment::query()->create([
+                ...$file->only(['original_name', 'extension', 'mime_type', 'size', 'width', 'height']),
+                'channel_id' => $channel->id,
+                'user_id' => $user->id,
+                'disk' => $disk,
+                'path' => $path,
+            ]);
+        } catch (Throwable $exception) {
+            $this->store->eraseOrRemember($disk, $path);
+
+            throw $exception;
+        }
     }
 
     /** @return array{url: string, expires_at: string|null} */

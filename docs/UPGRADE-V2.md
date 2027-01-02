@@ -1,6 +1,6 @@
 # Upgrade to SmackChat V2
 
-For whoever runs the server. The people who use SmackChat have their own guide inside the app: press your name at the foot of the sidebar, then **What is new in V2**.
+For whoever runs the server. The people who use SmackChat have their own guide inside the app: press your name at the foot of the sidebar, then **What is new in V2**. The guide for employees opens there too, as a PDF to print or download.
 
 V2 is a new design of the same app. Messages, files, attendance, leave, payroll and encryption keys stay as they are. Each person sees a short welcome once.
 

@@ -1,11 +1,13 @@
 <script setup>
 import { computed } from 'vue';
+import ForwardCard from '@/components/chat/ForwardCard.vue';
 import MessageFrame from '@/components/chat/MessageFrame.vue';
 import UiRing from '@/components/ui/UiRing.vue';
 import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
 import PollCard from '@/components/PollCard.vue';
 import { unsentPoll } from '@/lib/ballot';
+import { forwardOf } from '@/lib/forward';
 import { useAuthStore } from '@/stores/auth';
 
 /** A message the server does not have yet. It stands where it will be once it is sent. */
@@ -18,14 +20,16 @@ const props = defineProps({
 defineEmits(['retry', 'discard']);
 const auth = useAuthStore();
 
+const forward = computed(() => forwardOf(props.item.document));
 const poll = computed(() => (props.item.poll ? { channel_id: props.item.channelId, document: props.item.document, poll: unsentPoll(props.item.poll) } : null));
 </script>
 
 <template>
     <MessageFrame class="pending" :class="{ failed: item.error }" :person="auth.user" :at="item.createdAt" :stacked="stacked" :narrow="narrow" :emoji-only="emojiOnly">
         <PollCard v-if="poll" :message="poll" preview />
+        <ForwardCard v-else-if="forward" :forward="forward" :attachments="item.attachments" />
         <MessageBody v-else :node="item.document" />
-        <MessageAttachments v-if="item.attachments.length" :items="item.attachments" />
+        <MessageAttachments v-if="!forward && item.attachments.length" :items="item.attachments" />
 
         <template #foot>
             <div class="send-state" role="status">

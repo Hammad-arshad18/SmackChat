@@ -189,6 +189,12 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - Never say who voted in an anonymous poll: not in an answer, an event, the audit log or an export of someone else, and not to the owner.
 - A poll cannot be edited or opened again: people voted on what it said.
 
+## Forwarding
+
+- A forward never names a private channel or the people of a direct message: `makeForward` leaves the name out. Do not put it back in, and do not show a link to someone who cannot open the original.
+- Everything in `document.forwarded` was written by someone's app. Read it only through `forwardOf`, and never take it as proof of who wrote something.
+- Files of a forward are copies made by `ChatFiles::copyFrom`. Never let a second message point at the same stored file: deleting one would take it from the other.
+
 ## Threads, reactions, URLs
 
 - Desktop thread column includes its own reply field. The channel composer still posts to the channel.

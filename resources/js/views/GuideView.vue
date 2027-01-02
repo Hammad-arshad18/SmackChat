@@ -1,6 +1,8 @@
 <script setup>
 /** What changed from V1 to V2, for the people who use it. docs/UPGRADE-V2.md is for whoever runs the server. */
 import { computed } from 'vue';
+import coverUrl from '../../guide/cover.webp';
+import guideUrl from '../../guide/SmackChat-employee-guide.pdf';
 import UiNotice from '@/components/ui/UiNotice.vue';
 import UiPanel from '@/components/ui/UiPanel.vue';
 import { useOfficeStore } from '@/stores/office';
@@ -9,6 +11,16 @@ import { useUiStore } from '@/stores/ui';
 const office = useOfficeStore();
 const ui = useUiStore();
 const at = (path) => `/w/${office.slug}${path}`;
+
+/** The guide for employees comes with the app (docs/employee-guide), so it opens like any other document. */
+async function loadGuide() {
+    const response = await fetch(guideUrl);
+    if (!response.ok) throw new Error('The guide did not load.');
+    const blob = await response.blob();
+
+    return { url: URL.createObjectURL(blob), blob };
+}
+const openGuide = () => ui.openMediaPreview({ items: [{ name: 'SmackChat guide for employees.pdf', extension: 'pdf', kind: 'file', load: loadGuide }], index: 0 });
 
 const SAME = [
     'Your messages, files, hours, leave and payslips',
@@ -42,6 +54,15 @@ const fresh = computed(() => [
 <template>
     <div class="page narrow guide">
         <p class="lead">V2 is a new design of the same SmackChat. There is nothing to set up. This page says what moved and what is new, and stays in the menu under your name.</p>
+
+        <UiPanel class="book">
+            <img :src="coverUrl" alt="" width="480" height="679">
+            <div>
+                <h2>Guide for employees</h2>
+                <p>What you use every day, with pictures: checking in, leave, messages, calls, your phone, and what to do when something doesn’t work. Read it here or download it.</p>
+                <Button label="Open the guide" icon="pi pi-book" @click="openGuide" />
+            </div>
+        </UiPanel>
 
         <UiPanel title="What stays the same">
             <ul class="same"><li v-for="item in SAME" :key="item"><i class="pi pi-check" aria-hidden="true" />{{ item }}</li></ul>
@@ -98,6 +119,22 @@ const fresh = computed(() => [
 
 .guide > .ui-panel { margin-bottom: 16px; }
 
+.book {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+}
+
+.book img {
+    flex: none;
+    width: 124px;
+    height: auto;
+    border-radius: var(--radius-sm);
+    box-shadow: var(--float);
+}
+
+.book p { margin: 6px 0 14px; color: var(--muted); line-height: 1.5; }
+
 ul {
     display: grid;
     gap: 9px;
@@ -141,6 +178,9 @@ dd {
 .ask { margin-top: 16px; }
 
 @media (max-width: 700px) {
+    .book { align-items: flex-start; gap: 16px; }
+    .book img { width: 84px; }
+
     dl { grid-template-columns: minmax(0, 1fr); }
 
     /* Three columns have no room: each thing is a few lines under each other. */

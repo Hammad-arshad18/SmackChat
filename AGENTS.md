@@ -15,7 +15,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - A private channel can keep sending for chosen people (`channels.posting` = `everyone` or `chosen`, `channel_user.can_post`). See "Who can send".
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
-- Threads, reactions, edit, delete, copy. Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
+- Threads, reactions, edit, delete, copy, forward (see "Forwarding"). Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
@@ -63,7 +63,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 | `/w/:slug/recruitment/openings/:opening` | `JobOpeningView.vue`, needs `recruitment.view`. `?stage=` is the stage shown |
 | `/w/:slug/recruitment/candidates/:candidate` | `CandidateView.vue`, needs `recruitment.view` |
 | `/w/:slug/hours` | `HoursView.vue` |
-| `/w/:slug/guide` | `GuideView.vue`: what moved and what is new in V2, for everyone. In the menu under the person's name |
+| `/w/:slug/guide` | `GuideView.vue`: the guide for employees (a PDF that comes with the app), what moved and what is new in V2, for everyone. In the menu under the person's name |
 | `/w/:slug/members` | `MembersView.vue` |
 | `/w/:slug/members/access` | `AccessView.vue`, the owner only (`ownerOnly` in the router). `?person=` is who is open, `?by=permission` the other way around |
 | `/w/:slug/members/:person` | `EmployeeView.vue` |
@@ -132,6 +132,15 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Each person can arrange the menu
 - `POST …/poll/close`: the author, or `chat.moderate` (then in the audit log). `smackchat:close-polls` closes what has reached `closes_at`, every minute; votes stop at the time itself.
 - `message.poll` in an answer is for its viewer: `results_shown` says whether `votes` are there, `mine` is their own choice, `voters` is how many people voted. `GET …/poll/votes` has the names by option key, 403 for an anonymous poll or while the results are hidden.
 - The event is `poll.changed` on `message`, with the message and without who it was. In every broadcast `mine` is null, and `votes` too unless everyone may see them. The client keeps what it knew (`keepMine`); a tab that may see the count then asks within some seconds.
+
+### Forwarding
+
+- Forward, in the menu of a message, sends it to up to 10 channels and colleagues at once (`ForwardDialog.vue`), with a note of up to 2,000 characters. A reply and a poll can be forwarded too, a poll as its question and options in words. A conversation with a colleague is made when there is none yet. Only conversations the person can send in are offered.
+- A forward is a new message of whoever forwards it, sealed for its new conversation and sent through the outbox. The server does not know that it is one. `document.forwarded` has who wrote it, when, and where; the last block of `content` is a quote that begins with "Forwarded from …", so an app that does not know forwards, as the mobile app, shows that. `lib/forward.js` makes and reads it, `ForwardCard.vue` draws it.
+- The name of a place is in it only for a public channel. Someone who cannot open the conversation reads "a private channel" or "a direct message" and has no link; whoever can gets "View original". The dialog says so before something leaves a private channel or a direct message.
+- Forwarded again without a note, it still says who wrote it first. With a note, the whole message is what is forwarded.
+- Files are copied: `POST …/channels/{channel}/attachments/copies` (`message_id`) → `{attachments}`, all of them or none, for someone who can read the message and send in the channel. Each copy is a file of its own in the company's bucket, so it stays when the original is deleted, and one that is never sent is cleared after 3 days like any upload.
+- Editing a forward changes only the note (`withNote`), which can be taken away.
 
 ### Files
 
@@ -277,6 +286,8 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 
 Types and quotas are set in Settings → Leave (`LeaveSettingsController`); asking and deciding are on the Leave page (`LeaveController`). `LeaveService` owns the changes.
 
+- A type is deleted (`DELETE /leave/types/{type}`, `LeaveService::deleteType`) only while nobody ever asked for it; any request, a withdrawn one too, makes it a 409. Then it can be turned off, which keeps its history. `types[].requests` says how many there are. Deleting also takes it out of Payroll's `leave_payout_types`.
+
 - Amounts are stored as whole half days (`units`, 2 = a day). The API speaks days.
 - A type counts `working` days (weekends and holidays inside a request are free) or `calendar` days. Quota null is no limit; 0 is leave that is always unpaid.
 - The leave year is the calendar year. Balances are worked out on read by `LeaveLedger` from `leave_quotas` and `leave_days`; nothing is stored and nothing rolls over on 1 January. `leave_quotas` holds what applies from a year on, for everyone (`scope_key` 0) or one person, so a change this year leaves earlier years alone.
@@ -333,7 +344,7 @@ Types and quotas are set in Settings → Leave (`LeaveSettingsController`); aski
 - A gate pass (`GP-0001`, counted for each workspace) has a reason: `repair`, `transfer` (to another office), `home`, `sold`, `scrapped`, `other`. `GatePass::comesBack` says which come back; whoever makes an `other` one chooses. What does not come back is retired at once and the pass is closed.
 - There is no separate repair: it is a gate pass with that reason. `POST …/receive` takes some or all of the items with an `outcome` (`fixed` or `not_fixed` for a repair, else `back`; `sold`, `scrapped`, `lost` for what stays away), who gets each (`user_id`, or null for stock) and what the repair cost. The pass closes with the last item. `not_fixed` keeps the problem on the asset.
 - `POST …/cancel` is for a pass made by mistake, while nothing of it came back: everything goes back to who had it.
-- The page of an asset has its problems and its gate passes as sections of their own, beside the whole history. `asset.passes` in `GET /assets/{asset}` is each gate pass as it went for this asset (the others on it can still be out), its cost only with `assets.prices`. The problems are read out of `events` in the browser (`problemsOf` in `lib/assets.js`), with the repairs each was sent to and how it ended: nothing more is stored.
+- The page of an asset has its problems and its gate passes as sections of their own, each only once it has something, beside the whole history. `asset.passes` in `GET /assets/{asset}` is each gate pass as it went for this asset (the others on it can still be out), its cost only with `assets.prices`. The problems are read out of `events` in the browser (`problemsOf` in `lib/assets.js`), with the repairs each was sent to and how it ended: nothing more is stored.
 - The person who has an asset can report a problem, with a photo. `assets.problem` is the open one; it is cleared by a repair that worked or by "Solved".
 - `smackchat:remind-gate-passes` (hourly) pushes once for each promised date, from 8 in the morning of the day after. A new date is a new reminder.
 - The count in the menu (`assets.waiting` in `GET /workspaces/{slug}` and `GET /members`) is open problems (`assets.manage`), things to be returned by people who left (`assets.assign`), and late gate passes (`assets.passes`). The pushes go to the same people.
@@ -474,6 +485,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | HEIC photos | `resources/js/lib/heic.js`, `heic.test.js` |
 | Channels | `ChannelController`, `ChannelAccess`, `ChannelPosting.vue` |
 | Polls | `PollController`, `Polls`, `resources/js/polls.js`, `lib/ballot.js`, `PollCard.vue`, `PollComposer.vue`, `PollVoters.vue` |
+| Forwarding | `ChatFiles::copyFrom`, `resources/js/forward.js`, `lib/forward.js`, `ForwardDialog.vue`, `ForwardCard.vue` |
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |
@@ -501,7 +513,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | Live | `office.js`, `realtime.js`, `AblyPublisher` |
 | Assistant | `AssistantController`, `AssistantSettingsController`, `app/Services/Assistant/*` (`Toolbox`, `Lookups`, `Suggestions`, `Modules`), `AssistantView.vue`, `AssistantFloat.vue`, `AssistantChat.vue`, `AssistantSlip.vue`, `AssistantSettings.vue`, `resources/js/stores/assistant.js`, `assistantActions.js`, `lib/markdown.js` |
 | On-device AI | `resources/js/ai.js`, `resources/js/lib/aiText.js`, `resources/js/aiFacts.js`, `resources/js/agent.js`, `resources/js/workers/ai.worker.js` |
-| Welcome and guide | `WelcomeDialog.vue`, `GuideView.vue`, `lib/welcome.js`, `docs/UPGRADE-V2.md` |
+| Welcome and guide | `WelcomeDialog.vue`, `GuideView.vue`, `lib/welcome.js`, `docs/UPGRADE-V2.md`, `docs/employee-guide/guide.html` (what `resources/guide/SmackChat-employee-guide.pdf` is printed from; how is at its top) |
 | Look and themes | `resources/css/tokens.css`, `resources/css/*`, `resources/js/theme.js`, `lib/palette.js`, `colorTheme.js`, `ThemePicker.vue`, `resources/js/components/ui/*`, `resources/js/components/bits/*`, `resources/js/components/frame/*` |
 | Settings | `SettingsView.vue`, `resources/js/components/settings/*`, the `*Settings.vue` of each module |
 | Chat UI | `ChannelView.vue`, `resources/js/components/chat/*`, `Composer.vue`, `resources/js/components/composer/*` |

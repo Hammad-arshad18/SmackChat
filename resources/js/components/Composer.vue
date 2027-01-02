@@ -41,6 +41,8 @@ const props = defineProps({
     placeholder: { type: String, default: 'Write a message' },
     members: { type: Array, default: () => [] },
     initial: { type: Object, default: null },
+    /** What is left without words is something too: a forward whose note is taken away. */
+    allowEmpty: { type: Boolean, default: false },
     submitLabel: { type: String, default: 'Send' },
     draftKey: { type: String, default: '' },
     channel: { type: String, default: '' },
@@ -280,7 +282,7 @@ const canAttach = computed(() => props.allowAttachments && !!props.channel && !p
 const isEmpty = computed(() => charCount.value === 0 && !attachments.value.length);
 /** Shown only when it begins to matter. */
 const left = computed(() => 8000 - charCount.value);
-const canSend = computed(() => !isEmpty.value && !uploading.value && !aiBusy.value && charCount.value <= 8000);
+const canSend = computed(() => (!isEmpty.value || props.allowEmpty) && !uploading.value && !aiBusy.value && charCount.value <= 8000);
 const aiReady = computed(() => ai.engine !== 'unavailable');
 const aiBadgeLabel = computed(() => aiReadyBadge());
 const aiStatusLabel = computed(() => {
@@ -395,7 +397,7 @@ function startMention() {
 
 /** With nothing to send, the button leads to the field. */
 function pressSend() {
-    if (isEmpty.value) focus();
+    if (isEmpty.value && !props.allowEmpty) focus();
     else submit();
 }
 
@@ -1089,13 +1091,14 @@ onBeforeUnmount(() => {
     padding: 0 8px 8px 10px;
 }
 
+/* A thread and a small phone are narrower than the row: its signs give way, so that Send stays inside. */
+.composer-row .icon-btn { flex: 0 1 auto; min-width: 26px; }
 .composer-row .icon-btn:disabled { opacity: 0.45; cursor: default; }
 .composer-row .icon-btn[aria-expanded="true"] { background: var(--hover-strong); color: var(--ink); }
 
 .composer-says {
     flex: 1;
     min-width: 0;
-    padding: 0 10px;
     overflow: hidden;
     color: var(--muted);
     font-size: var(--type-sm);
@@ -1103,6 +1106,9 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Its room is there only while it says something. */
+.composer-says > span { padding: 0 10px; }
 
 .over { color: var(--danger); font-weight: 600; }
 .send.p-button.p-component { flex: none; border-radius: 17px; padding-inline: 16px; }
@@ -1187,6 +1193,6 @@ onBeforeUnmount(() => {
 
 @media (pointer: coarse) {
     .composer-row { gap: 0; }
-    .composer-row .icon-btn { min-width: 37px; width: 37px; }
+    .composer-row .icon-btn { width: 37px; }
 }
 </style>

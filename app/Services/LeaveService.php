@@ -6,6 +6,7 @@ use App\Models\AttendanceDay;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
+use App\Models\PayrollSetting;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -311,6 +312,29 @@ class LeaveService
             $other->update(['paid_units' => $other->paid_units + $moved]);
             $left -= $moved;
         }
+    }
+
+    /**
+     * Takes a type away for good, with its quotas. Its requests and days would go with it, and with them
+     * what attendance, balances and payroll say about the past, so one that was ever asked for stays.
+     */
+    public function deleteType(Workspace $workspace, LeaveType $type): void
+    {
+        DB::transaction(function () use ($workspace, $type) {
+            // A request that is being sent holds this row until it is saved.
+            LeaveType::query()->whereKey($type->id)->lockForUpdate()->firstOrFail();
+            abort_if($type->requests()->exists(), 409, 'People have asked for this leave, so it cannot be deleted. Turn it off instead.');
+
+            // Payroll settings with a type that is gone could not be saved any more.
+            $payroll = PayrollSetting::query()->where('workspace_id', $workspace->id)->lockForUpdate()->first();
+            if (in_array($type->id, $payroll?->rules['leave_payout_types'] ?? [], true)) {
+                $payroll->update(['rules' => [
+                    ...$payroll->rules,
+                    'leave_payout_types' => array_values(array_diff($payroll->rules['leave_payout_types'], [$type->id])),
+                ]]);
+            }
+            $type->delete();
+        });
     }
 
     /** They left: what has not happened yet is off, and nobody's requests wait for them. */

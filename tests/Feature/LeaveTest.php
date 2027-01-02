@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AttendanceDay;
 use App\Models\LeaveDay;
 use App\Models\LeaveRequest;
+use App\Models\PayrollSetting;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMember;
@@ -161,6 +162,45 @@ class LeaveTest extends TestCase
         $this->actingAs($this->owner)->putJson($this->url("leave/types/{$type}"), $this->typeInput(['active' => false]))->assertOk();
     }
 
+    public function test_a_type_nobody_asked_for_can_be_deleted(): void
+    {
+        $type = $this->type();
+        $sick = $this->actingAs($this->owner)->postJson($this->url('leave/types'), $this->typeInput(['name' => 'Sick']))->assertCreated()->json('types.1.id');
+        $this->putJson($this->url("members/{$this->worker->id}/leave-quotas/{$type}"), ['quota_days' => 5])->assertOk();
+        PayrollSetting::query()->create(['workspace_id' => $this->workspace->id, 'enabled' => true, 'currency' => 'AED', 'rules' => ['leave_payout_types' => [$type, $sick], 'loans' => true]]);
+
+        $this->deleteJson($this->url("leave/types/{$type}"))->assertOk()->assertJsonCount(1, 'types')->assertJsonPath('types.0.id', $sick);
+
+        $this->assertDatabaseMissing('leave_quotas', ['leave_type_id' => $type]);
+        $this->assertDatabaseHas('audit_events', ['action' => 'leave.type_deleted']);
+        // Or the payroll settings could not be saved any more.
+        $this->assertEquals(['leave_payout_types' => [$sick], 'loans' => true], PayrollSetting::query()->sole()->rules);
+        $this->ask($type, '2027-03-02', '2027-03-02')->assertUnprocessable();
+        // The name is free again.
+        $this->actingAs($this->owner)->postJson($this->url('leave/types'), $this->typeInput())->assertCreated();
+    }
+
+    public function test_a_type_someone_asked_for_is_turned_off_and_never_deleted(): void
+    {
+        $type = $this->type();
+        $id = $this->ask($type, '2027-03-02', '2027-03-02')->assertCreated()->json('request.id');
+        $this->approve($id)->assertOk();
+
+        $this->actingAs($this->owner)->deleteJson($this->url("leave/types/{$type}"))->assertConflict();
+        $this->assertDatabaseHas('leave_types', ['id' => $type]);
+        $this->assertSame(1, LeaveDay::query()->count());
+
+        // A withdrawn request is someone's history too.
+        $other = $this->postJson($this->url('leave/types'), $this->typeInput(['name' => 'Study']))->assertCreated()->json('types.1.id');
+        $withdrawn = $this->ask($other, '2027-03-10', '2027-03-10')->json('request.id');
+        $this->postJson($this->url("leave/requests/{$withdrawn}/cancel"))->assertOk();
+        $this->actingAs($this->owner)->deleteJson($this->url("leave/types/{$other}"))->assertConflict();
+
+        $this->putJson($this->url("leave/types/{$type}"), $this->typeInput(['active' => false]))->assertOk()->assertJsonPath('types.0.requests', 1);
+        $this->ask($type, '2027-03-11', '2027-03-11')->assertUnprocessable();
+        $this->assertBalance(['used' => 1]);
+    }
+
     public function test_one_person_can_have_their_own_quota(): void
     {
         $type = $this->type(['quota_days' => 20]);
@@ -254,6 +294,7 @@ class LeaveTest extends TestCase
 
         $this->actingAs($this->lead)->getJson($this->url('leave/settings'))->assertForbidden();
         $this->actingAs($this->lead)->postJson($this->url('leave/types'), $this->typeInput(['name' => 'Study']))->assertForbidden();
+        $this->actingAs($this->lead)->deleteJson($this->url("leave/types/{$type}"))->assertForbidden();
 
         $this->member($this->lead)->update(['permissions' => [Permissions::LEAVE_MANAGE]]);
         $this->actingAs($this->lead)->getJson($this->url('leave/settings'))->assertOk();
@@ -278,6 +319,7 @@ class LeaveTest extends TestCase
         $this->postJson("/api/workspaces/{$other->slug}/leave/requests/{$id}/decide", ['approve' => true, 'over_days' => 0])->assertNotFound();
         $this->postJson("/api/workspaces/{$other->slug}/leave/requests/{$id}/cancel")->assertNotFound();
         $this->putJson("/api/workspaces/{$other->slug}/leave/types/{$type}", $this->typeInput())->assertNotFound();
+        $this->deleteJson("/api/workspaces/{$other->slug}/leave/types/{$type}")->assertNotFound();
         $this->postJson("/api/workspaces/{$other->slug}/leave/requests", $this->dates($type, '2027-03-02', '2027-03-02'))->assertUnprocessable();
         $this->putJson("/api/workspaces/{$other->slug}/leave/approver", ['user_id' => $this->worker->id])->assertUnprocessable();
         $this->putJson("/api/workspaces/{$other->slug}/members/{$this->worker->id}/leave-quotas/{$type}", ['quota_days' => 1])->assertNotFound();

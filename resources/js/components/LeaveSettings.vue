@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
 import SettingRow from '@/components/settings/SettingRow.vue';
 import SettingsSection from '@/components/settings/SettingsSection.vue';
@@ -12,6 +13,7 @@ import { useToast } from '@/toast';
 
 const office = useOfficeStore();
 const toast = useToast();
+const confirm = useConfirm();
 
 const data = ref(null);
 const failed = ref('');
@@ -112,6 +114,30 @@ async function saveType() {
     if (await change('type', request, type.id ? 'Leave type saved.' : 'Leave type added.')) typeOpen.value = false;
 }
 
+/** Once someone asked for it, a type is part of their history: then it can only be turned off. */
+function removeType(row) {
+    const path = url(`leave/types/${row.id}`);
+    if (!row.requests) {
+        confirm.require({
+            header: `Delete ${row.name}?`,
+            message: 'Nobody has asked for this leave yet. It is deleted with the days you set for it, and cannot be brought back.',
+            rejectProps: { label: 'Keep it', severity: 'secondary' },
+            acceptProps: { label: 'Delete', severity: 'danger' },
+            accept: () => change(`delete-${row.id}`, () => api.delete(path), 'Leave type deleted.').then((done) => done || load()),
+        });
+
+        return;
+    }
+
+    confirm.require({
+        header: `${row.name} cannot be deleted`,
+        message: `There ${row.requests === 1 ? 'is 1 request' : `are ${row.requests} requests`} for it, and deleting it would take that leave out of people's history, attendance and pay. Turn it off instead: nobody can ask for it any more, and the history stays.`,
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
+        acceptProps: { label: 'Turn off' },
+        accept: () => change(`delete-${row.id}`, () => api.put(path, { ...row, active: false }), 'People can no longer ask for it.'),
+    });
+}
+
 function setApprover(member, id) {
     const path = member ? `members/${member.id}/leave-approver` : 'leave/approver';
     change(`approver-${member?.id ?? 'all'}`, () => api.put(url(path), { user_id: id ?? null }), 'Approver saved.');
@@ -153,14 +179,14 @@ async function saveQuotas() {
             <template #end><Button label="Add type" icon="pi pi-plus" size="small" severity="secondary" @click="openType()" /></template>
             <div v-if="data.types.length" class="table-wrap">
                 <table class="plain-table">
-                    <thead><tr><th scope="col">Type</th><th scope="col">Paid days a year</th><th scope="col" class="wide-only">Counts</th><th scope="col" class="wide-only">Carries over</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+                    <thead><tr><th scope="col">Type</th><th scope="col">Paid days a year</th><th scope="col" class="wide-only">Counts</th><th scope="col" class="wide-only">Carries over</th><th scope="col"><span class="sr-only">Edit or delete</span></th></tr></thead>
                     <tbody>
                         <tr v-for="row in data.types" :key="row.id" class="opens" @click="openType(row)">
                             <th scope="row">{{ row.name }}<small v-if="!row.active">Off</small></th>
                             <td>{{ row.quota_days === null ? 'No limit' : row.quota_days === 0 ? 'Always unpaid' : daysLabel(row.quota_days) }}</td>
                             <td class="wide-only">{{ row.quota_days === 0 ? '' : row.counting === 'calendar' ? 'Every day' : 'Working days' }}</td>
                             <td class="wide-only">{{ row.carry_days ? `Up to ${daysLabel(row.carry_days)}` : '' }}</td>
-                            <td class="does"><Button icon="pi pi-pencil" size="small" severity="secondary" text :aria-label="`Edit ${row.name}`" @click.stop="openType(row)" /></td>
+                            <td class="does"><Button icon="pi pi-pencil" size="small" severity="secondary" text :aria-label="`Edit ${row.name}`" @click.stop="openType(row)" /><Button v-if="row.active || !row.requests" icon="pi pi-trash" size="small" severity="secondary" text :aria-label="`Delete ${row.name}`" :loading="busy === `delete-${row.id}`" @click.stop="removeType(row)" /></td>
                         </tr>
                     </tbody>
                 </table>

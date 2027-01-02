@@ -197,6 +197,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/channels/{channel}/messages', [MessageController::class, 'index']);
         Route::post('/channels/{channel}/messages', [MessageController::class, 'store'])->middleware('throttle:messages');
         Route::post('/channels/{channel}/attachments', [AttachmentController::class, 'store'])->middleware('throttle:uploads');
+        Route::post('/channels/{channel}/attachments/copies', [AttachmentController::class, 'copy'])->middleware('throttle:uploads');
         Route::post('/channels/{channel}/attachments/uploads', [AttachmentController::class, 'issue'])->middleware('throttle:uploads');
         Route::post('/channels/{channel}/attachments/uploads/{upload}', [AttachmentController::class, 'confirm'])->middleware('throttle:messages');
         Route::delete('/channels/{channel}/attachments/uploads/{upload}', [AttachmentController::class, 'cancel'])->middleware('throttle:messages');
@@ -225,6 +226,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/leave/settings', [LeaveSettingsController::class, 'index']);
         Route::post('/leave/types', [LeaveSettingsController::class, 'store'])->middleware('throttle:presence');
         Route::put('/leave/types/{type}', [LeaveSettingsController::class, 'update'])->whereNumber('type')->middleware('throttle:presence');
+        Route::delete('/leave/types/{type}', [LeaveSettingsController::class, 'destroy'])->whereNumber('type')->middleware('throttle:presence');
         Route::put('/leave/approver', [LeaveSettingsController::class, 'updateApprover'])->middleware('throttle:presence');
         Route::put('/members/{user}/leave-approver', [LeaveSettingsController::class, 'updateMemberApprover'])->whereNumber('user')->middleware('throttle:presence');
         Route::put('/members/{user}/leave-quotas/{type}', [LeaveSettingsController::class, 'updateQuota'])->whereNumber(['user', 'type'])->middleware('throttle:presence');

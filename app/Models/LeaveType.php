@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** A kind of leave a workspace allows. Turned off rather than deleted, so its history stays. */
+/** A kind of leave a workspace allows. Once someone asked for it, it is turned off rather than deleted, so its history stays. */
 class LeaveType extends Model
 {
     /** Only days on the office schedule use up quota. */
@@ -28,6 +28,11 @@ class LeaveType extends Model
     public function workspace(): BelongsTo
     {
         return $this->belongsTo(Workspace::class);
+    }
+
+    public function requests(): HasMany
+    {
+        return $this->hasMany(LeaveRequest::class);
     }
 
     public function quotas(): HasMany
