@@ -15,7 +15,7 @@ Do not scan `vendor/` or `node_modules/`. Start in the file map below.
 - New workspace gets `#general` and `#timesheets`. A welcome post is `cipher=server`. Public channels gain each new member.
 - A private channel can keep sending for chosen people (`channels.posting` = `everyone` or `chosen`, `channel_user.can_post`). See "Who can send".
 - Composer: bold, italic, underline, strike, lists, quote, code, links, emoji, @mentions, attachments, drafts in `localStorage` (`smack.draft.`).
-- Threads, reactions, edit, delete, copy. Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
+- Threads, reactions, edit, delete, copy, forward (see "Forwarding"). Search is ⌘K (`CommandPalette.vue`) plus in-channel search.
 - Today (`LoungeView`): shift, timer, unread, presence. Attendance heatmap, CSV export, schedule, holidays.
 - Leave (`LeaveView`): types with a yearly quota, requests, an approver, half days. See "Leave".
 - Payroll (`PayrollView`, `PayrollRunView`): salaries, payslips, taxes the company sets up itself, approval, advances, expenses and final settlements. Off until it is turned on in Settings. Every plan has it. See "Payroll".
@@ -132,6 +132,15 @@ Shell and nav: `Shell.vue`, `WorkspaceNav.vue`. Each person can arrange the menu
 - `POST …/poll/close`: the author, or `chat.moderate` (then in the audit log). `smackchat:close-polls` closes what has reached `closes_at`, every minute; votes stop at the time itself.
 - `message.poll` in an answer is for its viewer: `results_shown` says whether `votes` are there, `mine` is their own choice, `voters` is how many people voted. `GET …/poll/votes` has the names by option key, 403 for an anonymous poll or while the results are hidden.
 - The event is `poll.changed` on `message`, with the message and without who it was. In every broadcast `mine` is null, and `votes` too unless everyone may see them. The client keeps what it knew (`keepMine`); a tab that may see the count then asks within some seconds.
+
+### Forwarding
+
+- Forward, in the menu of a message, sends it to up to 10 channels and colleagues at once (`ForwardDialog.vue`), with a note of up to 2,000 characters. A reply and a poll can be forwarded too, a poll as its question and options in words. A conversation with a colleague is made when there is none yet. Only conversations the person can send in are offered.
+- A forward is a new message of whoever forwards it, sealed for its new conversation and sent through the outbox. The server does not know that it is one. `document.forwarded` has who wrote it, when, and where; the last block of `content` is a quote that begins with "Forwarded from …", so an app that does not know forwards, as the mobile app, shows that. `lib/forward.js` makes and reads it, `ForwardCard.vue` draws it.
+- The name of a place is in it only for a public channel. Someone who cannot open the conversation reads "a private channel" or "a direct message" and has no link; whoever can gets "View original". The dialog says so before something leaves a private channel or a direct message.
+- Forwarded again without a note, it still says who wrote it first. With a note, the whole message is what is forwarded.
+- Files are copied: `POST …/channels/{channel}/attachments/copies` (`message_id`) → `{attachments}`, all of them or none, for someone who can read the message and send in the channel. Each copy is a file of its own in the company's bucket, so it stays when the original is deleted, and one that is never sent is cleared after 3 days like any upload.
+- Editing a forward changes only the note (`withNote`), which can be taken away.
 
 ### Files
 
@@ -474,6 +483,7 @@ A chatbot for everyone in the company (`app/Services/Assistant/`). The rules are
 | HEIC photos | `resources/js/lib/heic.js`, `heic.test.js` |
 | Channels | `ChannelController`, `ChannelAccess`, `ChannelPosting.vue` |
 | Polls | `PollController`, `Polls`, `resources/js/polls.js`, `lib/ballot.js`, `PollCard.vue`, `PollComposer.vue`, `PollVoters.vue` |
+| Forwarding | `ChatFiles::copyFrom`, `resources/js/forward.js`, `lib/forward.js`, `ForwardDialog.vue`, `ForwardCard.vue` |
 | Huddles | `CallController`, `CallService`, `resources/js/stores/calls.js`, `CallDock.vue` |
 | Realtime key | `RealtimeSettingsController`, `AblyPublisher` |
 | People | `MemberController`, `InvitationController` |

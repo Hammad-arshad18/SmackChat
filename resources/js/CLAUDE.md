@@ -27,6 +27,10 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - `lib/ballot.js` has everything that can be tested without a browser: what is sealed, how a choice is counted, and what a broadcast may change (`keepMine`). `polls.js` is the requests, `PollCard.vue` the card, `PollComposer.vue` the dialog.
 - The card is shown when `ballotOf(message)` finds both `message.poll` and the opened `document.poll`. `lib/poll.js` is something else: repeated requests.
 
+## Forwarding
+
+- `lib/forward.js` has what can be tested without a browser: the document of a forward, reading one back, and who it can go to. `forward.js` copies the files and sends, `ForwardDialog.vue` is the dialog, `ForwardCard.vue` what is shown, sent or not. A new place that draws a message asks `forwardOf(document)` before `MessageBody`.
+
 ## URLs
 
 - Use `message.ref` and `message.parent_ref` for `thread`, `m`, and `reply` query values. Numeric ids stay in memory only.

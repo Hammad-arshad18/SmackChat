@@ -32,7 +32,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 
 ### Communication
 
-- **Conversations:** public and private channels, direct messages, threads, reactions, read receipts and drafts.
+- **Conversations:** public and private channels, direct messages, threads, reactions, forwarding, read receipts and drafts.
 - **Announcement-style channels:** limit who can send in a private channel.
 - **Polls:** one or several choices, anonymous if wanted, with a closing time, in public and private channels.
 - **Calls:** one-to-one audio and video in direct messages.

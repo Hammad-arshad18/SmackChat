@@ -30,7 +30,7 @@ php artisan test --filter=test_name_or_class
 - `Feature/PermissionsTest.php`: extra access given to one member, and what it must not open.
 - `Feature/MemberAccessTest.php`: revoking and restoring someone's access, and resetting their password, without removing them.
 - `Feature/EmployeeRecordsTest.php`: employee details, photos, and documents, and who may touch them.
-- `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, and what is refused.
+- `Feature/AttachmentStorageTest.php`: chat files and profile photos in a company's bucket (a fake disk), who may touch them, what is refused, and the copies a forward makes.
 - `Feature/CompanyStorageTest.php`: connecting a bucket, that every kind of file goes to it, moving older files, and backups.
 - `Feature/RealtimeEventsTest.php`: what is announced through Ably, and that it carries nothing.
 - `Feature/AssistantTest.php`: the assistant's settings, what each person's assistant may see, that no tool changes anything, and suggestions. Use `Tests\Support\ScriptedModel` for the model.

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
+import ForwardCard from '@/components/chat/ForwardCard.vue';
 import MessageFrame from '@/components/chat/MessageFrame.vue';
 import MessageReactions from '@/components/chat/MessageReactions.vue';
 import MessageTools from '@/components/chat/MessageTools.vue';
@@ -7,6 +8,7 @@ import MessageAttachments from '@/components/MessageAttachments.vue';
 import MessageBody from '@/components/MessageBody.vue';
 import PollCard from '@/components/PollCard.vue';
 import { ballotOf } from '@/lib/ballot';
+import { forwardOf } from '@/lib/forward';
 import { isSideways, pullOf } from '@/lib/pull';
 import { timeAgo } from '@/time';
 
@@ -29,6 +31,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['react', 'pick-reaction', 'thread', 'more', 'readers', 'tap']);
 
+const forward = computed(() => (props.message.deleted ? null : forwardOf(props.message.document)));
 const QUICK = ['👍', '❤️', '🎉'];
 const opensThread = computed(() => !props.reply && !props.message.system_type && (props.canPost || Boolean(props.message.reply_count)));
 
@@ -90,9 +93,10 @@ function tapped(event) {
         <p v-if="message.deleted">This {{ reply ? 'reply' : 'message' }} was deleted.</p>
         <template v-else>
             <PollCard v-if="ballotOf(message)" :message="message" :can-post="canPost" />
+            <ForwardCard v-else-if="forward" :forward="forward" :attachments="message.attachments || []" />
             <MessageBody v-else-if="message.document" :node="message.document" />
             <p v-else-if="message.cipher === 'e2e'" class="locked-copy">Waiting for the conversation key on this device. Sign in again if you just opened a new browser.</p>
-            <MessageAttachments v-if="message.attachments?.length" :items="message.attachments" />
+            <MessageAttachments v-if="!forward && message.attachments?.length" :items="message.attachments" />
         </template>
 
         <template #foot>

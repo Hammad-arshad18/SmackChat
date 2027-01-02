@@ -22,6 +22,7 @@ import AiDownloadDialog from '@/components/AiDownloadDialog.vue';
 import ChannelDetails from '@/components/chat/ChannelDetails.vue';
 import ChatHeader from '@/components/chat/ChatHeader.vue';
 import ConversationSearch from '@/components/chat/ConversationSearch.vue';
+import ForwardDialog from '@/components/chat/ForwardDialog.vue';
 import SummaryCard from '@/components/chat/SummaryCard.vue';
 import SummaryPick from '@/components/chat/SummaryPick.vue';
 import TimesheetSummary from '@/components/chat/TimesheetSummary.vue';
@@ -35,6 +36,7 @@ import MessageRow from '@/components/MessageRow.vue';
 import PendingMessage from '@/components/PendingMessage.vue';
 import PollComposer from '@/components/PollComposer.vue';
 import { dayAfter } from '@/lib/ahead';
+import { canForward, forwardOf, withNote } from '@/lib/forward';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
@@ -87,6 +89,8 @@ const threadComposerRef = ref(null);
 const typing = ref('');
 const editing = ref(null);
 const pollOpen = ref(false);
+const forwardOpen = ref(false);
+const forwarding = ref(null);
 const detailsOpen = ref(false);
 /** The thread that was open last, to bring it back. */
 const lastThread = ref(null);
@@ -991,7 +995,7 @@ async function saveEdit(document) {
     }
 
     try {
-        const sealed = await sealDocument(office, current.value, document);
+        const sealed = await sealDocument(office, current.value, message.forwarded ? withNote(message.forwarded, document) : document);
         const { data } = await api.patch(`/workspaces/${slug}/messages/${message.id}`, { sealed }, { timeout: 30000 });
         localStorage.removeItem(unsavedEdit(message.id));
         await absorb(data);
@@ -1013,6 +1017,10 @@ async function send({ document, attachments }) {
 /** A poll waits in the outbox like any other message. */
 async function post(message) {
     sendMessage({ slug, channelId: current.value.id, label: current.value.label, ...message });
+    await showSent();
+}
+
+async function showSent() {
     unreadFrom.value = null;
     // Written while reading old messages: it belongs at the end, so go there.
     if (history.hasNewer) await chat.show().catch(() => {});
@@ -1093,6 +1101,7 @@ const moreItems = computed(() => {
 
     // The press in the menu has to end first, or the list of readers takes it for one beside it and closes.
     return [
+        canForward(message) && { label: 'Forward', icon: 'pi pi-forward', command: () => startForward(message) },
         { label: 'Copy text', icon: 'pi pi-copy', command: () => copyMessage(message) },
         canPost.value && own && !message.poll && !message.parent_id && { label: 'Edit', icon: 'pi pi-pencil', command: () => startEdit(message) },
         listsReaders.value && own && !message.parent_id && { label: 'Who has seen it', icon: 'pi pi-eye', command: () => setTimeout(() => openReaders({ currentTarget: row?.querySelector('.msg-content') }, message)) },
@@ -1156,9 +1165,22 @@ async function copyMessage(message) {
     }
 }
 
+function startForward(message) {
+    forwarding.value = message;
+    forwardOpen.value = true;
+}
+
+/** It went to this conversation as well, where it is at the end. */
+function forwarded(channelIds) {
+    if (channelIds.includes(current.value?.id)) showSent();
+}
+
+/** Of a forward only the words above it can be changed: `forwarded` keeps the rest until it is saved. */
 function startEdit(message) {
     closeThread();
-    editing.value = { ...message, document: unsaved(message) || message.document };
+    const forward = forwardOf(message.document);
+    const words = forward ? forward.note || { type: 'doc', content: [{ type: 'paragraph' }] } : message.document;
+    editing.value = { ...message, document: unsaved(message) || words, forwarded: forward ? message.document : null };
     nextTick(() => composerRef.value?.focus());
 }
 
@@ -1490,6 +1512,7 @@ onBeforeUnmount(() => {
                     :initial="editing?.document || null"
                     :allow-attachments="!editing"
                     :allow-poll="canPoll"
+                    :allow-empty="Boolean(editing?.forwarded)"
                     :submit-label="composerSubmit"
                     :draft-key="editing ? '' : `channel-${office.slug}-${props.channel}`"
                     :context-messages="channelAiMessages"
@@ -1615,6 +1638,7 @@ onBeforeUnmount(() => {
         </Popover>
 
         <PollComposer v-model:visible="pollOpen" :channel="current?.label" @send="post" />
+        <ForwardDialog v-model:visible="forwardOpen" :message="forwarding" :channel="current" @sent="forwarded" />
         <ChannelDetails v-model:visible="detailsOpen" :channel="current" :can-post="canPost" :files="files" />
         <ConversationSearch v-model:visible="searchOpen" :channel="props.channel" @open="goToResult" />
         <SummaryPick v-if="current" v-model:visible="summaryPick" :label="current.label" :today="recapToday()" :has-new="Boolean(newFrom)" :newest="newestDay" :things="isTimesheets ? 'check-outs' : 'messages'" :note="isTimesheets ? 'Adds up the hours people worked' : 'It is made on this device and sent nowhere'" @pick="summarizeChannel" />

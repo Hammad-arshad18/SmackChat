@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Api\Concerns\FindsMessages;
 use App\Http\Controllers\Api\Concerns\ReceivesUploads;
 use App\Models\Attachment;
 use App\Models\AttachmentUpload;
 use App\Models\Channel;
+use App\Models\Message;
 use App\Models\WorkspaceMember;
 use App\Services\AuditLogger;
 use App\Services\ChannelAccess;
@@ -18,7 +20,7 @@ use Illuminate\Http\Request;
 
 class AttachmentController extends ApiController
 {
-    use ReceivesUploads;
+    use FindsMessages, ReceivesUploads;
 
     public function __construct(private ChannelAccess $access, private ChatFiles $files) {}
 
@@ -30,6 +32,23 @@ class AttachmentController extends ApiController
         $attachment = $this->files->keep($channelModel, $request->user(), $request->file('file'));
 
         return response()->json(['attachment' => $attachment->present()], 201);
+    }
+
+    /**
+     * The files of a message that is being forwarded to this channel. They become uploads of the person
+     * who forwards it, and the message they send next takes them along like any others.
+     */
+    public function copy(Request $request, string $workspace, string $channel)
+    {
+        $channelModel = $this->channel($request, $channel);
+        $data = $request->validate(['message_id' => ['required', 'integer']]);
+        $message = Message::query()->findOrFail($data['message_id']);
+        $this->guardMessage($request, $message, $this->access);
+        abort_if($message->deleted_at !== null, 422, 'That message was deleted.');
+
+        $copies = $this->files->copyFrom($message, $channelModel, $request->user());
+
+        return response()->json(['attachments' => array_map(fn (Attachment $copy) => $copy->present(), $copies)], 201);
     }
 
     /** A link to upload one file straight to the company's bucket. */

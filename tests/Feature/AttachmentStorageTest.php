@@ -594,6 +594,91 @@ class AttachmentStorageTest extends TestCase
         $this->assertSame($photo, Storage::disk($this->disk)->get($row->path));
     }
 
+    public function test_a_forwarded_file_is_a_copy_for_the_new_conversation(): void
+    {
+        $channel = $this->privateChannel();
+        $this->actingAs($this->owner, 'sanctum');
+        $party = E2eParty::register($this);
+        $file = $this->uploaded($this->owner);
+        $original = $party->send($this, $this->slug, 'general', 'Read this', ['attachment_ids' => [$file->id]])->assertCreated()->json('message.id');
+
+        $copy = $this->copies($this->owner, $channel, $original)->assertCreated()
+            ->assertJsonCount(1, 'attachments')
+            ->assertJsonPath('attachments.0.name', 'notes.txt')
+            ->json('attachments.0');
+        $row = Attachment::query()->findOrFail($copy['id']);
+        $this->assertNotSame($file->path, $row->path);
+        $this->assertNull($row->message_id);
+        $this->assertSame('hello', Storage::disk($this->disk)->get($row->path));
+        $party->send($this, $this->slug, $channel, 'From general', ['attachment_ids' => [$row->id]])->assertCreated();
+
+        // Only people of the new conversation open it, and it outlives the message it came from.
+        $this->actingAs($this->member, 'sanctum')->getJson("/api/attachments/{$copy['ref']}/link")->assertForbidden();
+        $this->actingAs($this->owner, 'sanctum')->deleteJson("/api/workspaces/{$this->slug}/messages/{$original}")->assertOk();
+        Storage::disk($this->disk)->assertMissing($file->path);
+        Storage::disk($this->disk)->assertExists($row->path);
+
+        $this->copies($this->owner, $channel, $original)->assertUnprocessable();
+    }
+
+    public function test_files_are_forwarded_only_by_someone_who_reads_them_and_can_send_there(): void
+    {
+        $channel = $this->privateChannel();
+        $this->actingAs($this->owner, 'sanctum');
+        $party = E2eParty::register($this);
+        $upload = $this->issue($this->owner, $channel, 'notes.txt', 5)->assertCreated()->json('upload');
+        Storage::disk($this->disk)->put(AttachmentUpload::query()->sole()->path, 'hello');
+        $file = $this->confirm($this->owner, $channel, $upload)->assertCreated()->json('attachment.id');
+        $secret = $party->send($this, $this->slug, $channel, 'Closed', ['attachment_ids' => [$file]])->assertCreated()->json('message.id');
+        $open = $party->send($this, $this->slug, 'general', 'Open')->assertCreated()->json('message.id');
+
+        $this->copies($this->member, 'general', $secret)->assertForbidden();
+        $this->copies($this->member, $channel, $open)->assertForbidden();
+
+        $stranger = User::factory()->create();
+        $other = app(WorkspaceProvisioner::class)->create($stranger, 'Other Studio', 'UTC');
+        $this->actingAs($stranger, 'sanctum')
+            ->postJson("/api/workspaces/{$other->slug}/channels/general/attachments/copies", ['message_id' => $open])
+            ->assertNotFound();
+        $this->assertSame(1, Attachment::query()->count());
+    }
+
+    public function test_files_are_forwarded_all_or_none(): void
+    {
+        $this->actingAs($this->owner, 'sanctum');
+        $party = E2eParty::register($this);
+        $files = [$this->uploaded($this->owner), $this->uploaded($this->owner)];
+        $message = $party->send($this, $this->slug, 'general', 'Two', ['attachment_ids' => [$files[0]->id, $files[1]->id]])->assertCreated()->json('message.id');
+        Storage::disk($this->disk)->delete($files[1]->path);
+        $before = Storage::disk($this->disk)->allFiles();
+
+        $this->copies($this->owner, 'general', $message)->assertUnprocessable();
+        $this->assertSame(2, Attachment::query()->count());
+        $this->assertSame($before, Storage::disk($this->disk)->allFiles());
+    }
+
+    public function test_an_older_file_on_the_server_is_forwarded_into_the_bucket(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->owner, 'sanctum');
+        $party = E2eParty::register($this);
+        $file = $this->uploaded($this->owner);
+        $message = $party->send($this, $this->slug, 'general', 'Old', ['attachment_ids' => [$file->id]])->assertCreated()->json('message.id');
+        Storage::disk('local')->put('old/notes.txt', 'hello');
+        $file->update(['disk' => 'local', 'path' => 'old/notes.txt']);
+
+        $row = Attachment::query()->findOrFail($this->copies($this->owner, 'general', $message)->assertCreated()->json('attachments.0.id'));
+        $this->assertSame($this->disk, $row->disk);
+        $this->assertSame('hello', Storage::disk($this->disk)->get($row->path));
+        Storage::disk('local')->assertExists('old/notes.txt');
+    }
+
+    private function copies(User $person, string $channel, int $message): TestResponse
+    {
+        return $this->actingAs($person, 'sanctum')
+            ->postJson("/api/workspaces/{$this->slug}/channels/{$channel}/attachments/copies", ['message_id' => $message]);
+    }
+
     private function privateChannel(): string
     {
         return $this->actingAs($this->owner, 'sanctum')

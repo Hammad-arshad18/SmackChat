@@ -41,6 +41,8 @@ const props = defineProps({
     placeholder: { type: String, default: 'Write a message' },
     members: { type: Array, default: () => [] },
     initial: { type: Object, default: null },
+    /** What is left without words is something too: a forward whose note is taken away. */
+    allowEmpty: { type: Boolean, default: false },
     submitLabel: { type: String, default: 'Send' },
     draftKey: { type: String, default: '' },
     channel: { type: String, default: '' },
@@ -280,7 +282,7 @@ const canAttach = computed(() => props.allowAttachments && !!props.channel && !p
 const isEmpty = computed(() => charCount.value === 0 && !attachments.value.length);
 /** Shown only when it begins to matter. */
 const left = computed(() => 8000 - charCount.value);
-const canSend = computed(() => !isEmpty.value && !uploading.value && !aiBusy.value && charCount.value <= 8000);
+const canSend = computed(() => (!isEmpty.value || props.allowEmpty) && !uploading.value && !aiBusy.value && charCount.value <= 8000);
 const aiReady = computed(() => ai.engine !== 'unavailable');
 const aiBadgeLabel = computed(() => aiReadyBadge());
 const aiStatusLabel = computed(() => {
@@ -395,7 +397,7 @@ function startMention() {
 
 /** With nothing to send, the button leads to the field. */
 function pressSend() {
-    if (isEmpty.value) focus();
+    if (isEmpty.value && !props.allowEmpty) focus();
     else submit();
 }
 
