@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '@/api';
 import AssetActions from '@/components/assets/AssetActions.vue';
@@ -24,6 +24,7 @@ const router = useRouter();
 const office = useOfficeStore();
 const actions = ref(null);
 const { record: asset, failed, load } = useRecord('smack-assets', () => route.params.asset, async (wanted) => (await api.get(`/workspaces/${office.slug}/assets/${wanted}`)).data.asset);
+const problems = computed(() => problemsOf(asset.value?.events || []));
 usePageName(() => (asset.value ? { title: asset.value.name, parent: 'Assets', to: `/w/${office.slug}/assets` } : null));
 function take(next) {
     if (next) asset.value = next;
@@ -45,11 +46,12 @@ function take(next) {
             <div class="record-columns">
                 <div>
                     <UiPanel title="Details"><AssetFacts :asset="asset" /></UiPanel>
-                    <UiPanel title="Problems">
+                    <!-- Only once there is something in them. The first problem and the first gate pass start at the top. -->
+                    <UiPanel v-if="problems.length" title="Problems">
                         <template v-if="actions?.offer('report')" #actions><Button label="Report a problem" size="small" severity="secondary" @click="actions.offer('report').run()" /></template>
-                        <AssetProblems :problems="problemsOf(asset.events)" />
+                        <AssetProblems :problems="problems" />
                     </UiPanel>
-                    <UiPanel title="Gate passes">
+                    <UiPanel v-if="asset.passes.length" title="Gate passes">
                         <template v-if="actions?.offer('pass')" #actions><Button label="New gate pass" size="small" severity="secondary" @click="actions.offer('pass').run()" /></template>
                         <AssetPasses :passes="asset.passes" />
                     </UiPanel>

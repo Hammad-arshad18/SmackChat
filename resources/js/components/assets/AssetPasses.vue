@@ -1,7 +1,6 @@
 <script setup>
 /** Every gate pass an asset was on: what for, where to, with whom, and how it came back. */
 import { computed } from 'vue';
-import UiEmpty from '@/components/ui/UiEmpty.vue';
 import UiState from '@/components/ui/UiState.vue';
 import { GONE, outcomeLabel, passReason, passStatus } from '@/lib/assets';
 import { shortDay } from '@/lib/employees';
@@ -33,7 +32,7 @@ function when(pass) {
 </script>
 
 <template>
-    <ul v-if="passes.length" class="track">
+    <ul class="track">
         <li v-for="pass in passes" :key="pass.ref">
             <div class="track-head">
                 <strong><RouterLink class="text-link" :to="`/w/${office.slug}/assets/passes/${pass.ref}`">{{ pass.number }}</RouterLink> {{ passReason(pass.reason) }}, {{ pass.destination }}</strong>
@@ -44,5 +43,4 @@ function when(pass) {
             <p v-if="pass.outcome_note" class="track-note">{{ pass.outcome_note }}</p>
         </li>
     </ul>
-    <UiEmpty v-else icon="pi pi-sign-out">It was never on a gate pass.</UiEmpty>
 </template>
