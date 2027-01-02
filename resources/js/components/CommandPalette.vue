@@ -166,6 +166,12 @@ const actionItems = computed(() => {
             command: run(() => { ui.themeOpen = true; }),
         },
         {
+            label: 'What is new in V2',
+            icon: 'pi pi-book',
+            keywords: ['guide', 'help', 'upgrade', 'changes', 'where', 'version'],
+            command: run(() => go(`/w/${office.slug}/guide`)),
+        },
+        {
             label: 'New channel',
             icon: 'pi pi-plus-circle',
             shortcut: 'C',

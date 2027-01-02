@@ -18,6 +18,7 @@ const BY_META = [
 
 const BY_END = [
     ['/hours', 'Schedule'],
+    ['/guide', 'New in V2'],
     ['/members', 'People'],
     ['/members/access', 'Access'],
     ['/billing', 'Plans'],

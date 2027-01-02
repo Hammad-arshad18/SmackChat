@@ -286,6 +286,8 @@ tests/                   Feature and unit tests
 > [!CAUTION]
 > A push to `main` deploys to production once CI passes. Work on a branch and open a pull request.
 
+Coming from V1? [Upgrade to V2](docs/UPGRADE-V2.md) has the steps, what to check and how to go back.
+
 The [CI/CD workflow](.github/workflows/ci-cd.yml) builds the frontend, syncs the files over SSH and runs [`deploy.sh`](deploy.sh), which attempts a backup, runs the migrations and checks `/up`.
 
 The server needs one cron entry:

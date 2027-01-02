@@ -14,12 +14,14 @@ import NewMessageDialog from '@/components/frame/NewMessageDialog.vue';
 import ShortcutsDialog from '@/components/frame/ShortcutsDialog.vue';
 import ThemeDialog from '@/components/frame/ThemeDialog.vue';
 import TopBar from '@/components/frame/TopBar.vue';
+import WelcomeDialog from '@/components/frame/WelcomeDialog.vue';
 import WorkspacesDialog from '@/components/frame/WorkspacesDialog.vue';
 import { isAnotherPage } from '@/lib/frame';
 import { TIME } from '@/lib/motion';
 import { noticeKind } from '@/lib/notices';
 import { placeNeeds } from '@/lib/place';
 import { createPoll, retryWait, spread } from '@/lib/poll';
+import { welcomeDue } from '@/lib/welcome';
 import { startOutbox } from '@/outbox';
 import { useAuthStore } from '@/stores/auth';
 import { useNoticeStore } from '@/stores/notices';
@@ -46,6 +48,7 @@ const navOpen = ref(false);
 // Which of the dialogs of the frame is open: channel, dm, workspaces, shortcuts.
 const dialog = ref('');
 const permissionsOpen = ref(false);
+const welcomeOpen = ref(false);
 const agentOpen = ref(false);
 const permissionsBusy = ref(false);
 const stage = ref(null);
@@ -115,7 +118,9 @@ async function load(slug) {
     await refreshPermissionState();
     ready.value = true;
     startOutbox(office, auth.user.id, tellNotSent);
-    await maybeAskPermissions();
+    // One thing at a time: what the device has to allow is asked once the welcome is closed.
+    if (welcomeDue(auth.user, route.query)) welcomeOpen.value = true;
+    else await maybeAskPermissions();
 }
 
 /** Goes to a workspace that still opens for them, or to the page that says there is none. False when this one is still in their list. */
@@ -138,6 +143,14 @@ async function onShutOut(event) {
 function tellNotSent(item) {
     const channel = office.channels.find((entry) => entry.id === item.channelId);
     toast.add({ severity: 'error', summary: `Message to ${channel?.label || 'a conversation'} was not sent`, detail: item.error, life: 5000 });
+}
+
+/** However it is closed, it was seen. `then` is where someone goes from it. */
+function closeWelcome(then = maybeAskPermissions) {
+    if (!welcomeOpen.value) return;
+    welcomeOpen.value = false;
+    auth.sawWelcome();
+    then();
 }
 
 async function maybeAskPermissions() {
@@ -489,6 +502,8 @@ async function allowPermissions() {
         <ShortcutsDialog :visible="dialog === 'shortcuts'" @update:visible="dialog = ''" />
         <ThemeDialog v-model:visible="ui.themeOpen" />
         <AccessDialog v-model:visible="permissionsOpen" :items="permissionItems" :location="office.needsLocation" :busy="permissionsBusy" @allow="allowPermissions" />
+
+        <WelcomeDialog :visible="welcomeOpen" :name="auth.user?.name.split(' ')[0]" @update:visible="closeWelcome()" @guide="closeWelcome(() => router.push(`/w/${office.slug}/guide`))" @theme="closeWelcome(() => { ui.themeOpen = true; })" />
 
         <CommandPalette @channel="dialog = 'channel'" @dm="dialog = 'dm'" @workspaces="dialog = 'workspaces'" @ask="agentOpen = true" />
 

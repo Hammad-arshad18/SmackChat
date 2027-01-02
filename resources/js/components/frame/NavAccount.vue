@@ -22,6 +22,7 @@ const items = computed(() => [
     { label: ui.isDark ? 'Light theme' : 'Dark theme', icon: ui.isDark ? 'pi pi-sun' : 'pi pi-moon', command: ({ originalEvent }) => turnOver(originalEvent, () => ui.toggleTheme()) },
     { label: 'Theme and colours', icon: 'pi pi-palette', command: () => { ui.themeOpen = true; } },
     { label: 'Arrange menu', icon: 'pi pi-sort-alt', command: () => emit('arrange') },
+    { label: 'What is new in V2', icon: 'pi pi-book', command: () => router.push(`/w/${office.slug}/guide`) },
     { label: 'Keyboard shortcuts', icon: 'pi pi-key', command: () => emit('shortcuts') },
     { separator: true },
     { label: 'Log out', icon: 'pi pi-sign-out', command: logout },

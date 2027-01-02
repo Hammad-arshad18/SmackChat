@@ -31,6 +31,7 @@ test('every page of the menu has its name', () => {
         [at('/recruitment', {}, { recruitment: true }), 'Recruitment'],
         [at('/recruitment/candidates/v1.abc', { candidate: 'v1.abc' }, { recruitment: true }), 'Recruitment'],
         [at('/hours'), 'Schedule'],
+        [at('/guide'), 'New in V2'],
         [at('/members'), 'People'],
         [at('/members/access'), 'Access'],
         [at('/members/v1.abc', { person: 'v1.abc' }), 'Employee'],
