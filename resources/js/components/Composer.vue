@@ -1091,13 +1091,14 @@ onBeforeUnmount(() => {
     padding: 0 8px 8px 10px;
 }
 
+/* A thread and a small phone are narrower than the row: its signs give way, so that Send stays inside. */
+.composer-row .icon-btn { flex: 0 1 auto; min-width: 26px; }
 .composer-row .icon-btn:disabled { opacity: 0.45; cursor: default; }
 .composer-row .icon-btn[aria-expanded="true"] { background: var(--hover-strong); color: var(--ink); }
 
 .composer-says {
     flex: 1;
     min-width: 0;
-    padding: 0 10px;
     overflow: hidden;
     color: var(--muted);
     font-size: var(--type-sm);
@@ -1105,6 +1106,9 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Its room is there only while it says something. */
+.composer-says > span { padding: 0 10px; }
 
 .over { color: var(--danger); font-weight: 600; }
 .send.p-button.p-component { flex: none; border-radius: 17px; padding-inline: 16px; }
@@ -1189,6 +1193,6 @@ onBeforeUnmount(() => {
 
 @media (pointer: coarse) {
     .composer-row { gap: 0; }
-    .composer-row .icon-btn { min-width: 37px; width: 37px; }
+    .composer-row .icon-btn { width: 37px; }
 }
 </style>
