@@ -1693,7 +1693,7 @@ function messagePlain(message) {
  * Summarize already-decrypted messages on the device, as a list of points. Nothing is uploaded. A long
  * conversation is read in parts. Only points that the conversation bears out are kept, and only those are shown
  * while it is still writing. When there is none, the messages that matter most are quoted instead. `when` gives the
- * time of a message in words; `onRead` says how many messages were read and whether they are quoted.
+ * time of a message in words; `onRead` says how many messages were read, of how many, and whether they are quoted.
  */
 export async function summarizeMessagesLocally(
     messages,
@@ -1711,7 +1711,7 @@ export async function summarizeMessagesLocally(
     // The models that run without a graphics chip make things up when they sum up. There the messages speak for themselves.
     if (ai.engine !== 'gemini-nano' && !workerRunsOnGpu()) {
         const quoted = keyLines(lines);
-        onRead?.({ messages: lines.length, quoted: true });
+        onRead?.({ messages: lines.length, of: lines.length, quoted: true });
 
         return asList(quoted.length ? quoted : lines.slice(-3));
     }
@@ -1719,7 +1719,7 @@ export async function summarizeMessagesLocally(
     const { room, most, points } = summaryRoom();
     const parts = transcriptParts(lines, room, most);
 
-    onRead?.({ messages: parts.reduce((sum, part) => sum + part.split('\n').length, 0), quoted: false });
+    onRead?.({ messages: parts.reduce((sum, part) => sum + part.split('\n').length, 0), of: lines.length, quoted: false });
     let found = [];
 
     for (const part of parts) {
@@ -1739,7 +1739,7 @@ export async function summarizeMessagesLocally(
     if (!found.length) {
         const read = parts.flatMap((part) => part.split('\n'));
         const quoted = keyLines(read);
-        onRead?.({ messages: read.length, quoted: true });
+        onRead?.({ messages: read.length, of: lines.length, quoted: true });
 
         return asList(quoted.length ? quoted : read.slice(-3));
     }

@@ -85,3 +85,47 @@ export function eventText(event) {
         default: return 'Follow-up';
     }
 }
+
+/**
+ * The problems of an asset, the latest first, read out of its history: each with the repairs it was sent to, and
+ * `solved` once it was. Whatever is open is settled together, because an asset has one open problem at a time and
+ * a new report takes the place of the one before.
+ */
+export function problemsOf(events) {
+    const problems = [];
+    const open = () => problems.filter((item) => !item.solved);
+
+    // In the order they were written down: the day of a handover can be put in later.
+    for (const event of events.toSorted((a, b) => a.id - b.id)) {
+        const { type, on, by, note, pass } = event;
+        if (type === 'problem') {
+            problems.push({ id: event.id, problem: note, on, by, repairs: [], solved: null, ended: false });
+        } else if (type === 'solved') {
+            open().forEach((item) => { item.solved = { on, by, note, repair: false }; });
+        } else if (type === 'went_out' && event.detail === 'repair') {
+            open().forEach((item) => { item.repairs.push({ ...pass, place: event.place, on, back: null, fixed: false }); });
+        } else if (type === 'cancelled') {
+            problems.forEach((item) => { item.repairs = item.repairs.filter((repair) => repair.ref !== pass?.ref); });
+        } else if (type === 'came_back') {
+            // It can come back with something nobody had reported.
+            if (event.detail === 'not_fixed' && !open().length) problems.push({ id: event.id, problem: note || 'Came back from repair and is not fixed.', on, by, repairs: [], solved: null, ended: false });
+            open().forEach((item) => {
+                const repair = item.repairs.find((row) => row.ref === pass?.ref);
+                if (repair) Object.assign(repair, { back: on, fixed: event.detail === 'fixed' });
+                if (event.detail === 'fixed') item.solved = { on, by, note, repair: true };
+            });
+        } else if (type === 'retired' || type === 'restored') {
+            open().forEach((item) => { item.ended = type === 'retired'; });
+        }
+    }
+
+    return problems.reverse();
+}
+
+/** How a problem stands. */
+export function problemEnd(item) {
+    if (item.solved) return { label: 'Solved', tone: 'in' };
+    if (item.ended) return { label: 'Not solved', tone: 'off' };
+
+    return item.repairs.some((repair) => !repair.back) ? { label: 'In repair', tone: 'leave' } : { label: 'Open', tone: 'warn' };
+}

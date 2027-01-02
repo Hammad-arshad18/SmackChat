@@ -76,7 +76,33 @@ class AssetPresenter
             'spent' => ! $prices ? [] : $items->whereNotNull('cost')->groupBy('currency')->map(fn (Collection $rows, string $currency) => ['currency' => $currency, 'amount' => $rows->sum('cost')])->values(),
             'files' => $asset->files()->when(! $prices, fn ($files) => $files->where('kind', AssetFile::PHOTO))->orderBy('id')->get()->map(fn (AssetFile $file) => $file->present()),
             'events' => $events->map($this->event(...)),
+            'passes' => $items->sortByDesc('gate_pass_id')->map(fn (GatePassItem $item) => $this->passOf($item, $prices))->values(),
             'can_delete' => $items->isEmpty() && ! $events->contains('type', AssetEvent::GIVEN),
+        ];
+    }
+
+    /** @return array<string, mixed> a gate pass as one of its assets saw it: the others on it can still be out */
+    private function passOf(GatePassItem $item, bool $prices): array
+    {
+        $pass = $item->pass;
+
+        return [
+            'ref' => OpaqueId::encode($pass->id),
+            'number' => GatePass::label($pass->number),
+            'reason' => $pass->reason,
+            'destination' => $pass->destination,
+            'carried_by' => $pass->carried_by,
+            'issued_by' => $pass->issuer_name,
+            'issued_on' => $pass->issued_on->toDateString(),
+            'expected_on' => $pass->expected_on?->toDateString(),
+            'comes_back' => $pass->comes_back,
+            'status' => $pass->status(),
+            'note' => $pass->note,
+            'outcome' => $item->outcome,
+            'settled_on' => $item->settled_on?->toDateString(),
+            'cost' => $prices ? $item->cost : null,
+            'currency' => $prices ? $item->currency : null,
+            'outcome_note' => $item->note,
         ];
     }
 

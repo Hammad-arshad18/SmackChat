@@ -72,6 +72,10 @@ White sheets that float on a softly lit ground, one accent, which is evergreen u
 
 **Type and size:** 13.5px text, 14.5px messages, 15.5px titles of cards, 17px dialogs, 21px the top bar, 23px the name of a record, 26px a figure, 52px the clock of the shift, 12px table heads and second lines, 11px only in a mark. Large type is set tighter. No capitals. Controls 34px (small 28px). Corners grow with what they are of: 7px inside a control, 10px a control, 16px a card, 22px a sheet. Faces are soft squares.
 
+**The pop-up** is dynaura (`toast.js`, `toast.css`). Its script wants to grow and shrink the island by width and height, which jerks while a model is at work. `toast.css` holds it at the size of what it says and moves it by `transform` and `opacity` alone: keep it so, also after an update of the package, and check that its size stays the same while it is open.
+
+**The viewer** (`MediaPreview.vue`, `components/viewer/`): documents follow the theme and have `ViewerTools`; pictures and videos of a chat or the feed are dark. A new kind of file gets a view of its own there, and its tools only when `handled` says so.
+
 **A page**
 - The top bar has the title. A record says its own with `usePageName` (`page.js`): `{ title, parent, to, note }`.
 - It begins with `UiBar`: tabs or filters from the left, actions in `#end`, the main one last. One filled button; every other is `severity="secondary"`.
@@ -100,6 +104,7 @@ White sheets that float on a softly lit ground, one accent, which is evergreen u
 - What a model is asked and what is made of its answer is `lib/aiText.js`, which is tested. The models are small: short instructions, examples of the very case, and a check afterwards. A new task gets all three. The people in the examples have names no company has (`EXAMPLE_NAMES`), so one that turns up in an answer is noticed.
 - Chrome's model is told what to do in `initialPrompts`. It ignores a `systemPrompt` without a word, and then answers the text instead of rewriting it.
 - A rewrite goes line by line (`inPieces`), so a list stays a list, and is held against the original: a lost figure, link or mention is asked for once more and then named (`onLost`). A question stays a question. Text goes in with `documentText` and comes back with `textToDocument`.
+- The posts of `#timesheets` are the server's own words (`AttendanceService::postTimesheet`), and `lib/timesheet.js` reads them back into figures without a model. Change the words, what reads them and both tests together.
 - A summary keeps only points the conversation bears out (`groundedPoints`), and with a downloaded model what it left out is quoted under them. Models that run without a graphics chip do not summarize: the messages that matter are quoted (`keyLines`), and the card says so.
 - What a message may need to know comes from `aiFacts.js`, and `factsFor` picks only what the request is about. Never a reason of leave, and never leave that was not approved.
 - To try a model, let a real browser run it: how it does in another runtime says nothing about WebGPU.

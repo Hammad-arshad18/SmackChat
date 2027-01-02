@@ -1,13 +1,22 @@
 <script setup>
 /**
- * Every file opens here, over the whole window and dark in both themes: a picture or a video from edge to
- * edge, a document on a sheet. A picture of the feed has its post beside it, or under it on a narrow screen.
+ * Every file opens here, over the whole window. A document stands as a sheet on our ground, light or dark as
+ * the rest of the app, with its tools under it. A picture or a video of a chat or the feed is looked at from
+ * edge to edge and dark in both themes, with the post beside it, or under it on a narrow screen.
  */
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import api from '@/api';
 import MessageBody from '@/components/MessageBody.vue';
+import FileMark from '@/components/chat/FileMark.vue';
 import PersonAvatar from '@/components/PersonAvatar.vue';
+import PdfView from '@/components/viewer/PdfView.vue';
+import PictureView from '@/components/viewer/PictureView.vue';
+import ViewerTools from '@/components/viewer/ViewerTools.vue';
+import { sizeLabel } from '@/lib/files';
+import { canPrint, printFile } from '@/lib/print';
+import { zoomStep } from '@/lib/zoom';
 import { timeAgo } from '@/time';
+import { useToast } from '@/toast';
 import { useUiStore } from '@/stores/ui';
 import { attachmentIdFromUrl, attachmentRefFromUrl, cachedAttachmentBlob, fetchAttachmentBlobUrl, previewOf } from '@/lib/attachments';
 
@@ -15,10 +24,12 @@ import { attachmentIdFromUrl, attachmentRefFromUrl, cachedAttachmentBlob, fetchA
 const TEXT_BYTES = 512 * 1024;
 
 const ui = useUiStore();
+const toast = useToast();
 const index = ref(0);
 const src = ref('');
 const text = ref('');
 const cut = ref(false);
+const file = shallowRef(null);
 const loading = ref(false);
 const failed = ref(false);
 
@@ -36,6 +47,22 @@ const canPrev = computed(() => index.value > 0);
 const canNext = computed(() => index.value < items.value.length - 1);
 
 const preview = computed(() => previewOf(current.value));
+/** A picture of a chat or the feed, which is looked at. One of someone's papers is read, like a PDF. */
+const dark = computed(() => Boolean(current.value) && (preview.value === 'video' || (preview.value === 'image' && !current.value.private)));
+/** What can be made larger and turned. */
+const handled = computed(() => !dark.value && !loading.value && !failed.value && ['pdf', 'image'].includes(preview.value));
+const zoom = ref(null);
+const rotation = ref(0);
+const scale = ref(1);
+const page = ref(1);
+const pages = ref(0);
+const pdfView = ref(null);
+const facts = computed(() => [
+    current.value?.extension?.toUpperCase(),
+    file.value && sizeLabel(file.value.size),
+    pages.value > 1 && `${pages.value} pages`,
+    items.value.length > 1 && `${index.value + 1} of ${items.value.length}`,
+].filter(Boolean).join(', '));
 /** The post these pictures are of, when they were opened from the feed: who, when and what it says. */
 const about = computed(() => ui.mediaPreview?.about || null);
 /** Past this many, dots say nothing any more: the count does. */
@@ -59,6 +86,12 @@ async function loadCurrent() {
     text.value = '';
     cut.value = false;
     failed.value = false;
+    file.value = null;
+    zoom.value = null;
+    rotation.value = 0;
+    scale.value = 1;
+    page.value = 1;
+    pages.value = 0;
     loading.value = Boolean(item);
     if (!item) return;
 
@@ -76,8 +109,9 @@ async function loadCurrent() {
 
     text.value = words;
     cut.value = Boolean(words) && blob.size > TEXT_BYTES;
+    file.value = blob;
     src.value = url;
-    failed.value = !url;
+    failed.value = !url || (preview.value === 'pdf' && !blob);
     loading.value = false;
 }
 
@@ -121,11 +155,21 @@ function download() {
     link.click();
 }
 
+const print = () => printFile({ kind: preview.value, src: src.value, text: text.value })
+    .catch(() => toast.add({ severity: 'warn', summary: 'This did not print', detail: 'Download the file and print it from there.', life: 4000 }));
+
 function onKey(event) {
-    if (!visible.value) return;
+    if (!visible.value || event.target.closest?.('input')) return;
+    if (handled.value && !event.metaKey && !event.ctrlKey && ['+', '=', '-', '0'].includes(event.key)) {
+        zoom.value = event.key === '0' ? null : zoomStep(scale.value, event.key === '-' ? -1 : 1);
+
+        return;
+    }
 
     if (event.key === 'Escape') {
         close();
+    } else if (zoom.value !== null) {
+        // The arrows move what is larger than the window.
     } else if (event.key === 'ArrowLeft') {
         prev();
     } else if (event.key === 'ArrowRight') {
@@ -137,7 +181,8 @@ function onKey(event) {
 let touch = null;
 function touchStart(event) {
     const [point] = event.touches;
-    touch = event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
+    // What is larger than the window is moved with a finger.
+    touch = event.touches.length === 1 && zoom.value === null ? { x: point.clientX, y: point.clientY } : null;
 }
 function touchEnd(event) {
     if (!touch) return;
@@ -169,46 +214,52 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         class="viewer-dialog"
         :aria-label="current?.name || 'Attachment'"
     >
-        <!-- Dark in both themes, so it takes the dark values of every colour with it. -->
-        <div v-if="current" class="viewer app-dark" :class="{ 'with-post': about }">
+        <!-- A dark one takes the dark values of every colour with it. -->
+        <div v-if="current" class="viewer" :class="{ 'app-dark': dark, paper: !dark, 'with-post': about }">
             <div class="viewer-main">
                 <header>
+                    <FileMark v-if="!dark" :file="current" />
                     <div class="viewer-title">
                         <strong>{{ current.name || 'Attachment' }}</strong>
-                        <small v-if="items.length > 1">{{ index + 1 }} of {{ items.length }}</small>
+                        <small>{{ facts }}</small>
                     </div>
-                    <Button icon="pi pi-download" text severity="secondary" aria-label="Download" :disabled="!src" @click="download" />
-                    <Button icon="pi pi-times" text severity="secondary" aria-label="Close" @click="close" />
+                    <button v-if="!dark && !failed && canPrint(preview)" type="button" class="icon-btn print" aria-label="Print" v-tooltip.bottom="'Print'" :disabled="!src" @click="print"><i class="pi pi-print" aria-hidden="true" /></button>
+                    <button type="button" class="icon-btn" aria-label="Download" v-tooltip.bottom="'Download'" :disabled="!src" @click="download"><i class="pi pi-download" aria-hidden="true" /></button>
+                    <button type="button" class="icon-btn" aria-label="Close" v-tooltip.bottom="'Close'" @click="close"><i class="pi pi-times" aria-hidden="true" /></button>
                 </header>
 
-                <div class="viewer-stage" @click="stageClick" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
-                    <div v-if="loading" class="viewer-says">
-                        <i class="pi pi-spin pi-spinner" />
+                <div class="viewer-stage" :class="{ open: handled }" @click="stageClick" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
+                    <div v-if="loading" class="viewer-says" role="status">
+                        <i class="pi pi-spin pi-spinner" aria-hidden="true" />
                         <span>Opening file…</span>
                     </div>
 
-                    <div v-else-if="failed" class="viewer-says" role="alert">
-                        <i class="pi pi-exclamation-circle" />
+                    <div v-else-if="failed" class="viewer-says card" role="alert">
+                        <FileMark :file="current" />
                         <p>Could not open {{ current.name }}</p>
-                        <Button label="Try again" severity="secondary" @click="loadCurrent" />
+                        <small v-if="src">It can still be downloaded and opened in its own program.</small>
+                        <Button v-if="src" label="Download file" icon="pi pi-download" @click="download" />
+                        <Button v-else label="Try again" severity="secondary" @click="loadCurrent" />
                     </div>
 
                     <template v-else>
-                        <img v-if="preview === 'image'" :key="src" :src="src" :alt="current.name" class="viewer-picture">
+                        <img v-if="dark && preview === 'image'" :key="src" :src="src" :alt="current.name" class="viewer-picture">
                         <video v-else-if="preview === 'video'" :src="src" class="viewer-picture" controls autoplay />
-                        <iframe v-else-if="preview === 'pdf'" :src="src" class="viewer-sheet" title="PDF preview" />
+                        <PictureView v-else-if="preview === 'image'" :key="src" v-model:scale="scale" :src="src" :name="current.name" :zoom="zoom" :rotation="rotation" @failed="failed = true" />
+                        <PdfView v-else-if="preview === 'pdf'" :key="src" ref="pdfView" v-model:page="page" v-model:pages="pages" v-model:scale="scale" :blob="file" :zoom="zoom" :rotation="rotation" @failed="failed = true" />
                         <div v-else-if="preview === 'text'" class="viewer-sheet words" tabindex="0" role="document" :aria-label="current.name">
                             <pre>{{ text }}</pre>
                             <p v-if="cut">This is the beginning of the file. Download it to read the rest.</p>
                         </div>
-                        <div v-else class="viewer-says">
-                            <i class="pi pi-file" />
+                        <div v-else class="viewer-says card">
+                            <FileMark :file="current" />
                             <p>{{ current.name }}</p>
                             <small>This type of file opens in its own program.</small>
                             <Button label="Download file" icon="pi pi-download" @click="download" />
                         </div>
                     </template>
 
+                    <ViewerTools v-if="handled && (preview !== 'pdf' || pages)" v-model:zoom="zoom" class="viewer-tools" :page="page" :pages="pages" :scale="scale" @go="pdfView?.go($event)" @turn="rotation = (rotation + 90) % 360" />
                     <button v-if="canPrev" type="button" class="viewer-turn previous" aria-label="Previous" @click="prev"><i class="pi pi-chevron-left" aria-hidden="true" /></button>
                     <button v-if="canNext" type="button" class="viewer-turn next" aria-label="Next" @click="next"><i class="pi pi-chevron-right" aria-hidden="true" /></button>
                 </div>
@@ -249,6 +300,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     color: var(--text);
 }
 
+/* The same light as behind the sheets of the app. */
+.paper {
+    background: radial-gradient(60rem 34rem at -6% -10%, var(--glow-1), transparent 70%), radial-gradient(56rem 38rem at 108% 112%, var(--glow-2), transparent 70%), var(--ground);
+}
+
 .viewer-main {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
@@ -261,6 +317,7 @@ header {
     display: flex;
     align-items: center;
     gap: 4px;
+    min-width: 0;
     min-height: calc(var(--bar-height) + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) 12px 0 var(--edge);
 }
@@ -281,6 +338,15 @@ header {
     white-space: nowrap;
 }
 
+/* Under each other beside the mark of a document. */
+.paper .viewer-title {
+    display: grid;
+    gap: 0;
+    padding-left: 8px;
+}
+
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
+
 .viewer-title small {
     flex: none;
     color: var(--muted);
@@ -295,6 +361,19 @@ header {
     min-height: 0;
     padding: 0 68px 16px;
 }
+
+/* What scrolls by itself reaches the edges. */
+.viewer-stage.open { padding: 0; }
+
+.viewer-tools {
+    position: absolute;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 2;
+    transform: translateX(-50%);
+}
+
+footer .viewer-dots { min-height: 24px; }
 
 .viewer-picture {
     display: block;
@@ -314,14 +393,15 @@ header {
     width: min(100%, 1040px);
     min-width: 0;
     height: 100%;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-lg);
     background: var(--surface);
+    box-shadow: var(--float);
 }
 
 .words {
     overflow: auto;
-    padding: 16px 20px;
+    padding: 24px 28px;
+    outline: none;
 }
 
 .words pre {
@@ -346,7 +426,15 @@ header {
     text-align: center;
 }
 
-.viewer-says .pi { font-size: 20px; }
+.viewer-says > .pi { font-size: 20px; }
+
+.card {
+    width: min(100% - 32px, 380px);
+    padding: 32px 28px 28px;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--float);
+}
 
 .viewer-says p {
     color: var(--ink);
@@ -355,7 +443,6 @@ header {
 }
 
 .viewer-says .p-button { margin-top: 8px; }
-.viewer-says .p-button :deep(.pi) { font-size: 15px; }
 
 .viewer-turn {
     position: absolute;
@@ -428,6 +515,9 @@ footer {
 aside { display: none; }
 
 @media (min-width: 1081px) {
+    /* Beside the small pages, not on them. */
+    .viewer-stage:has(.railed) .previous { left: 170px; }
+
     .with-post { grid-template-columns: minmax(0, 1fr) 348px; }
 
     aside {
@@ -451,14 +541,17 @@ aside { display: none; }
 
 @media (max-width: 1080px) {
     .viewer-caption { display: -webkit-box; }
-    .viewer-stage { padding: 0 0 12px; }
+    .viewer-stage:not(.open) { padding: 0 0 12px; }
     .viewer-picture { border-radius: 0; }
     .viewer-turn.previous { left: 8px; }
     .viewer-turn.next { right: 8px; }
 
     .viewer-sheet {
-        border-width: 1px 0;
-        border-radius: 0;
+        width: calc(100% - 24px);
+        border-radius: var(--radius-md);
     }
+
+    /* Two rows of buttons would leave no room for the name. */
+    .print { display: none; }
 }
 </style>

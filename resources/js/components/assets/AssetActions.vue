@@ -74,7 +74,9 @@ const actions = computed(() => {
         can('manage') && asset.can_delete && { key: 'delete', label: 'Delete', icon: 'pi pi-trash', danger: true, run: remove },
     ].filter(Boolean);
 });
-defineExpose({ begin });
+/** For a button elsewhere on the page: the action when it can be done now, or nothing. */
+const offer = (key) => actions.value.find((action) => action.key === key);
+defineExpose({ begin, offer });
 </script>
 
 <template>

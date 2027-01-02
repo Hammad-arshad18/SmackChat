@@ -33,7 +33,7 @@ const items = computed(() => [
     { label: threadLabel.value, icon: 'pi pi-side-panel', disabled: !props.hasThread, command: () => emit('thread') },
     ...(props.ai ? [
         { separator: true },
-        { label: 'Summarize what is new', icon: 'pi pi-sparkles', disabled: props.summing, command: () => emit('summarize') },
+        { label: 'Summarize…', icon: 'pi pi-sparkles', disabled: props.summing, command: () => emit('summarize') },
         { label: props.aiNote || 'Made on this device', disabled: true },
     ] : []),
 ]);

@@ -42,8 +42,9 @@ function stateOf(item) {
                     <td data-label="Expires"><span :class="{ muted: !item.expires_on }">{{ item.expires_on ? shortDay(item.expires_on) : 'No date' }}</span></td>
                     <td data-label="State"><UiState :tone="stateOf(item).tone">{{ stateOf(item).says }}</UiState></td>
                     <td class="do">
+                        <Button v-if="item.can.open" icon="pi pi-eye" text size="small" severity="secondary" :aria-label="`View ${item.name}`" v-tooltip.top="'View'" @click="$emit('open', item)" />
                         <Button v-if="item.can.withdraw" label="Take back" size="small" severity="secondary" :aria-label="`Take back ${item.name}`" @click="$emit('remove', item)" />
-                        <Button v-else-if="item.can.delete" icon="pi pi-trash" text size="small" severity="secondary" :aria-label="`Delete ${item.name}`" @click="$emit('remove', item)" />
+                        <Button v-else-if="item.can.delete" icon="pi pi-trash" text size="small" severity="secondary" :aria-label="`Delete ${item.name}`" v-tooltip.top="'Delete'" @click="$emit('remove', item)" />
                     </td>
                 </tr>
             </tbody>
@@ -99,7 +100,7 @@ small {
         border: 0;
     }
 
-    .papers td:first-child { padding: 0 44px 5px 0; }
+    .papers td:first-child { padding: 0 84px 5px 0; }
     .papers tbody tr:hover > * { background: none; }
 
     .papers td[data-label]::before {
@@ -110,6 +111,8 @@ small {
     }
 
     .papers td.do:empty { display: none; }
-    .papers td.do:has(.p-button-icon-only) { position: absolute; top: 8px; right: 8px; }
+    .papers td.do { position: absolute; top: 8px; right: 8px; gap: 2px; }
+    /* To take one back is a word, and has no room beside the name. */
+    .papers tr:has(.p-button:not(.p-button-icon-only)) td.do { position: static; justify-content: flex-start; margin-top: 6px; }
 }
 </style>

@@ -27,6 +27,46 @@
     margin-bottom: 16px;
 }
 
+/* What happened more than once to a record, each with how it ended: problems and gate passes. */
+.track {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.track li {
+    padding: 12px 0;
+    overflow-wrap: anywhere;
+}
+
+.track li:first-child { padding-top: 0; }
+.track li:last-child { padding-bottom: 0; }
+.track li + li { border-top: 1px solid var(--line-soft); }
+
+.track-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.track-head > strong {
+    min-width: 0;
+    color: var(--ink);
+    font-weight: 500;
+    white-space: pre-wrap;
+}
+
+.track-head > .state { flex: none; }
+
+.track-sub {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.track-note { margin-top: 4px; white-space: pre-wrap; }
+
 /* What someone wrote about it, under the facts. */
 .record-note {
     margin-top: 8px;

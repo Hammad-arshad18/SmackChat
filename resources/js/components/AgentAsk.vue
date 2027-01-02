@@ -24,7 +24,6 @@ import {
     planAgentActionLocally,
     prepareModel,
     rewriteDraftLocally,
-    summarizeMessagesLocally,
     writeDraftLocally,
 } from '@/ai';
 import { factsAbout, knownNames } from '@/aiFacts';
@@ -44,7 +43,7 @@ const props = defineProps({
 const busy = defineModel('busy', { type: Boolean, default: false });
 const phase = defineModel('phase', { type: String, default: '' });
 
-const emit = defineEmits(['close', 'revert', 'deliver', 'started']);
+const emit = defineEmits(['close', 'revert', 'deliver', 'started', 'summarize']);
 
 const router = useRouter();
 const toast = useToast();
@@ -100,6 +99,8 @@ function context() {
         channelSlug: channel?.slug || '',
         hasDraft: Boolean(props.getDraft?.().trim()),
         hasMessages: props.messages.some((message) => String(message?.text || '').trim()),
+        // In a conversation the page sums up, and reads what is not loaded.
+        canSummarize: Boolean(channel),
         shift: office.today?.status || 'idle',
         hiddenPages: office.manages ? [] : ['billing'],
         channels: office.channels.map((item) => ({ slug: item.slug, label: item.label, type: item.type })),
@@ -203,6 +204,9 @@ function useSuggestion(text) {
     run();
 }
 
+/** What the page sums up it also gets a model for, when one is needed. */
+const needsModel = (steps) => agentPlanNeedsModel(steps?.filter((step) => step.action !== 'summarize') ?? steps);
+
 async function run() {
     const brief = request.value.trim();
 
@@ -210,7 +214,7 @@ async function run() {
         return;
     }
 
-    if (agentPlanNeedsModel(routeAgentSteps(brief, context())) && !(await ensureModel(() => perform(brief)))) {
+    if (needsModel(routeAgentSteps(brief, context())) && !(await ensureModel(() => perform(brief)))) {
         return;
     }
 
@@ -229,7 +233,7 @@ async function perform(brief) {
             brief,
             context(),
             (text, agentContext) => planAgentActionLocally(text, agentContext),
-        )).map((step) => applyToneHint(step, tone.value));
+        )).map((step) => ({ ...applyToneHint(step, tone.value), words: brief }));
 
         if (token !== runToken) {
             return;
@@ -359,7 +363,7 @@ watch(() => props.initialSteps, (steps) => {
 }, { deep: true, immediate: true });
 
 async function performGiven(steps, token) {
-    if (agentPlanNeedsModel(steps) && !(await ensureModel(() => performGiven(steps, token)))) {
+    if (needsModel(steps) && !(await ensureModel(() => performGiven(steps, token)))) {
         return;
     }
 
@@ -469,19 +473,14 @@ async function execute(plan, token, markDrafted) {
         return;
     }
 
+    // The page of the conversation asks which part, and reads what is not on the screen.
     if (plan.action === 'summarize') {
-        let quoted = false;
-        const summary = await summarizeMessagesLocally(props.messages, {}, { onRead: (read) => { quoted = read.quoted; } });
-
-        if (token !== runToken) {
-            return;
-        }
-
-        outcome.value = {
-            kicker: 'Summary',
-            body: summary.replaceAll('**', '') || 'There is nothing to summarize yet.',
-            note: quoted ? 'The messages that matter most, as they were written.' : 'Made on this device.',
-        };
+        emit('summarize', plan.words || '');
+        request.value = '';
+        // Once this is closed it can no longer tell the field that it is done.
+        busy.value = false;
+        phase.value = '';
+        emit('close');
         return;
     }
 

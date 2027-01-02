@@ -51,7 +51,7 @@ const props = defineProps({
     compact: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['send', 'typing', 'poll']);
+const emit = defineEmits(['send', 'typing', 'poll', 'summarize']);
 
 const office = useOfficeStore();
 const ui = useUiStore();
@@ -259,7 +259,7 @@ onMounted(async () => {
         return;
     }
 
-    if (steps.some((step) => step.action === 'reply' || step.action === 'summarize')) {
+    if (steps.some((step) => step.action === 'reply')) {
         const start = Date.now();
 
         while (!props.contextMessages.length && Date.now() - start < 5000) {
@@ -952,6 +952,7 @@ onBeforeUnmount(() => {
                     @revert="onAgentRevert"
                     @deliver="onAgentDeliver"
                     @started="onAgentStarted"
+                    @summarize="$emit('summarize', $event)"
                     @close="onAgentClose"
                 />
             </div>

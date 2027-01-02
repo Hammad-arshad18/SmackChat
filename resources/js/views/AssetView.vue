@@ -7,16 +7,18 @@ import AssetFacts from '@/components/assets/AssetFacts.vue';
 import AssetFiles from '@/components/assets/AssetFiles.vue';
 import AssetHistory from '@/components/assets/AssetHistory.vue';
 import AssetNow from '@/components/assets/AssetNow.vue';
+import AssetPasses from '@/components/assets/AssetPasses.vue';
+import AssetProblems from '@/components/assets/AssetProblems.vue';
 import UiBar from '@/components/ui/UiBar.vue';
 import UiNotice from '@/components/ui/UiNotice.vue';
 import UiPanel from '@/components/ui/UiPanel.vue';
 import UiState from '@/components/ui/UiState.vue';
-import { assetStatus } from '@/lib/assets';
+import { assetStatus, problemsOf } from '@/lib/assets';
 import { usePageName } from '@/page';
 import { toneOf, useRecord } from '@/records';
 import { useOfficeStore } from '@/stores/office';
 
-/** One asset: who has it, what it is, and everything that happened to it. AssetPeek.vue shows the same beside the list. */
+/** One asset: who has it, what it is, its problems and gate passes, and everything that happened to it. AssetPeek.vue shows the same beside the list. */
 const route = useRoute();
 const router = useRouter();
 const office = useOfficeStore();
@@ -43,6 +45,14 @@ function take(next) {
             <div class="record-columns">
                 <div>
                     <UiPanel title="Details"><AssetFacts :asset="asset" /></UiPanel>
+                    <UiPanel title="Problems">
+                        <template v-if="actions?.offer('report')" #actions><Button label="Report a problem" size="small" severity="secondary" @click="actions.offer('report').run()" /></template>
+                        <AssetProblems :problems="problemsOf(asset.events)" />
+                    </UiPanel>
+                    <UiPanel title="Gate passes">
+                        <template v-if="actions?.offer('pass')" #actions><Button label="New gate pass" size="small" severity="secondary" @click="actions.offer('pass').run()" /></template>
+                        <AssetPasses :passes="asset.passes" />
+                    </UiPanel>
                     <UiPanel :title="office.can('assets.prices') ? 'Photos and papers' : 'Photos'"><AssetFiles :asset="asset" @changed="take" /></UiPanel>
                 </div>
                 <UiPanel title="History"><AssetHistory :events="asset.events" /></UiPanel>
