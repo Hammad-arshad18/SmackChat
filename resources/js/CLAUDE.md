@@ -59,6 +59,18 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 
 `ai.js` runs rewrite, draft, and summarize on the device: Chrome's built-in model first, then the Transformers.js worker in `workers/ai.worker.js`. `agent.js` turns an Ask AI request into up to three of those tasks, or into search, open, unread, or a clock punch. A draft or reply is sent, and a punch runs immediately. No text of this AI goes to the API. Keep it that way.
 
+- What a model is asked and what is made of its answer is `lib/aiText.js`, which is tested. The models are small: short instructions, examples of the very case, and a check afterwards. A new task gets all three. The people in the examples have names no company has (`EXAMPLE_NAMES`), so one that turns up in an answer is noticed.
+- Chrome's model is told what to do in `initialPrompts`. It ignores a `systemPrompt` without a word, and then answers the text instead of rewriting it.
+- A rewrite goes line by line (`inPieces`), so a list stays a list, and is held against the original: a lost figure, link or mention is asked for once more and then named (`onLost`). A question stays a question. Text goes in with `documentText` and comes back with `textToDocument`.
+- The posts of `#timesheets` are the server's own words (`AttendanceService::postTimesheet`), and `lib/timesheet.js` reads them back into figures without a model. Change the words, what reads them and both tests together.
+- A summary keeps only points the conversation bears out (`groundedPoints`), and with a downloaded model what it left out is quoted under them. Models that run without a graphics chip do not summarize: the messages that matter are quoted (`keyLines`), and the card says so.
+- What a message may need to know comes from `aiFacts.js`, and `factsFor` picks only what the request is about. Never a reason of leave, and never leave that was not approved.
+- To try a model, let a real browser run it: how it does in another runtime says nothing about WebGPU.
+
+## The file viewer
+
+`MediaPreview.vue` opens every file. A PDF (`components/viewer/PdfView.vue`) and the photo of a private paper (`PictureView.vue`) have `ViewerTools`; a new kind of file gets a view of its own there, and its tools only when `handled` says so. Close a PDF with `closePdf`: they share one worker, which opens nothing new until that is done.
+
 ## Payroll
 
 `views/PayrollView.vue` has the tabs (`components/payroll/`), `views/PayrollRunView.vue` one payroll. Amounts are whole numbers: enter them with `MoneyField.vue` and show them with `payMoney` from `lib/payroll.js`. The page does not calculate pay; it shows the lines the server made. `PayPerson.vue` is one person's pay, in Payroll and on their page under People (`#pay`): change it there once. `smack-payroll` on `window` says that something changed.

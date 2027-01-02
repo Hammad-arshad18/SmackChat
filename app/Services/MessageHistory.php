@@ -22,6 +22,8 @@ class MessageHistory
 
     private const FORWARD_PAGE = 100;
 
+    private const PERIOD_PAGE = 200;
+
     private const AROUND_OLDER = 20;
 
     private const AROUND_NEWER = 80;
@@ -53,6 +55,27 @@ class MessageHistory
         $rows = $query->where('id', '>', $after)->orderBy('id')->limit(self::FORWARD_PAGE + 1)->get();
 
         return $this->answer($rows->take(self::FORWARD_PAGE), $viewer, $synced, older: false, newer: $rows->count() > self::FORWARD_PAGE);
+    }
+
+    /**
+     * The newest messages of a period, or with `before` the ones before those: from a moment or from a
+     * message on, and until just before `to`. Without the deleted ones, which have nothing to read.
+     */
+    public function period(Builder $query, User $viewer, ?Carbon $from, ?Carbon $to, ?int $fromId = null, ?int $before = null): array
+    {
+        $synced = $this->now();
+        $zone = config('app.timezone');
+        $rows = $query
+            ->whereNull('deleted_at')
+            ->when($from, fn (Builder $later) => $later->where('created_at', '>=', $from->copy()->setTimezone($zone)))
+            ->when($to, fn (Builder $earlier) => $earlier->where('created_at', '<', $to->copy()->setTimezone($zone)))
+            ->when($fromId, fn (Builder $later) => $later->where('id', '>=', $fromId))
+            ->when($before, fn (Builder $earlier) => $earlier->where('id', '<', $before))
+            ->orderByDesc('id')
+            ->limit(self::PERIOD_PAGE + 1)
+            ->get();
+
+        return $this->answer($rows->take(self::PERIOD_PAGE)->reverse(), $viewer, $synced, older: $rows->count() > self::PERIOD_PAGE, newer: false);
     }
 
     /** A message with what was said around it. */

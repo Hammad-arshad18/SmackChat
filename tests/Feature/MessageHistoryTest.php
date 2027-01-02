@@ -127,6 +127,35 @@ class MessageHistoryTest extends TestCase
         $this->assertNull($this->read()['first_unread_id']);
     }
 
+    public function test_a_period_is_read_by_itself_and_marks_nothing_as_read(): void
+    {
+        $this->travelTo('2026-12-30 08:00:00');
+        $before = $this->write(3);
+        $this->read();
+        $this->travelTo('2026-12-31 08:00:00');
+        $day = $this->write(205);
+        $this->travelTo('2027-01-01 08:00:00');
+        $after = $this->write(2);
+        // A deleted message has nothing to read.
+        Message::query()->whereKey($day[204])->update(['deleted_at' => now()]);
+        $read = fn () => $this->general->members()->whereKey($this->owner->id)->first()->pivot->last_read_at;
+        $was = $read();
+
+        // The day of someone in Dubai, as their browser says it.
+        $span = ['from' => '2026-12-30T20:00:00.000Z', 'to' => '2026-12-31T20:00:00.000Z'];
+        $newest = $this->read($span);
+        $this->assertSame(array_slice($day, 4, 200), $this->ids($newest));
+        $this->assertTrue($newest['has_more']);
+        $rest = $this->read([...$span, 'before' => $newest['messages'][0]['id']]);
+        $this->assertSame(array_slice($day, 0, 4), $this->ids($rest));
+        $this->assertFalse($rest['has_more']);
+
+        // From a message on, as what is new since someone last read.
+        $this->assertSame([$day[203], ...$after], $this->ids($this->read(['from_id' => $day[203]])));
+        $this->assertSame([$before[2], $day[0]], $this->ids($this->read(['from_id' => $before[2], 'before' => $day[1]])));
+        $this->assertEquals($was, $read());
+    }
+
     public function test_someone_outside_a_private_channel_cannot_catch_up_on_it(): void
     {
         $slug = $this->general->workspace->slug;
@@ -137,6 +166,7 @@ class MessageHistoryTest extends TestCase
         $this->actingAs($this->worker, 'sanctum')
             ->getJson("/api/workspaces/{$slug}/channels/{$private}/messages?since=2020-01-01")
             ->assertForbidden();
+        $this->getJson("/api/workspaces/{$slug}/channels/{$private}/messages?from=2020-01-01")->assertForbidden();
     }
 
     public function test_a_message_kept_by_one_person_is_not_sent_as_another(): void

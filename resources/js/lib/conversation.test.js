@@ -239,3 +239,28 @@ test('a vote told live keeps what this person chose', async () => {
     chat.receive({ event: 'message.updated', message: message(1, { deleted: true, poll: null }) });
     assert.equal(chat.find(1).poll, null);
 });
+
+test('a period is read to its beginning and leaves the screen as it is', async () => {
+    const { chat, asked, next } = await opened({ messages: range(50, 60), has_more: true });
+    const done = chat.period({ from: 'A', to: 'B' });
+    let request = await next();
+    assert.deepEqual(request.params, { from: 'A', to: 'B', peek: 1 });
+    request.answer({ messages: range(20, 29), has_more: true });
+    request = await next();
+    assert.deepEqual(request.params, { from: 'A', to: 'B', peek: 1, before: 20 });
+    request.answer({ messages: range(15, 19) });
+    const { messages, more } = await done;
+    assert.deepEqual([messages.map((item) => item.id), more], [range(15, 29).map((item) => item.id), false]);
+    assert.deepEqual(ids(chat.roots), range(50, 60).map((item) => item.id));
+
+    const enough = chat.period({ from_id: 1 }, { most: 5 });
+    (await next()).answer({ messages: range(30, 36), has_more: true });
+    assert.equal((await enough).more, true);
+
+    let gone = false;
+    const left = chat.period({ from_id: 1 }, { stopped: () => gone });
+    gone = true;
+    (await next()).answer({ messages: range(30, 36), has_more: true });
+    await left;
+    assert.equal(asked.length, 0);
+});

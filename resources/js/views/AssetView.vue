@@ -6,9 +6,11 @@ import api, { errorText } from '@/api';
 import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import { useAssetRefresh } from '@/assets';
 import AssetForm from '@/components/assets/AssetForm.vue';
+import AssetPasses from '@/components/assets/AssetPasses.vue';
+import AssetProblems from '@/components/assets/AssetProblems.vue';
 import GatePassForm from '@/components/assets/GatePassForm.vue';
 import ReportProblem from '@/components/assets/ReportProblem.vue';
-import { assetStatus, EVENT_ICONS, eventText, RETIRED_REASONS } from '@/lib/assets';
+import { assetStatus, EVENT_ICONS, eventText, problemsOf, RETIRED_REASONS } from '@/lib/assets';
 import { expiryOf, shortDay } from '@/lib/employees';
 import { payMoney } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
@@ -16,7 +18,7 @@ import { useUiStore } from '@/stores/ui';
 import { isoDateInZone } from '@/time';
 import { useToast } from '@/toast';
 
-/** One asset: who has it, what it is, and everything that happened to it. */
+/** One asset: who has it, what it is, its problems and gate passes, and everything that happened to it. */
 const route = useRoute();
 const router = useRouter();
 const office = useOfficeStore();
@@ -225,6 +227,14 @@ function removeFile(file) {
                             <div v-if="asset.warranty_until"><span>Warranty until</span><strong>{{ shortDay(asset.warranty_until) }} <Tag v-if="expiryOf(asset.warranty_until)" :value="expiryOf(asset.warranty_until).label" :severity="expiryOf(asset.warranty_until).severity === 'danger' ? 'secondary' : 'warn'" /></strong></div>
                         </div>
                         <p v-if="asset.note" class="leave-reason asset-note">{{ asset.note }}</p>
+                    </section>
+                    <section class="panel">
+                        <header class="card-head"><h2>Problems</h2></header>
+                        <AssetProblems :problems="problemsOf(asset.events)" />
+                    </section>
+                    <section class="panel">
+                        <header class="card-head"><h2>Gate passes</h2></header>
+                        <AssetPasses :passes="asset.passes" />
                     </section>
                     <section class="panel">
                         <header class="card-head"><h2>{{ can.prices ? 'Photos and papers' : 'Photos' }}</h2></header>

@@ -259,6 +259,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/attendance/former', [AttendanceController::class, 'former']);
         Route::get('/attendance/export', [AttendanceController::class, 'export'])->middleware('throttle:exports');
         Route::get('/attendance/export/machine', [AttendanceController::class, 'machineExport'])->middleware('throttle:exports');
+        Route::get('/attendance/export/time-card', [AttendanceController::class, 'timeCardExport'])->middleware('throttle:exports');
 
         Route::prefix('payroll')->group(function () {
             Route::get('/settings', [PayrollSettingsController::class, 'show']);

@@ -276,7 +276,7 @@ defineExpose({ reload: () => load({ quiet: true }), params, ready });
                 <template #body="{ data }">{{ data.check_out_at ? formatClock(data.check_out_at) : '—' }}</template>
             </Column>
             <Column field="worked" header="Worked" sortable>
-                <template #body="{ data }"><strong>{{ data.counted_label }}</strong></template>
+                <template #body="{ data }"><strong :title="data.short_minutes ? `${minutesLabel(data.short_minutes)} less than a full day` : undefined">{{ data.counted_label }}</strong></template>
             </Column>
             <Column field="overtime" header="Overtime" sortable>
                 <template #body="{ data }">

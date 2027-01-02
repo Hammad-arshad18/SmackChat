@@ -28,18 +28,23 @@ import MessageRow from '@/components/MessageRow.vue';
 import PendingMessage from '@/components/PendingMessage.vue';
 import PollCard from '@/components/PollCard.vue';
 import PollComposer from '@/components/PollComposer.vue';
+import SummaryPick from '@/components/SummaryPick.vue';
+import TimesheetSummary from '@/components/TimesheetSummary.vue';
+import { dayAfter } from '@/lib/ahead';
 import { ballotOf } from '@/lib/ballot';
 import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
 import { receiptLabels } from '@/lib/receipts';
+import { recapAsked, recapDays, recapHas, recapMoments } from '@/lib/recap';
 import { useHistoryScroll } from '@/lib/scroll';
+import { addUpTimesheets, readEntry } from '@/lib/timesheet';
 import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { publishTyping, realtimeConnected, watchTyping, whenRealtime } from '@/realtime';
 import { useAuthStore } from '@/stores/auth';
 import { useCallStore } from '@/stores/calls';
 import { useOfficeStore } from '@/stores/office';
-import { formatClock, formatDay, sameDay, timeAgo } from '@/time';
+import { formatClock, formatDay, isoDate, isoDateInZone, sameDay, timeAgo } from '@/time';
 
 const props = defineProps({ channel: { type: String, required: true } });
 const route = useRoute();
@@ -97,6 +102,12 @@ const emojis = ['👍', '❤️', '😄', '🎉', '✅', '👀', '🚀', '🔥']
 const channelSummary = ref('');
 const channelSummaryOpen = ref(true);
 const channelSummaryBusy = ref(false);
+/** How many messages it is of, and whether it quotes them. */
+const channelSummaryRead = ref(null);
+const channelSummaryTitle = ref('');
+/** Of #timesheets: what people worked, added up. */
+const timesheet = ref(null);
+const summaryPick = ref(false);
 const threadSummary = ref('');
 const threadSummaryOpen = ref(true);
 const threadSummaryBusy = ref(false);
@@ -174,7 +185,20 @@ const savedMembers = computed(() => office.members.filter((person) => current.va
 const composerKey = computed(() => (editing.value ? `edit-${editing.value.id}-${editing.value.attempt || 0}` : `channel-${props.channel}`));
 const composerPlaceholder = computed(() => `Message ${current.value?.label || ''}`);
 const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'));
-const channelHasSummaryMaterial = computed(() => messages.value.some((item) => messagePlainForAi(item)));
+const isTimesheets = computed(() => current.value?.type === 'attendance');
+/** The days of a chat go by the clock of this device, those of #timesheets by the company's. */
+const recapToday = () => (isTimesheets.value ? isoDateInZone(office.workspace.timezone) : isoDate());
+/** The day of the last message that can be summed up. Empty while the newest ones are not loaded. */
+const newestDay = computed(() => {
+    if (history.hasNewer) return '';
+    // A day is posted when it is filed, which can be after later ones.
+    if (isTimesheets.value) return messages.value.map((item) => readEntry(item)?.day || '').reduce((last, day) => (day > last ? day : last), '');
+    const last = messages.value.findLast((item) => !item.system_type && messagePlainForAi(item));
+
+    return last ? isoDate(new Date(last.created_at)) : '';
+});
+/** Where what is new begins: the line on the screen, or where it was when the person came. */
+const newFrom = computed(() => unreadFrom.value || chat.state.firstUnreadId);
 const threadHasSummaryMaterial = computed(() => replies.value.some((item) => messagePlainForAi(item)));
 const threadAiMessages = computed(() => {
     if (!thread.value) {
@@ -556,6 +580,7 @@ function formatAiMarkdown(value) {
 function dismissChannelSummary() {
     channelSummaryRun += 1;
     channelSummary.value = '';
+    timesheet.value = null;
     channelSummaryBusy.value = false;
     channelSummaryOpen.value = true;
 }
@@ -643,43 +668,75 @@ watch(threadFingerprint, (fingerprint, previous) => {
     }
 });
 
-async function summarizeChannel() {
+/** When a message was written, for the AI to read. */
+const summaryTime = (message) => (message.created_at ? new Intl.DateTimeFormat('en', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(message.created_at)) : '');
+/** More than this is not read for one summary: the model has room for the newest part only. */
+const SUMMARY_MESSAGES = 400;
+const SUMMARY_TITLES = { new: 'New since you last read', today: 'Today', yesterday: 'Yesterday', week: 'Last 7 days' };
+/** Says what the summary is of, so nobody takes it for the whole conversation. */
+const channelSummaryNote = computed(() => {
+    if (isTimesheets.value && !timesheet.value) return 'Added up without AI.';
+    if (timesheet.value) return `Added up from ${timesheet.value.total.days === 1 ? '1 check-out' : `${timesheet.value.total.days} check-outs`}. No AI was used.`;
+    const read = channelSummaryRead.value;
+    if (!read) return '';
+    const all = read.of > read.messages || read.more ? `the last ${read.messages} of ${read.more ? 'more than ' : ''}${read.of} messages` : read.messages === 1 ? '1 message' : `${read.messages} messages`;
+
+    return `${read.quoted ? 'The messages that matter most, as they were written' : 'Made on this device'}, from ${all}. Not sent anywhere.`;
+});
+
+/** Someone asked in words. When they named a period that has something in it there is nothing to choose. */
+function askSummary(words = '') {
+    const choice = recapAsked(words);
+    if (choice && (choice !== 'new' || newFrom.value) && recapHas(choice, recapToday(), newestDay.value)) summarizeChannel(choice);
+    else summaryPick.value = true;
+}
+
+/** The messages of a period, also those that are not on the screen. */
+function readPeriod(days, stopped) {
+    const limits = { stopped, most: isTimesheets.value ? undefined : SUMMARY_MESSAGES };
+    if (!days) return chat.period({ from_id: newFrom.value }, limits);
+    if (!isTimesheets.value) return chat.period(recapMoments(days), limits);
+
+    // A day is posted when it is filed: at check-out, in the night after it by a machine, or weeks later when a
+    // missing check-out was put right. Which day each post is of is in the post.
+    return chat.period(recapMoments({ from: dayAfter(days.from, -1), to: dayAfter(days.to, 31) }), limits);
+}
+
+async function summarizeChannel(choice, date = '') {
     if (channelSummaryBusy.value) {
         return;
     }
 
-    if (!channelHasSummaryMaterial.value) {
-        toast.add({
-            severity: 'info',
-            summary: 'Summarize',
-            detail: 'Load a few messages first, then try again.',
-            life: 2800,
-        });
+    // Adding up needs no model.
+    if (!isTimesheets.value && !(await ensureSummaryReady(() => summarizeChannel(choice, date)))) {
         return;
     }
 
-    if (!(await ensureSummaryReady(() => summarizeChannel()))) {
-        return;
-    }
-
-    const token = ++channelSummaryRun;
+    dismissChannelSummary();
+    const token = channelSummaryRun;
+    const days = recapDays(choice, recapToday(), date);
+    channelSummaryRead.value = null;
+    channelSummaryTitle.value = SUMMARY_TITLES[choice] || formatDay(date);
     channelSummaryBusy.value = true;
-    channelSummaryOpen.value = true;
-    channelSummary.value = '';
-    toast.loading('ai-summary', 'Summarizing', 'On this device');
+    const nothing = () => toast.add({ severity: 'info', summary: 'Nothing to summarize', detail: `${isTimesheets.value ? 'No check-outs were posted' : 'There are no messages to read'} (${channelSummaryTitle.value}).`, life: 3500 });
 
     try {
-        const payload = messages.value
-            .filter((item) => messagePlainForAi(item))
-            .map((item) => ({
-                ...item,
-                text: messagePlainForAi(item),
-            }));
+        const { messages: found, more } = await readPeriod(days, () => token !== channelSummaryRun);
+        if (token !== channelSummaryRun) return;
+
+        if (isTimesheets.value) {
+            const sheet = addUpTimesheets(found, days || {});
+            if (sheet.people.length) timesheet.value = sheet;
+            else nothing();
+
+            return;
+        }
 
         const result = await summarizeMessagesLocally(
-            payload,
-            { type: 'key-points', length: 'short' },
+            found.filter((item) => messagePlainForAi(item)).map((item) => ({ ...item, text: messagePlainForAi(item) })),
+            { when: summaryTime },
             {
+                onRead: (read) => { if (token === channelSummaryRun) channelSummaryRead.value = { ...read, more }; },
                 onChunk: (chunk) => {
                     if (token === channelSummaryRun) {
                         channelSummary.value = chunk;
@@ -687,26 +744,14 @@ async function summarizeChannel() {
                 },
             },
         );
-
-        if (token !== channelSummaryRun) {
-            toast.dismiss('ai-summary');
-            return;
-        }
+        if (token !== channelSummaryRun) return;
 
         channelSummary.value = result;
-        toast.finish('ai-summary', { summary: 'Summary ready', life: 1600 });
+        if (!result) nothing();
     } catch (error) {
-        if (token === channelSummaryRun) {
-            channelSummary.value = '';
-            toast.finish('ai-summary', {
-                severity: 'warn',
-                summary: 'On-device AI',
-                detail: errorText(error, 'Could not summarize this conversation locally.'),
-                life: 3500,
-            });
-        } else {
-            toast.dismiss('ai-summary');
-        }
+        if (token !== channelSummaryRun) return;
+        channelSummary.value = '';
+        toast.add({ severity: 'warn', summary: 'No summary this time', detail: errorText(error, 'Could not summarize this conversation.'), life: 3500 });
     } finally {
         if (token === channelSummaryRun) {
             channelSummaryBusy.value = false;
@@ -750,7 +795,7 @@ async function summarizeThread({ force = false } = {}) {
     try {
         const result = await summarizeMessagesLocally(
             threadAiMessages.value,
-            { type: 'key-points', length: 'short' },
+            { when: summaryTime },
             {
                 onChunk: (chunk) => {
                     if (token === threadSummaryRun) {
@@ -1342,6 +1387,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+    channelSummaryRun += 1;
+    threadSummaryRun += 1;
     reportViewing(null, null);
     polling = false;
     poll.stop();
@@ -1415,14 +1462,14 @@ onBeforeUnmount(() => {
                     @click="startHuddle('video')"
                 />
                 <Button
-                    v-if="aiReady"
+                    v-if="aiReady || isTimesheets"
                     icon="pi pi-sparkles"
                     text
                     rounded
                     :loading="channelSummaryBusy"
-                    aria-label="Summarize recent"
-                    v-tooltip.bottom="aiBadgeLabel || 'Summarize Recent · on-device'"
-                    @click="summarizeChannel"
+                    aria-label="Summarize"
+                    v-tooltip.bottom="isTimesheets ? 'Summarize · added up, without AI' : aiBadgeLabel || 'Summarize · on-device'"
+                    @click="askSummary()"
                 />
                 <Button icon="pi pi-search" text rounded aria-label="Search conversation" v-tooltip.bottom="'Search this conversation'" @click="openSearch" />
                 <Button icon="pi pi-info-circle" text rounded aria-label="Conversation details" v-tooltip.bottom="'Details'" @click="detailsOpen = true" />
@@ -1445,18 +1492,29 @@ onBeforeUnmount(() => {
                     </div>
 
                     <section
-                        v-if="channelSummaryBusy || channelSummary"
+                        v-if="channelSummaryBusy || channelSummary || timesheet"
                         class="ai-summary-card channel-ai-summary"
-                        :class="{ collapsed: !channelSummaryOpen && channelSummary }"
+                        :class="{ collapsed: !channelSummaryOpen && (channelSummary || timesheet) }"
                     >
                         <header class="ai-summary-head">
                             <div>
-                                <p class="card-kicker">On-device AI · Private</p>
-                                <strong>Recent catch-up</strong>
+                                <p class="card-kicker">{{ isTimesheets ? 'Hours' : 'On-device AI · Private' }}</p>
+                                <strong>{{ channelSummaryTitle }}</strong>
+                                <small v-if="channelSummaryNote" class="ai-summary-meta">{{ channelSummaryNote }}</small>
                             </div>
                             <div class="ai-summary-actions">
                                 <Button
-                                    v-if="channelSummary"
+                                    v-if="!channelSummaryBusy"
+                                    icon="pi pi-calendar"
+                                    text
+                                    rounded
+                                    size="small"
+                                    aria-label="Choose another period"
+                                    v-tooltip.top="'Choose another period'"
+                                    @click="askSummary()"
+                                />
+                                <Button
+                                    v-if="channelSummary || timesheet"
                                     :icon="channelSummaryOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
                                     text
                                     rounded
@@ -1478,10 +1536,13 @@ onBeforeUnmount(() => {
                             {{ ai.downloadLabel }}
                         </p>
                         <p v-else-if="channelSummaryBusy && !channelSummary" class="ai-summary-progress">
-                            The catch-up will land in this card.
+                            {{ isTimesheets ? 'Adding up the check-outs.' : 'Reading the messages.' }}
                         </p>
+                        <div v-if="timesheet && channelSummaryOpen" class="ai-summary-body">
+                            <TimesheetSummary :sheet="timesheet" :attendance="`/w/${office.slug}/attendance`" />
+                        </div>
                         <div
-                            v-if="channelSummary && channelSummaryOpen"
+                            v-else-if="channelSummary && channelSummaryOpen"
                             class="ai-summary-body"
                             v-html="formatAiMarkdown(channelSummary)"
                         />
@@ -1604,6 +1665,7 @@ onBeforeUnmount(() => {
                     :context-messages="channelAiMessages"
                     @send="send"
                     @poll="pollOpen = true"
+                    @summarize="askSummary"
                     @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
                 />
             </footer>
@@ -1846,6 +1908,7 @@ onBeforeUnmount(() => {
                         :draft-key="`reply-${office.slug}-${thread.id}`"
                         :context-messages="threadContextMessages"
                         @send="sendReply"
+                        @summarize="summarizeThread()"
                         @typing="current && publishTyping(office.workspace.id, current.id, { user_id: auth.user.id, name: auth.user.name })"
                     />
                 </footer>
@@ -1968,6 +2031,8 @@ onBeforeUnmount(() => {
                 </section>
             </div>
         </Drawer>
+
+        <SummaryPick v-if="current" v-model:visible="summaryPick" :label="current.label" :today="recapToday()" :has-new="Boolean(newFrom)" :newest="newestDay" :things="isTimesheets ? 'check-outs' : 'messages'" :note="isTimesheets ? 'Adds up the hours people worked' : 'It is made on this device and sent nowhere'" @pick="summarizeChannel" />
 
         <Dialog v-model:visible="downloadConfirm" modal :style="{ width: '28rem' }" class="smack-dialog">
             <template #header>

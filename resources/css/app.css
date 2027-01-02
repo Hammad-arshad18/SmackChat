@@ -9478,7 +9478,6 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
     }
 }
 
-.media-preview-pdf,
 .media-preview-text {
     width: min(100%, 1040px);
     height: 100%;
@@ -9667,10 +9666,423 @@ html:not(.app-dark) .hero-shift-card .shift-actions .p-button.p-button-outlined 
         right: 8px;
     }
 
-    .media-preview-pdf,
     .media-preview-text {
         border-radius: 0;
     }
+}
+
+/* Documents in the viewer: a PDF page by page, or the photo of a paper, with tools to read it by. */
+.lightbox-stage.open {
+    padding: 0;
+}
+
+.pdf-view {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+/* `safe center`, or what is wider than the window could not be scrolled to on the left. */
+.pdf-sheets {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: safe center;
+    gap: 16px;
+    min-width: 0;
+    padding: 4px 24px 88px;
+    overflow: auto;
+    outline: none;
+    overscroll-behavior: contain;
+}
+
+.pdf-page {
+    position: relative;
+    flex: none;
+    overflow: clip;
+    background: #fff;
+}
+
+.pdf-sheet {
+    border-radius: 4px;
+}
+
+.pdf-picture {
+    position: absolute;
+    inset: 0;
+}
+
+.pdf-picture canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.pdf-page > p {
+    position: absolute;
+    inset: 40% 0 auto;
+    color: #5b5b5b;
+    text-align: center;
+}
+
+.pdf-wait {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: auto;
+}
+
+.pdf-rail {
+    display: none;
+}
+
+/* Where PDF.js puts each word, as its own style sheet has it. They are not seen: the picture shows them. */
+.pdf-words {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+
+    position: absolute;
+    inset: 0 auto auto 0;
+    overflow: clip;
+    line-height: 1;
+    letter-spacing: normal;
+    text-align: initial;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+}
+
+.pdf-words :is(span, br) {
+    position: absolute;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+    user-select: text;
+}
+
+.pdf-words > :not(.markedContent),
+.pdf-words .markedContent span:not(.markedContent) {
+    --font-height: 0;
+    --scale-x: 1;
+    --rotate: 0deg;
+
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-words .markedContent { display: contents; }
+.pdf-words[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-words[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-words[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+
+.picture-view {
+    position: relative;
+    display: grid;
+    place-content: safe center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 4px 76px 80px;
+    overflow: auto;
+    outline: none;
+}
+
+.picture-frame {
+    position: relative;
+    overflow: clip;
+    border-radius: 6px;
+}
+
+.picture-frame img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: none;
+}
+
+.viewer-tools {
+    position: absolute;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--muted-strong);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
+.viewer-tools button {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.viewer-tools button:not(:disabled):hover {
+    background: var(--surface-2);
+}
+
+.viewer-tools button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.viewer-tools .viewer-size {
+    min-width: 52px;
+}
+
+.viewer-line {
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--line);
+}
+
+.viewer-place {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px;
+}
+
+.viewer-place input {
+    width: 38px;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: center;
+}
+
+@media (min-width: 1081px) {
+    .pdf-view.railed {
+        grid-template-columns: 148px minmax(0, 1fr);
+    }
+
+    .pdf-rail {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        min-height: 0;
+        padding: 4px 0 24px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+
+    .pdf-rail button {
+        display: grid;
+        flex: none;
+        justify-items: center;
+        gap: 5px;
+        padding: 8px 8px 5px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        color: rgba(244, 242, 234, 0.7);
+        cursor: pointer;
+    }
+
+    .pdf-rail button:hover,
+    .pdf-rail .on {
+        background: rgba(255, 255, 255, 0.16);
+        color: #fff;
+    }
+
+    /* As much on the right as the pages take on the left, so that the sheet stands in the middle. */
+    .pdf-view.railed.fitted .pdf-sheets {
+        padding-right: 172px;
+    }
+
+    /* Beside the small pages, not on them. */
+    .lightbox-stage:has(.railed) .lightbox-turn.previous {
+        left: 162px;
+    }
+}
+
+@media (max-width: 1080px) {
+    .lightbox-stage.open {
+        padding: 0;
+    }
+
+    .pdf-sheets,
+    .picture-view {
+        padding: 4px 12px 88px;
+    }
+}
+
+/* Which part of a conversation is summed up, and the hours of #timesheets added up. */
+.recap-choices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+
+.recap-choices button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.recap-choices button > span {
+    display: grid;
+    gap: 1px;
+}
+
+.recap-choices small,
+.recap-choices .pi {
+    color: var(--muted);
+    font-size: 0.74rem;
+}
+
+.recap-choices button:not(:disabled):hover {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+}
+
+.recap-choices button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.recap-day {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.recap-day .field {
+    flex: 1;
+    min-width: 0;
+}
+
+.recap-late {
+    margin-top: 8px;
+}
+
+.timesheet-sum {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+.timesheet-sum-table {
+    position: relative;
+    overflow-x: auto;
+}
+
+.timesheet-sum table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.timesheet-sum :is(th, td) {
+    padding: 7px 10px;
+    border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.timesheet-sum thead th {
+    border-top: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.timesheet-sum .num {
+    text-align: right;
+}
+
+.timesheet-sum :is(.strong, tfoot td) {
+    color: var(--ink);
+    font-weight: 650;
+}
+
+@media (max-width: 700px) {
+    .timesheet-sum :is(th, td) {
+        padding-inline: 6px;
+    }
+
+    .timesheet-sum .breaks {
+        display: none;
+    }
+}
+
+/* What a day of the month was, beside how long it was. */
+.heat-cell.is-short,
+.heat-legend i.is-short {
+    border: 2px solid var(--citrus);
+}
+
+.heat-cell.is-absent,
+.heat-legend i.is-absent {
+    border: 2px dashed var(--danger);
+}
+
+.heat-cell:is(.is-off, .is-holiday).level-none,
+.heat-legend i:is(.is-off, .is-holiday) {
+    background: repeating-linear-gradient(135deg, var(--mark, var(--surface-3)) 0 4px, var(--surface-2) 4px 8px);
+}
+
+.is-holiday {
+    --mark: color-mix(in srgb, var(--accent) 30%, var(--surface-2));
+}
+
+.heat-legend {
+    flex-wrap: wrap;
+}
+
+.leave-page .leave-words {
+    margin: 10px 2px 0;
+}
+
+.leave-page .leave-next {
+    margin: 12px 0 0;
+}
+
+.leave-page :is(.leave-words, .leave-next) + .leave-grid {
+    margin-top: 14px;
+}
+
+.asset-list .text-link {
+    padding: 0;
+    color: var(--primary);
+    font-size: inherit;
 }
 
 @media (prefers-reduced-motion: reduce) {

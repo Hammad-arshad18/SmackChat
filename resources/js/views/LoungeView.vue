@@ -419,7 +419,7 @@ async function startDm(person) {
                         <span>{{ row.name }}</span>
                         <strong>{{ leftLabel(row) }}</strong>
                         <span v-if="row.remaining !== null" class="leave-bar" aria-hidden="true"><span :style="{ width: `${share(row)}%` }" /></span>
-                        <small>{{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} waiting for an answer</template></small>
+                        <small>{{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} pending</template></small>
                     </li>
                 </ul>
             </section>

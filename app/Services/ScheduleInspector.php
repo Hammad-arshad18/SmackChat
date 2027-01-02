@@ -84,6 +84,31 @@ class ScheduleInspector
         return $dates;
     }
 
+    /**
+     * What each date in the range is for the office: a day to work and how many minutes a full one has, a
+     * day off, or a holiday.
+     *
+     * @return array<int, array{date: string, working: bool, holiday: ?string, minutes: int}>
+     */
+    public function calendar(Workspace $workspace, CarbonInterface $start, CarbonInterface $end): array
+    {
+        $workspace->loadMissing('holidays');
+        $working = array_flip($this->workingDates($workspace, $start, $end));
+        $dates = [];
+
+        for ($day = Carbon::parse($start->toDateString()); $day->toDateString() <= $end->toDateString(); $day->addDay()) {
+            $date = $day->toDateString();
+            $dates[] = [
+                'date' => $date,
+                'working' => isset($working[$date]),
+                'holiday' => $this->holidayOn($workspace, $day)?->name,
+                'minutes' => $workspace->standardDayMinutes($date),
+            ];
+        }
+
+        return $dates;
+    }
+
     public function clock(string $value): string
     {
         $value = substr($value, 0, 8);

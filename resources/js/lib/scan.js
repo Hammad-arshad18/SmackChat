@@ -8,7 +8,7 @@ import coreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import workerUrl from 'tesseract.js/dist/worker.min.js?url';
 import languageUrl from '@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz?url';
 import { foundAnything, readFacts } from '@/lib/identity';
-import { drawn, drawPdfPage, isPdf, openPdf, PdfError } from '@/lib/pdf';
+import { closePdf, drawn, drawPdfPage, isPdf, openPdf, PdfError } from '@/lib/pdf';
 import { PAGE_SIZE, readPage } from '@/lib/scanPage';
 
 export const SCAN_TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
@@ -84,7 +84,7 @@ export function createReader() {
             return seen.join('\n');
         } finally {
             // PDF.js opens nothing new in its worker until this is done.
-            await pdf.loadingTask.destroy();
+            await closePdf(pdf);
         }
     }
 

@@ -6,11 +6,11 @@ import api, { errorText } from '@/api';
 import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import LeaveDecisionDialog from '@/components/LeaveDecisionDialog.vue';
 import LeaveRequestDialog from '@/components/LeaveRequestDialog.vue';
-import { LEAVE_STATUS, leaveDates, payLabel } from '@/lib/leave';
+import { daysLabel, LEAVE_STATUS, leaveDates, leaveProgress, payLabel } from '@/lib/leave';
 import { createPoll } from '@/lib/poll';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import { isoDateInZone } from '@/time';
+import { formatDay, isoDateInZone } from '@/time';
 
 const office = useOfficeStore();
 const auth = useAuthStore();
@@ -61,6 +61,12 @@ async function load(silent = false) {
         return false;
     }
 }
+
+const approver = computed(() => (data.value?.approver && data.value.approver.id !== auth.user.id ? data.value.approver.name : ''));
+/** Days of next year count in next year, so this year's balances do not have them. */
+const nextYear = computed(() => year.value === thisYear && (data.value?.mine || []).some((row) => ['pending', 'approved'].includes(row.status) && Number(row.end_date.slice(0, 4)) > thisYear));
+/** The dates have no year on them. */
+const yearOf = (row) => (Number(row.start_date.slice(0, 4)) === year.value ? '' : ` ${row.start_date.slice(0, 4)}`);
 
 function detail(row) {
     return [
@@ -126,7 +132,7 @@ function cancel(row) {
                         <strong v-if="row.remaining === null">No limit</strong>
                         <strong v-else>{{ Math.max(0, row.remaining) }} <span class="muted">of {{ row.quota + row.carried }} left</span></strong>
                         <small>
-                            {{ row.used }} used<template v-if="row.pending"> · {{ row.pending }} waiting</template><template v-if="row.lent"> · {{ row.lent }} taken in {{ year + 1 }}</template><template v-if="row.carried"> · {{ row.carried }} from {{ year - 1 }}</template><template v-if="row.remaining < 0"> · {{ -row.remaining }} over</template>
+                            {{ row.taken }} used<template v-if="row.upcoming"> · {{ row.upcoming }} waiting</template><template v-if="row.pending"> · {{ row.pending }} pending</template><template v-if="row.lent"> · {{ row.lent }} taken in {{ year + 1 }}</template><template v-if="row.carried"> · {{ row.carried }} from {{ year - 1 }}</template><template v-if="row.remaining < 0"> · {{ -row.remaining }} over</template>
                         </small>
                     </div>
                 </div>
@@ -142,6 +148,12 @@ function cancel(row) {
                 </div>
             </section>
 
+            <p v-if="data.balances.some((row) => row.upcoming || row.pending)" class="fine leave-words">Waiting is approved and still to come. Pending is asked for and not decided yet, so it is not taken off what is left.</p>
+            <p v-if="nextYear" class="settings-note leave-next">
+                <i class="pi pi-calendar" aria-hidden="true" />
+                <span>You have leave in {{ thisYear + 1 }}. Its days count in that year. <button type="button" class="text-link" @click="year = thisYear + 1">Show {{ thisYear + 1 }}</button></span>
+            </p>
+
             <div class="attendance-grid leave-grid">
                 <div class="leave-main">
                     <section class="panel">
@@ -152,8 +164,9 @@ function cancel(row) {
                         <ul v-if="data.mine.length" class="leave-list">
                             <li v-for="row in data.mine" :key="row.id">
                                 <div class="setting-copy">
-                                    <strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}</strong>
-                                    <small>{{ [row.type, detail(row)].filter(Boolean).join(' · ') }}</small>
+                                    <strong>{{ leaveDates(row.start_date, row.end_date, row.half) }}{{ yearOf(row) }}</strong>
+                                    <small>{{ [row.type, daysLabel(row.days), detail(row)].filter(Boolean).join(' · ') }}</small>
+                                    <small>{{ [leaveProgress(row, today, approver), row.asked_at ? `Asked on ${formatDay(row.asked_at)}` : ''].filter(Boolean).join(' · ') }}</small>
                                 </div>
                                 <Tag :value="LEAVE_STATUS[row.status].label" :severity="LEAVE_STATUS[row.status].severity" />
                                 <Button v-if="row.can_cancel" :aria-label="`${row.status === 'pending' ? 'Withdraw' : 'Cancel'} ${leaveDates(row.start_date, row.end_date, row.half)}`" :label="row.status === 'pending' ? 'Withdraw' : 'Cancel'" size="small" severity="secondary" text @click="cancel(row)" />

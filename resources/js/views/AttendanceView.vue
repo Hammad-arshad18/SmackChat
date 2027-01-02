@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import AttendanceLedger from '@/components/AttendanceLedger.vue';
+import { DAY_KINDS, dayKind } from '@/lib/attendance';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
 import {
@@ -33,6 +34,10 @@ const scope = ref(auth.user.id);
 const rows = ref([]);
 /** Approved leave days of the month. They have no row of their own unless someone worked. */
 const leave = ref([]);
+/** What each date of the month is for the office: `{ date, working, holiday, minutes }`, by its working week and holidays. */
+const officeDays = ref([]);
+/** Working days one person neither came in on nor had leave for. */
+const absent = ref({});
 /** The whole team's month, added up by the server. Only asked for when it is shown. */
 const team = ref(null);
 /** People who left and still have days here. */
@@ -53,10 +58,16 @@ const hasMachines = computed(() => Boolean(office.workspace?.attendance?.has_mac
 const exportMenu = ref(null);
 /** Which export is being made, so a second click does not start another. */
 const exporting = ref('');
-const exportItems = [
-    { label: 'SmackChat export', detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
-    { label: 'Machine export', detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') },
-];
+const EXPORTS = {
+    smackchat: { label: 'SmackChat export', path: '', file: 'attendance', byStatus: true },
+    'time-card': { label: 'Time card', path: '/time-card', file: 'attendance-time-card' },
+    machine: { label: 'Machine export', path: '/machine', file: 'attendance-machine' },
+};
+const exportItems = computed(() => [
+    { label: EXPORTS.smackchat.label, detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
+    { label: EXPORTS['time-card'].label, detail: 'Every date for each person: clock in, clock out, total time, late and absent', icon: 'pi pi-calendar', command: () => download('time-card') },
+    ...(hasMachines.value ? [{ label: EXPORTS.machine.label, detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') }] : []),
+]);
 const canCorrect = computed(() => office.can('attendance.correct'));
 const people = computed(() => (manager.value ? [...office.members, ...former.value.map((person) => ({ ...person, former: true }))] : []));
 const everyone = computed(() => scope.value === EVERYONE);
@@ -141,6 +152,11 @@ const heatmap = computed(() => {
         const total = everyone.value ? team.value?.dates.find((entry) => entry.date === date) : null;
         const offs = scopeLeave.value.filter((off) => off.date === date);
         const minutes = row ? minutesOf(row) : total?.worked || 0;
+        const officeDay = officeDays.value.find((entry) => entry.date === date) || null;
+        // What is late or missing is one person's. Everyone's month has the company's days off and its holidays.
+        const kind = dayKind({ row, leave: everyone.value ? null : offs[0], day: officeDay, absent: Boolean(absent.value[date]) });
+        const short = row?.short_minutes ? `${minutesLabel(row.short_minutes)} less than a full day` : total?.short ? `${total.short} with less than a full day` : '';
+        const closed = officeDay?.holiday || (officeDay && !officeDay.working ? DAY_KINDS.off : '');
         const hours = total?.people ? `${total.people} ${total.people === 1 ? 'person' : 'people'} · ${minutesLabel(minutes)}` : minutes ? minutesLabel(minutes) : '';
         cells.push({
             date,
@@ -150,15 +166,18 @@ const heatmap = computed(() => {
             // Everyone's month is about hours; a single person's shows their days off.
             leave: !everyone.value && offs.length ? (offs[0].half ? 'leave-half' : 'leave') : '',
             people: total?.people || 0,
-            text: [formatFullDay(date), hours || (offs.length ? '' : 'No hours'), leaveText(offs)].filter(Boolean).join(' · '),
+            kind,
+            text: [formatFullDay(date), hours || (offs.length || closed ? '' : 'No hours'), short, kind === 'absent' ? 'A working day without hours or leave' : '', closed, leaveText(offs)].filter(Boolean).join(' · '),
             level: levelOf(total?.people ? minutes / total.people : minutes),
-            weekend: [0, 6].includes(new Date(`${date}T12:00:00`).getDay()),
+            weekend: Boolean(officeDay) && !officeDay.working,
             today: date === isoDate(),
         });
     }
 
     return cells;
 });
+/** The marks that are in this month, for its legend. Leave has its own there. */
+const marks = computed(() => ['short', 'absent', 'holiday', 'off'].filter((kind) => heatmap.value.some((cell) => cell?.kind === kind)).map((kind) => ({ kind, label: DAY_KINDS[kind] })));
 const heatmapWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 onMounted(() => {
@@ -212,6 +231,8 @@ async function load({ quiet = false } = {}) {
     if (!silent) {
         rows.value = [];
         leave.value = [];
+        officeDays.value = [];
+        absent.value = {};
         team.value = null;
     }
     try {
@@ -220,11 +241,14 @@ async function load({ quiet = false } = {}) {
             : await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value, user_id: scope.value } });
         // Another person or month was chosen while this one was on its way.
         if (mine !== asked) return;
+        officeDays.value = data.calendar;
         if (totals) {
             team.value = data;
+            absent.value = {};
         } else {
             rows.value = data.rows;
             leave.value = data.leave;
+            absent.value = data.absent;
         }
     } catch (error) {
         if (mine === asked && !silent) toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 3500 });
@@ -262,35 +286,35 @@ function thisMonth() {
 
 /**
  * What is on the screen: the ledger's filters, or this month for whoever is chosen.
- * `machine` is the machines' own punches for the same dates and people.
+ * The time card and the machines' own punches are of the same dates and people.
  */
 async function download(kind = 'smackchat') {
     if (exporting.value) return;
     const onLedger = tab.value === 'ledger' && ledger.value;
     if (onLedger && !ledger.value.ready()) return;
-    const machine = kind === 'machine';
+    const { label, path, file, byStatus } = EXPORTS[kind];
     const { status, ...chosen } = onLedger
         ? ledger.value.params()
         : { month: month.value, ...(everyone.value || tab.value === 'team' ? {} : { people: [scope.value] }) };
-    // A status is about a day, and a punch has none.
-    const params = machine || !status ? chosen : { ...chosen, status };
+    // A punch has no status, and a time card has every date whatever became of it.
+    const params = byStatus && status ? { ...chosen, status } : chosen;
 
     exporting.value = kind;
     try {
-        const response = await api.get(`/workspaces/${office.slug}/attendance/export${machine ? '/machine' : ''}`, {
+        const response = await api.get(`/workspaces/${office.slug}/attendance/export${path}`, {
             params,
             responseType: 'blob',
         });
         const url = URL.createObjectURL(response.data);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `attendance-${machine ? 'machine-' : ''}${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
+        link.download = `${file}-${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
         link.click();
         URL.revokeObjectURL(url);
     } catch (error) {
         // The answer was asked for as a file, so the reason comes as one too.
         const reason = await error?.response?.data?.text?.().then(JSON.parse).catch(() => null);
-        toast.add({ severity: 'error', summary: machine ? 'Machine export' : 'Export', detail: reason?.message || errorText(error), life: 6000 });
+        toast.add({ severity: 'error', summary: label, detail: reason?.message || errorText(error), life: 6000 });
     } finally {
         exporting.value = '';
     }
@@ -305,6 +329,7 @@ function dayState(row) {
     if (row.needs_review) return { label: 'Needs review', severity: 'warn' };
     if (row.missing_checkout) return { label: 'No check-out', severity: 'danger' };
     if (row.status === 'completed' && row.provisional) return { label: 'Out', severity: 'secondary' };
+    if (row.short_minutes) return { label: 'Short day', severity: 'warn' };
 
     return { label: statusLabel(row.status), severity: statusSeverity(row.status) };
 }
@@ -392,7 +417,7 @@ function statusLabel(status) {
 }
 
 function notes(row) {
-    return [row.leave ? `On leave: ${row.leave.type}${row.leave.half ? `, ${row.leave.half}` : ''} (${row.leave.pay})` : null, row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
+    return [row.short_minutes ? `${minutesLabel(row.short_minutes)} less than a full day` : null, row.leave ? `On leave: ${row.leave.type}${row.leave.half ? `, ${row.leave.half}` : ''} (${row.leave.pay})` : null, row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
 }
 
 function shiftLabel(type) {
@@ -476,30 +501,27 @@ function pickDay(cell) {
                     <Button icon="pi pi-chevron-right" text rounded aria-label="Next month" @click="moveMonth(1)" />
                 </div>
                 <template v-if="canExport">
-                    <template v-if="hasMachines">
-                        <Button
-                            label="Export"
-                            :icon="exporting ? 'pi pi-spin pi-spinner' : 'pi pi-download'"
-                            severity="secondary"
-                            outlined
-                            :disabled="Boolean(exporting)"
-                            aria-haspopup="true"
-                            aria-controls="attendance-export-menu"
-                            @click="exportMenu.toggle($event)"
-                        />
-                        <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup class="export-menu">
-                            <template #item="{ item, props }">
-                                <a class="export-item" v-bind="props.action">
-                                    <span class="export-item-icon"><i :class="item.icon" /></span>
-                                    <span class="export-item-copy">
-                                        <strong>{{ item.label }}</strong>
-                                        <small>{{ item.detail }}</small>
-                                    </span>
-                                </a>
-                            </template>
-                        </Menu>
-                    </template>
-                    <Button v-else label="Export Excel" icon="pi pi-download" severity="secondary" outlined :loading="Boolean(exporting)" @click="download()" />
+                    <Button
+                        label="Export"
+                        :icon="exporting ? 'pi pi-spin pi-spinner' : 'pi pi-download'"
+                        severity="secondary"
+                        outlined
+                        :disabled="Boolean(exporting)"
+                        aria-haspopup="true"
+                        aria-controls="attendance-export-menu"
+                        @click="exportMenu.toggle($event)"
+                    />
+                    <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup class="export-menu">
+                        <template #item="{ item, props }">
+                            <a class="export-item" v-bind="props.action">
+                                <span class="export-item-icon"><i :class="item.icon" /></span>
+                                <span class="export-item-copy">
+                                    <strong>{{ item.label }}</strong>
+                                    <small>{{ item.detail }}</small>
+                                </span>
+                            </a>
+                        </template>
+                    </Menu>
                 </template>
             </div>
         </header>
@@ -581,7 +603,7 @@ function pickDay(cell) {
                                         v-else
                                         type="button"
                                         class="heat-cell"
-                                        :class="[`level-${cell.level}`, cell.leave, { weekend: cell.weekend, today: cell.today }]"
+                                        :class="[`level-${cell.level}`, cell.leave, `is-${cell.kind}`, { weekend: cell.weekend, today: cell.today }]"
                                         v-tooltip.top="cell.text"
                                         :aria-label="cell.text"
                                         @click="pickDay(cell)"
@@ -602,6 +624,7 @@ function pickDay(cell) {
                                 <i class="level-none" /><i class="level-low" /><i class="level-mid" /><i class="level-high" /><i class="level-deep" />
                                 <span>More</span>
                                 <template v-if="!everyone && scopeLeave.length"><i class="leave" /><span>Leave</span></template>
+                                <template v-for="mark in marks" :key="mark.kind"><i :class="`is-${mark.kind}`" /><span>{{ mark.label }}</span></template>
                                 <span class="heat-note">{{ openToday.length ? `${openToday.length} shift${openToday.length === 1 ? '' : 's'} on the clock now` : 'No live shifts' }}</span>
                             </div>
                         </section>

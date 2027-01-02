@@ -1,9 +1,15 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import api from '@/api';
 import MessageBody from '@/components/MessageBody.vue';
 import PersonAvatar from '@/components/PersonAvatar.vue';
+import PdfView from '@/components/viewer/PdfView.vue';
+import PictureView from '@/components/viewer/PictureView.vue';
+import ViewerTools from '@/components/viewer/ViewerTools.vue';
+import { canPrint, printFile } from '@/lib/print';
+import { zoomStep } from '@/lib/zoom';
 import { timeAgo } from '@/time';
+import { useToast } from '@/toast';
 import { useUiStore } from '@/stores/ui';
 import { attachmentIdFromUrl, attachmentRefFromUrl, cachedAttachmentBlob, fetchAttachmentBlobUrl, previewOf } from '@/lib/attachments';
 
@@ -11,10 +17,12 @@ import { attachmentIdFromUrl, attachmentRefFromUrl, cachedAttachmentBlob, fetchA
 const TEXT_BYTES = 512 * 1024;
 
 const ui = useUiStore();
+const toast = useToast();
 const index = ref(0);
 const src = ref('');
 const text = ref('');
 const cut = ref(false);
+const file = shallowRef(null);
 const loading = ref(false);
 const failed = ref(false);
 
@@ -34,6 +42,16 @@ const canNext = computed(() => index.value < items.value.length - 1);
 const preview = computed(() => previewOf(current.value));
 /** A picture or a video is shown on black, edge to edge. A document gets a sheet to lie on. */
 const immersive = computed(() => ['image', 'video'].includes(preview.value));
+/** A PDF, or a photo of someone's paper: what is read, so it can be made larger, turned and printed. */
+const paper = computed(() => preview.value === 'pdf' || (preview.value === 'image' && Boolean(current.value?.private)));
+const handled = computed(() => paper.value && !loading.value && !failed.value);
+const printable = computed(() => (paper.value || preview.value === 'text') && canPrint(preview.value));
+const zoom = ref(null);
+const rotation = ref(0);
+const scale = ref(1);
+const page = ref(1);
+const pages = ref(0);
+const pdfView = ref(null);
 /** The post these pictures are of, when they were opened from the feed: who, when and what it says. */
 const about = computed(() => ui.mediaPreview?.about || null);
 /** Past this many, dots say nothing any more: the count does. */
@@ -57,6 +75,12 @@ async function loadCurrent() {
     text.value = '';
     cut.value = false;
     failed.value = false;
+    file.value = null;
+    zoom.value = null;
+    rotation.value = 0;
+    scale.value = 1;
+    page.value = 1;
+    pages.value = 0;
     loading.value = Boolean(item);
     if (!item) return;
 
@@ -74,8 +98,9 @@ async function loadCurrent() {
 
     text.value = words;
     cut.value = Boolean(words) && blob.size > TEXT_BYTES;
+    file.value = blob;
     src.value = url;
-    failed.value = !url;
+    failed.value = !url || (preview.value === 'pdf' && !blob);
     loading.value = false;
 }
 
@@ -119,11 +144,21 @@ function download() {
     link.click();
 }
 
+const print = () => printFile({ kind: preview.value, src: src.value, text: text.value })
+    .catch(() => toast.add({ severity: 'warn', summary: 'This did not print', detail: 'Download the file and print it from there.', life: 4000 }));
+
 function onKey(event) {
-    if (!visible.value) return;
+    if (!visible.value || event.target.closest?.('input')) return;
+    if (handled.value && !event.metaKey && !event.ctrlKey && ['+', '=', '-', '0'].includes(event.key)) {
+        zoom.value = event.key === '0' ? null : zoomStep(scale.value, event.key === '-' ? -1 : 1);
+
+        return;
+    }
 
     if (event.key === 'Escape') {
         close();
+    } else if (zoom.value !== null) {
+        // The arrows move what is larger than the window.
     } else if (event.key === 'ArrowLeft') {
         prev();
     } else if (event.key === 'ArrowRight') {
@@ -135,7 +170,8 @@ function onKey(event) {
 let touch = null;
 function touchStart(event) {
     const [point] = event.touches;
-    touch = event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
+    // What is larger than the window is moved with a finger.
+    touch = event.touches.length === 1 && zoom.value === null ? { x: point.clientX, y: point.clientY } : null;
 }
 function touchEnd(event) {
     if (!touch) return;
@@ -175,10 +211,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                         <strong>{{ current.name || 'Attachment' }}</strong>
                         <small v-if="items.length > 1">{{ index + 1 }} of {{ items.length }}</small>
                     </div>
+                    <Button v-if="printable && !failed" icon="pi pi-print" rounded aria-label="Print" class="lightbox-button" :disabled="!src" @click="print" />
                     <Button icon="pi pi-download" rounded aria-label="Download" class="lightbox-button" :disabled="!src" @click="download" />
                 </header>
 
-                <div class="lightbox-stage" @click="stageClick" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
+                <div class="lightbox-stage" :class="{ open: handled }" @click="stageClick" @touchstart.passive="touchStart" @touchend.passive="touchEnd">
                     <div v-if="loading" class="media-preview-loading">
                         <i class="pi pi-spin pi-spinner" />
                         <span>Opening file…</span>
@@ -187,12 +224,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                     <div v-else-if="failed" class="media-preview-fallback" role="alert">
                         <i class="pi pi-exclamation-circle" />
                         <p>Could not open {{ current.name }}</p>
-                        <Button label="Try again" icon="pi pi-refresh" @click="loadCurrent" />
+                        <small v-if="src">It can still be downloaded and opened in its own program.</small>
+                        <Button v-if="src" label="Download file" icon="pi pi-download" @click="download" />
+                        <Button v-else label="Try again" icon="pi pi-refresh" @click="loadCurrent" />
                     </div>
 
                     <template v-else>
                         <img
-                            v-if="preview === 'image'"
+                            v-if="preview === 'image' && !paper"
                             :key="src"
                             :src="src"
                             :alt="current.name"
@@ -205,12 +244,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                             controls
                             autoplay
                         />
-                        <iframe
-                            v-else-if="preview === 'pdf'"
-                            :src="src"
-                            class="media-preview-pdf"
-                            title="PDF preview"
-                        />
+                        <PictureView v-else-if="preview === 'image'" :key="src" v-model:scale="scale" :src="src" :name="current.name" :zoom="zoom" :rotation="rotation" @failed="failed = true" />
+                        <PdfView v-else-if="preview === 'pdf'" :key="src" ref="pdfView" v-model:page="page" v-model:pages="pages" v-model:scale="scale" :blob="file" :zoom="zoom" :rotation="rotation" @failed="failed = true" />
                         <div v-else-if="preview === 'text'" class="media-preview-text" tabindex="0" role="document" :aria-label="current.name">
                             <pre>{{ text }}</pre>
                             <p v-if="cut">This is the beginning of the file. Download it to read the rest.</p>
@@ -223,6 +258,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                         </div>
                     </template>
 
+                    <ViewerTools v-if="handled && (preview !== 'pdf' || pages)" v-model:zoom="zoom" :page="page" :pages="pages" :scale="scale" @go="pdfView?.go($event)" @turn="rotation = (rotation + 90) % 360" />
                     <button v-if="canPrev" type="button" class="lightbox-turn previous" aria-label="Previous" @click="prev"><i class="pi pi-chevron-left" aria-hidden="true" /></button>
                     <button v-if="canNext" type="button" class="lightbox-turn next" aria-label="Next" @click="next"><i class="pi pi-chevron-right" aria-hidden="true" /></button>
                 </div>

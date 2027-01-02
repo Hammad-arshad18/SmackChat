@@ -69,9 +69,18 @@ class LeaveBalances
             ->where('status', LeaveRequest::PENDING)
             ->get()
             ->groupBy('leave_type_id');
+        // Approved, but still to come: these days are promised and not yet taken.
+        $upcoming = LeaveDay::query()
+            ->where('workspace_id', $workspace->id)
+            ->where('user_id', $user->id)
+            ->where('date', '>=', max($this->today($workspace)->addDay()->toDateString(), $year.'-01-01'))
+            ->where('date', '<', ($year + 1).'-01-01')
+            ->get(['leave_type_id', 'paid_units'])
+            ->groupBy('leave_type_id')
+            ->map(fn (Collection $days) => (int) $days->sum('paid_units'));
 
         return $types
-            ->map(function (LeaveType $type) use ($workspace, $user, $year, $pending) {
+            ->map(function (LeaveType $type) use ($workspace, $user, $year, $pending, $upcoming) {
                 $ledger = $this->ledger($workspace, $type, $user);
                 // A type that was turned off is only worth showing to someone who used it.
                 if (! $type->active && ! $ledger->used($year) && ! $pending->has($type->id)) {
@@ -90,6 +99,9 @@ class LeaveBalances
                     'quota' => $quota === null ? null : $quota / 2,
                     'carried' => $quota === null ? 0 : $ledger->carried($year) / 2,
                     'used' => $ledger->used($year) / 2,
+                    // The two parts of `used`: days that have been, today included, and days that are still to come.
+                    'taken' => ($ledger->used($year) - $upcoming->get($type->id, 0)) / 2,
+                    'upcoming' => $upcoming->get($type->id, 0) / 2,
                     'pending' => $waiting / 2,
                     'lent' => $ledger->lent($year) / 2,
                     'remaining' => $quota === null ? null : ($ledger->remaining($year) - $ledger->lent($year)) / 2,
@@ -110,6 +122,12 @@ class LeaveBalances
 
     public function year(Workspace $workspace): int
     {
-        return Carbon::now()->timezone($workspace->timezone)->year;
+        return $this->today($workspace)->year;
+    }
+
+    /** By the company's clock. */
+    public function today(Workspace $workspace): Carbon
+    {
+        return Carbon::now()->timezone($workspace->timezone);
     }
 }

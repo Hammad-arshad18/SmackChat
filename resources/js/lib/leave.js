@@ -1,8 +1,11 @@
 import { formatDay } from '../time.js';
 
-/** Words for leave, shared by the Leave page, settings, attendance and people. */
+/**
+ * Words for leave, shared by the Leave page, settings, attendance and people. Two waits are told apart:
+ * a request is "pending" until someone decided on it, and approved days are "waiting" until they have been.
+ */
 export const LEAVE_STATUS = {
-    pending: { label: 'Waiting', severity: 'warn' },
+    pending: { label: 'Pending', severity: 'warn' },
     approved: { label: 'Approved', severity: 'success' },
     rejected: { label: 'Declined', severity: 'danger' },
     cancelled: { label: 'Cancelled', severity: 'secondary' },
@@ -25,6 +28,22 @@ export function leaveDates(start, end, half = null) {
     if (half) return `${formatDay(start)}, ${half}`;
 
     return start === end ? formatDay(start) : `${formatDay(start)} to ${formatDay(end)}`;
+}
+
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+
+/** Where someone's own request is on its way from asked for to used. `today` is the company's date. */
+export function leaveProgress(row, today, approver = '') {
+    if (row.status === 'pending') return approver ? `${approver} has not decided yet` : 'Not decided yet';
+    if (row.status !== 'approved') return row.decided_by ? `By ${row.decided_by}` : '';
+    if (row.end_date < today) return 'Used';
+    if (row.start_date > today) {
+        const days = daysBetween(today, row.start_date);
+
+        return days === 1 ? 'Starts tomorrow' : `Starts in ${days} days`;
+    }
+
+    return row.days > 1 ? `On leave now, ${row.taken_days} of ${row.days} days used` : 'On leave today';
 }
 
 /** What someone has left of a type, from their balances. */

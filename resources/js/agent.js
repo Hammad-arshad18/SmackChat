@@ -132,7 +132,7 @@ export function routeAgentRequest(request, context = {}) {
     }
 
     if (/^catch me up$/i.test(text)) {
-        return context.hasMessages
+        return context.hasMessages || context.canSummarize
             ? { action: 'summarize', source: 'rules' }
             : { action: 'unread', source: 'rules' };
     }
@@ -197,7 +197,7 @@ export function routeAgentRequest(request, context = {}) {
 
     if (/^(?:summarize|summarise|summary|tldr|tl;dr|recap|sum up|sum this up)(?:\s+.*)?$/i.test(text)
         || /^what did we (?:decide|say|agree)/i.test(text)) {
-        if (!context.hasMessages) {
+        if (!context.hasMessages && !context.canSummarize) {
             return {
                 action: 'none',
                 say: 'Open a conversation with messages first.',
@@ -498,7 +498,7 @@ export function normalizeAgentPlan(raw, request, context = {}) {
     }
 
     if (action === 'summarize') {
-        if (!context.hasMessages) {
+        if (!context.hasMessages && !context.canSummarize) {
             return { action: 'unread', source: 'model' };
         }
 
@@ -674,35 +674,6 @@ export function agentPlanInstruction(request, context = {}) {
         fromEnd: false,
         maxTokens: 160,
     };
-}
-
-export function replyBrief(brief, messages) {
-    const lines = (messages || [])
-        .map((message) => {
-            const body = String(message?.text || '').replace(/\s+/g, ' ').trim();
-
-            if (!body) {
-                return '';
-            }
-
-            return `${message.name || 'Someone'}: ${body}`;
-        })
-        .filter(Boolean)
-        .slice(-8);
-
-    let transcript = lines.join('\n');
-
-    if (transcript.length > 1200) {
-        transcript = transcript.slice(transcript.length - 1200);
-    }
-
-    const note = clip(brief || 'Write a short workplace reply.', 400);
-
-    if (!transcript) {
-        return note;
-    }
-
-    return `Recent messages:\n${transcript}\n\nWrite the next message. ${note}`;
 }
 
 function cleanTarget(value) {

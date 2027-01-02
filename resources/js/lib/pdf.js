@@ -23,9 +23,16 @@ export function drawn(width, height, draw) {
     return canvas;
 }
 
-const PDF_FILES = { 'jbig2.wasm': jbig2Url, 'openjpeg.wasm': openjpegUrl, 'qcms_bg.wasm': qcmsUrl };
+// A PDF need not bring the fonts every reader has, such as Helvetica: our own payslips and letters do not.
+const fonts = import.meta.glob('/node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}', { query: '?url', import: 'default', eager: true, exhaustive: true });
+const PDF_FILES = {
+    'jbig2.wasm': jbig2Url,
+    'openjpeg.wasm': openjpegUrl,
+    'qcms_bg.wasm': qcmsUrl,
+    ...Object.fromEntries(Object.entries(fonts).map(([path, url]) => [path.split('/').at(-1), url])),
+};
 
-/** PDF.js asks for its decoders by name, and the build gives them other names. */
+/** PDF.js asks for its decoders and fonts by name, and the build gives them other names. */
 class PdfFiles {
     async fetch({ filename }) {
         if (!PDF_FILES[filename]) throw new Error(`${filename} is not part of the build`);
@@ -34,7 +41,16 @@ class PdfFiles {
     }
 }
 
-/** A file or a blob. Call `loadingTask.destroy()` on the result when it is no longer needed. */
+let closing = Promise.resolve();
+
+/** Gives back what an open PDF holds. They share one worker, which opens nothing new until this is done. */
+export function closePdf(pdf) {
+    closing = Promise.allSettled([closing, pdf?.loadingTask.destroy()]);
+
+    return closing;
+}
+
+/** A file or a blob. Call `closePdf` with the result when it is no longer needed. */
 export async function openPdf(file) {
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.min.mjs');
     if (import.meta.env.DEV) {
@@ -45,7 +61,10 @@ export async function openPdf(file) {
         pdfjs.GlobalWorkerOptions.workerPort ??= new PdfWorker();
     }
     try {
-        return await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), BinaryDataFactory: PdfFiles, useWorkerFetch: false, wasmUrl: '/' }).promise;
+        const data = new Uint8Array(await file.arrayBuffer());
+        await closing;
+
+        return await pdfjs.getDocument({ data, BinaryDataFactory: PdfFiles, useWorkerFetch: false, wasmUrl: '/', standardFontDataUrl: '/' }).promise;
     } catch (error) {
         throw new PdfError(error?.name === 'PasswordException' ? 'This PDF is locked with a password. Upload a photo of the document instead.' : 'This PDF could not be opened. Try a photo of the document instead.');
     }
@@ -61,12 +80,21 @@ export async function drawPdfPage(page, longest) {
     return canvas;
 }
 
+/** The words of a page over its picture, so that they can be selected, copied and found. Answers with a way to stop. */
+export async function layWords(page, viewport, container) {
+    const { TextLayer } = await import('pdfjs-dist/legacy/build/pdf.min.mjs');
+    const layer = new TextLayer({ textContentSource: page.streamTextContent({ includeMarkedContent: true }), container, viewport });
+    layer.render().catch(() => {});
+
+    return () => layer.cancel();
+}
+
 /** The first page of a PDF as a canvas. */
 export async function firstPage(file, longest) {
     const pdf = await openPdf(file);
     try {
         return await drawPdfPage(await pdf.getPage(1), longest);
     } finally {
-        await pdf.loadingTask.destroy();
+        await closePdf(pdf);
     }
 }

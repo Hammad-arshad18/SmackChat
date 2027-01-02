@@ -115,6 +115,24 @@ class AssetsTest extends TestCase
         $this->assertSame(['came_back', 'note', 'went_out', 'problem', 'given', 'added'], array_column($after->json('asset.events'), 'type'));
     }
 
+    public function test_an_asset_lists_every_gate_pass_as_it_went_for_it(): void
+    {
+        [$laptop, $chair] = [$this->asset(), $this->asset(['name' => 'Chair'])];
+        $both = $this->pass([$laptop, $chair], ['expected_on' => '2026-12-10', 'note' => 'Both at once'])->assertCreated()->json('pass');
+        $this->receive($both, ['outcome' => 'fixed', 'cost' => 35000, 'currency' => 'AED', 'note' => 'New screen'])->assertOk()->assertJsonPath('pass.status', 'out');
+        $this->pass([$laptop], ['reason' => 'home', 'destination' => 'Home'])->assertCreated();
+
+        $passes = $this->getJson($this->url("assets/{$laptop}"))->assertOk()->json('asset.passes');
+        $this->assertSame(['GP-0002', 'GP-0001'], array_column($passes, 'number'));
+        $this->assertSame([
+            'ref' => $both['ref'], 'number' => 'GP-0001', 'reason' => 'repair', 'destination' => 'ABC Computers', 'carried_by' => 'Omar', 'issued_by' => 'Lin Zhao',
+            'issued_on' => '2026-12-07', 'expected_on' => '2026-12-10', 'comes_back' => true, 'status' => 'out', 'note' => 'Both at once',
+            'outcome' => 'fixed', 'settled_on' => '2026-12-07', 'cost' => 35000, 'currency' => 'AED', 'outcome_note' => 'New screen',
+        ], $passes[1]);
+        // The chair is still away on the same one.
+        $this->getJson($this->url("assets/{$chair}"))->assertJsonPath('asset.passes.0.outcome', null)->assertJsonPath('asset.passes.0.cost', null);
+    }
+
     public function test_something_that_was_not_fixed_keeps_its_problem_and_can_go_to_stock(): void
     {
         $asset = $this->asset(['user_id' => $this->worker->id]);
@@ -244,7 +262,8 @@ class AssetsTest extends TestCase
 
         $this->give([Permissions::ASSETS_MANAGE, Permissions::ASSETS_PASSES]);
         $this->actingAs($this->keeper)->getJson($this->url("assets/{$asset}"))->assertOk()
-            ->assertJsonPath('asset.price', null)->assertJsonPath('asset.spent', [])->assertJsonPath('asset.files', []);
+            ->assertJsonPath('asset.price', null)->assertJsonPath('asset.spent', [])->assertJsonPath('asset.files', [])
+            ->assertJsonPath('asset.passes.1.number', 'GP-0001')->assertJsonPath('asset.passes.1.cost', null)->assertJsonPath('asset.passes.1.currency', null);
         $this->getJson($this->url("gate-passes/{$first['ref']}"))->assertOk()->assertJsonPath('pass.items.0.cost', null);
         $this->getJson($this->url("assets/{$asset}/files/{$paper}"))->assertNotFound();
         $this->deleteJson($this->url("assets/{$asset}/files/{$paper}"))->assertForbidden();

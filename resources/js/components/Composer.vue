@@ -16,10 +16,12 @@ import {
     prepareModel,
     rewriteDraftLocally,
 } from '@/ai';
+import { knownNames } from '@/aiFacts';
 import AgentAsk from '@/components/AgentAsk.vue';
 import axios from 'axios';
 import api, { errorText } from '@/api';
 import { acceptWithHeic, withoutHeicToast } from '@/lib/heic';
+import { documentText, textToDocument } from '@/lib/feed';
 import { sizeLabel } from '@/lib/files';
 import { warmAttachmentCache } from '@/lib/attachments';
 import { discardFile, discardFileLeaving, refusal, sendFile } from '@/lib/uploads';
@@ -39,7 +41,7 @@ const props = defineProps({
     allowPoll: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['send', 'typing', 'poll']);
+const emit = defineEmits(['send', 'typing', 'poll', 'summarize']);
 
 const office = useOfficeStore();
 const toast = useToast();
@@ -240,7 +242,7 @@ onMounted(async () => {
         return;
     }
 
-    if (steps.some((step) => step.action === 'reply' || step.action === 'summarize')) {
+    if (steps.some((step) => step.action === 'reply')) {
         const start = Date.now();
 
         while (!props.contextMessages.length && Date.now() - start < 5000) {
@@ -513,78 +515,14 @@ function cancelDownload() {
     downloadConfirm.value = false;
 }
 
-function inlineNodesFromLine(line) {
-    const nodes = [];
-    const people = [...props.members].sort((left, right) => right.name.length - left.name.length);
-    let cursor = 0;
-    let index = 0;
-
-    while (index < line.length) {
-        if (line[index] === '@') {
-            const rest = line.slice(index + 1);
-            const person = people.find((member) => {
-                const name = member.name;
-                if (!rest.toLowerCase().startsWith(name.toLowerCase())) {
-                    return false;
-                }
-
-                const edge = rest[name.length];
-                return edge == null || /[\s.,!?;:)\]}]/.test(edge);
-            });
-
-            if (person) {
-                if (index > cursor) {
-                    nodes.push({ type: 'text', text: line.slice(cursor, index) });
-                }
-
-                nodes.push({
-                    type: 'mention',
-                    attrs: { id: String(person.id), label: person.name },
-                });
-
-                index += 1 + person.name.length;
-                cursor = index;
-                continue;
-            }
-        }
-
-        index += 1;
-    }
-
-    if (cursor < line.length) {
-        nodes.push({ type: 'text', text: line.slice(cursor) });
-    }
-
-    return nodes.length ? nodes : undefined;
-}
-
-function documentFromPlainText(text) {
-    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
-    const content = lines.map((line) => {
-        const trimmed = line.trimEnd();
-        if (!trimmed) {
-            return { type: 'paragraph' };
-        }
-
-        return {
-            type: 'paragraph',
-            content: inlineNodesFromLine(trimmed),
-        };
-    });
-
-    return {
-        type: 'doc',
-        content: content.length ? content : [{ type: 'paragraph' }],
-    };
-}
-
 function applyAiText(text) {
     if (!editor.value) {
         return;
     }
 
-    const document = documentFromPlainText(text);
-    editor.value.commands.setContent(document, true);
+    // With its lists, what is bold and the people it names. A message has no headings: one becomes a bold line.
+    const lines = String(text || '').replace(/^#{1,6}\s+(.+)$/gm, (_, words) => `**${words.replace(/\*\*/g, '')}**`);
+    editor.value.commands.setContent(textToDocument(lines, props.members), true);
     charCount.value = editor.value.getText().length;
     saveDraft(editor.value.getJSON());
 }
@@ -626,17 +564,19 @@ async function runAiRewrite(options) {
 }
 
 async function performRewrite(options) {
-    const current = editor.value?.getText() || '';
+    const current = composerDraft();
     if (!current.trim() || aiBusy.value) {
         return;
     }
 
     aiMode.value = 'polish';
     const token = beginAiRun();
-    toast.loading('ai-draft', 'Polishing', 'On this device');
+    let lost = [];
+    toast.loading('ai-draft', 'Rewriting', 'On this device');
 
     try {
-        const result = await rewriteDraftLocally(current, options, {
+        const result = await rewriteDraftLocally(current, { ...options, names: knownNames() }, {
+            onLost: (words) => { lost = words; },
             onChunk: (chunk) => {
                 if (token !== aiRun) {
                     return;
@@ -652,7 +592,9 @@ async function performRewrite(options) {
         }
 
         applyAiText(result || current);
-        toast.finish('ai-draft', { summary: 'Polished', life: 1600 });
+        toast.finish('ai-draft', lost.length
+            ? { severity: 'warn', summary: 'Check the text', detail: `Missing now: ${lost.join(', ')}`, life: 6000 }
+            : { summary: 'Rewritten', life: 1600 });
     } catch (error) {
         if (token !== aiRun) {
             toast.dismiss('ai-draft');
@@ -664,7 +606,7 @@ async function performRewrite(options) {
         toast.finish('ai-draft', {
             severity: 'warn',
             summary: 'On-device AI',
-            detail: errorText(error, 'Could not polish this draft locally.'),
+            detail: errorText(error, 'The AI could not rewrite this. Your text is as it was.'),
             life: 3500,
         });
     } finally {
@@ -675,8 +617,9 @@ async function performRewrite(options) {
     }
 }
 
+/** What is written, as lines an AI can read: lists, bold and mentions are in them. */
 function composerDraft() {
-    return editor.value?.getText() || '';
+    return editor.value ? documentText(editor.value.getJSON()) : '';
 }
 
 function onAgentDraft(text) {
@@ -1005,6 +948,7 @@ onBeforeUnmount(() => {
                 @revert="onAgentRevert"
                 @deliver="onAgentDeliver"
                 @started="onAgentStarted"
+                @summarize="$emit('summarize', $event)"
                 @close="onAgentClose"
             />
         </Popover>

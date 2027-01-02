@@ -95,9 +95,10 @@ class AttendanceLedger
             $people[$day->user_id]['overtime'] += $figures['overtime'];
             $people[$day->user_id]['breaks'] += $figures['breaks'];
 
-            $dates[$date] ??= ['date' => $date, 'people' => 0, 'worked' => 0];
+            $dates[$date] ??= ['date' => $date, 'people' => 0, 'worked' => 0, 'short' => 0];
             $dates[$date]['people'] += $present ? 1 : 0;
             $dates[$date]['worked'] += $figures['worked'];
+            $dates[$date]['short'] += $figures['short'] > 0 ? 1 : 0;
 
             if ($figures['full_workday']) {
                 $full['days']++;
