@@ -1,13 +1,21 @@
 <script setup>
+import UiBar from '@/components/ui/UiBar.vue';
+import UiPick from '@/components/ui/UiPick.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
+import HrWait from '@/components/hr/HrWait.vue';
 import { shortDay } from '@/lib/employees';
 import { daysLeft } from '@/lib/hr';
 import { useRefresh } from '@/refresh';
 import { useOfficeStore } from '@/stores/office';
 
-/** What runs out: contracts, probations, IDs, passports, visas and documents, soonest first. */
+/** What runs out: contracts, probations, IDs, passports, visas and documents, soonest first. A row leads to the person. */
+const TONES = { danger: 'danger', warn: 'warn', secondary: 'off' };
 const office = useOfficeStore();
+const router = useRouter();
 const data = ref(null);
 const failed = ref('');
 const within = ref(90);
@@ -18,10 +26,12 @@ const found = computed(() => {
 
     return (data.value?.rows || []).filter((row) => !wanted || `${row.user.name} ${row.label}`.toLowerCase().includes(wanted));
 });
-const groups = computed(() => [
-    { title: 'Expired', rows: found.value.filter((row) => row.days < 0) },
-    { title: 'Coming up', rows: found.value.filter((row) => row.days >= 0) },
-].filter((group) => group.rows.length));
+const summary = computed(() => {
+    const expired = found.value.filter((row) => row.days < 0).length;
+
+    return `${expired ? `${expired} expired, ` : ''}${found.value.length - expired} coming up`;
+});
+const fileOf = (row) => `/w/${office.slug}/members/${row.user.ref}`;
 
 useRefresh('smack-hr', load);
 watch(within, () => {
@@ -45,27 +55,47 @@ async function load() {
 </script>
 
 <template>
-    <section class="panel asset-panel">
-        <div class="asset-filters">
-            <SelectButton v-model="within" :options="periods" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="How far ahead" />
-            <InputText v-model="words" class="asset-search" type="search" placeholder="Person or document" aria-label="Search expiries" maxlength="120" />
-        </div>
-        <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!data" height="12rem" border-radius="14px" />
-        <div v-else-if="!groups.length" class="empty-mini"><i class="pi pi-check-circle" /><p>{{ words ? 'Nothing matches.' : 'Nothing expires in this time.' }}</p></div>
-        <template v-for="group in groups" v-else :key="group.title">
-            <h2 class="hr-group">{{ group.title }} <span>{{ group.rows.length }}</span></h2>
-            <ul class="asset-list">
-                <li v-for="row in group.rows" :key="row.key">
-                    <PersonAvatar :person="row.user" />
-                    <div class="setting-copy">
-                        <strong><RouterLink :to="`/w/${office.slug}/members/${row.user.ref}`">{{ row.user.name }}</RouterLink></strong>
-                        <small>{{ row.label }} · {{ shortDay(row.on) }}</small>
-                    </div>
-                    <Tag :value="daysLeft(row.days).label" :severity="daysLeft(row.days).severity" />
-                </li>
-            </ul>
-        </template>
-        <p v-if="data" class="fine">Reminders go out {{ data.remind_days.join(', ') }} days before, and on the day.<template v-if="!data.sees_documents"> Uploaded documents are not in this list, because you do not have access to them.</template></p>
-    </section>
+    <UiBar>
+        <UiSearch v-model="words" placeholder="Person or document" />
+        <UiPick v-model="within" label="Within" :options="periods" :none="90" />
+        <span v-if="data" class="count-note">{{ summary }}</span>
+    </UiBar>
+    <HrWait v-if="!data" :failed="failed" @again="load" />
+    <div v-else class="table-wrap">
+        <DataTable
+            :value="found"
+            data-key="key"
+            paginator
+            :rows="50"
+            :always-show-paginator="false"
+            sort-field="days"
+            :sort-order="1"
+            class="opens"
+            :table-style="{ minWidth: '560px' }"
+            @row-click="({ data: row }) => router.push(fileOf(row))"
+        >
+            <Column field="user.name" header="Name" sortable>
+                <template #body="{ data: row }">
+                    <RouterLink :to="fileOf(row)" class="who link" @click.stop>
+                        <PersonAvatar :person="row.user" />
+                        <span class="two-lines"><strong>{{ row.user.name }}</strong><small>{{ row.user.title }}</small></span>
+                    </RouterLink>
+                </template>
+            </Column>
+            <Column field="label" header="What" sortable />
+            <Column field="on" header="Date" sortable class="roomy" header-class="roomy"><template #body="{ data: row }">{{ shortDay(row.on) }}</template></Column>
+            <Column field="days" header="Time left" sortable><template #body="{ data: row }"><UiState :tone="TONES[daysLeft(row.days).severity]">{{ daysLeft(row.days).label }}</UiState></template></Column>
+            <template #empty>{{ words ? 'Nothing matches.' : 'Nothing expires in this time.' }}</template>
+        </DataTable>
+    </div>
+    <p v-if="data" class="fine note">Reminders go out {{ data.remind_days.join(', ') }} days before, and on the day.<template v-if="!data.sees_documents"> Uploaded documents are not in this list, because you do not have access to them.</template></p>
 </template>
+
+<style scoped>
+.link { text-decoration: none; }
+@media (max-width: 700px) {
+    .who { min-width: 134px; }
+}
+
+.note { padding: 12px var(--edge) 0; }
+</style>

@@ -1,16 +1,23 @@
 <script setup>
+import UiBar from '@/components/ui/UiBar.vue';
+import UiPanel from '@/components/ui/UiPanel.vue';
+import UiState from '@/components/ui/UiState.vue';
+import { usePageName } from '@/page';
+import { daysBetween } from '@/lib/ahead';
+import { shareOf } from '@/lib/figures';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useConfirm } from 'primevue/useconfirm';
 import api, { errorText } from '@/api';
 import DepartureForm from '@/components/hr/DepartureForm.vue';
+import HrWait from '@/components/hr/HrWait.vue';
 import LetterWrite from '@/components/hr/LetterWrite.vue';
 import { labelOf, shortDay } from '@/lib/employees';
 import { REASONS } from '@/lib/hr';
 import { STATUS } from '@/lib/payroll';
 import { useRefresh } from '@/refresh';
 import { useOfficeStore } from '@/stores/office';
-import { timeAgo } from '@/time';
+import { isoDateInZone, timeAgo } from '@/time';
 import { useToast } from '@/toast';
 
 /** One person leaving: the dates, the checklist, and the way to what is done elsewhere. */
@@ -25,10 +32,29 @@ const busy = ref('');
 const editing = ref(false);
 const writing = ref(false);
 const title = ref('');
+/** Goes up when a change was refused, so that the boxes are drawn again as they are and not as they were pressed. */
+const refused = ref(0);
 const base = computed(() => `/workspaces/${office.slug}/hr/departures/${route.params.departure}`);
 const open = computed(() => row.value?.status === 'open');
 const left = computed(() => row.value.checklist.filter((task) => !task.done_at).length);
+usePageName(() => row.value && { title: row.value.user.name, parent: 'Leaving', to: `/w/${office.slug}/hr?tab=leaving` });
 const file = computed(() => `/w/${office.slug}/members/${row.value.user.ref}`);
+
+const today = computed(() => isoDateInZone(office.workspace.timezone));
+/** The four days of leaving, in the order they usually come. */
+const way = computed(() => [
+    { label: 'Notice given', on: row.value.notice_on },
+    { label: 'Last working day', on: row.value.last_day },
+    { label: 'Employment ends', on: row.value.ended_on },
+    { label: 'Visa cancelled', on: row.value.visa_cancelled_on },
+]);
+const untilLast = computed(() => {
+    const days = daysBetween(today.value, row.value.last_day);
+    if (days < 0) return `The last working day was ${shortDay(row.value.last_day)}`;
+    if (days === 0) return 'Today is the last working day';
+
+    return `${days} ${days === 1 ? 'day' : 'days'} to the last working day, ${shortDay(row.value.last_day)}`;
+});
 
 useRefresh(['smack-hr', 'smack-payroll', 'smack-assets'], load);
 watch(() => route.params.departure, (ref) => {
@@ -59,6 +85,7 @@ async function change(key, send, done) {
         return true;
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Leaving', detail: errorText(error), life: 5000 });
+        refused.value += 1;
         load();
 
         return false;
@@ -81,7 +108,7 @@ function finish() {
     confirm.require({
         header: 'Finish anyway?',
         message: [left.value ? `${left.value} ${left.value === 1 ? 'step is' : 'steps are'} not done.` : '', row.value.is_member ? 'They are still in the workspace and keep their access.' : ''].filter(Boolean).join(' '),
-        rejectProps: { label: 'Not yet', severity: 'secondary', text: true },
+        rejectProps: { label: 'Not yet', severity: 'secondary' },
         acceptProps: { label: 'Finish' },
         accept: send,
     });
@@ -90,7 +117,7 @@ function cancel() {
     confirm.require({
         header: `${row.value.user.name} stays?`,
         message: 'The dates and the checklist are deleted. Their file, letters and documents stay.',
-        rejectProps: { label: 'Go back', severity: 'secondary', text: true },
+        rejectProps: { label: 'Go back', severity: 'secondary' },
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: async () => {
             try {
@@ -102,6 +129,29 @@ function cancel() {
         },
     });
 }
+/** What is done on another page of the app, and how it stands there. */
+const elsewhere = computed(() => {
+    const { assets, settlement, user, last_day: lastDay, is_member: inside } = row.value;
+
+    return [
+        { title: 'Their file', says: 'Upload the resignation, termination or visa cancellation.', does: 'Open', label: 'Open their file', go: () => router.push(file.value) },
+        office.hr('letters') && office.can('hr.letters') && { title: 'Letter', says: 'Such as an acceptance or an experience certificate.', does: 'Write', label: 'Write a letter', go: () => { writing.value = true; } },
+        assets !== null && { title: 'Assets', says: assets ? `${assets} still to be returned` : 'Nothing to return', ...(assets && { does: 'Open', label: 'Open assets', go: () => router.push(`/w/${office.slug}/assets?tab=all`) }) },
+        office.hr('gratuity') && office.can('payroll.view') && { title: 'Gratuity estimate', says: 'For their last working day.', does: 'Open', label: 'Open the gratuity estimate', go: () => router.push({ path: `/w/${office.slug}/hr`, query: { tab: 'gratuity', person: user.ref, on: lastDay } }) },
+        settlement && {
+            title: 'Final settlement',
+            says: settlement.ref ? STATUS[settlement.status]?.label : 'Last pay, unused leave, end-of-service pay and loans.',
+            ...(settlement.ref
+                ? { does: 'Open', label: 'Open the final settlement', go: () => router.push(`/w/${office.slug}/payroll/${settlement.ref}`) }
+                : settlement.can_make && { does: 'Prepare', label: 'Prepare the final settlement', busy: busy.value === 'settle', go: settle }),
+        },
+        {
+            title: 'Access',
+            says: inside ? 'They are still in the workspace.' : 'They are out of the workspace.',
+            ...(inside && office.can('people.remove') && { does: 'Remove', label: 'Remove them from the workspace', danger: true, go: () => router.push({ path: `/w/${office.slug}/members`, query: { remove: user.ref } }) }),
+        },
+    ].filter(Boolean);
+});
 async function settle() {
     busy.value = 'settle';
     try {
@@ -116,67 +166,49 @@ async function settle() {
 </script>
 
 <template>
-    <div class="page asset-page">
-        <Button label="Leaving" icon="pi pi-arrow-left" text size="small" severity="secondary" class="employee-back" @click="router.push(`/w/${office.slug}/hr?tab=leaving`)" />
-        <section v-if="failed" class="panel"><p>{{ failed }}</p></section>
-        <Skeleton v-else-if="!row" height="18rem" border-radius="22px" />
+    <div class="page flush">
+        <HrWait v-if="!row" :failed="failed" :again="false" class="first" />
         <template v-else>
-            <header class="page-head">
-                <div>
-                    <p class="eyebrow">{{ labelOf(REASONS, row.reason) }}</p>
-                    <h1 class="display-title">{{ row.user.name }}</h1>
-                    <p class="lede"><Tag :value="open ? 'Open' : 'Finished'" :severity="open ? 'warn' : 'success'" /> Last working day {{ shortDay(row.last_day) }}</p>
-                </div>
-                <div class="page-tools">
-                    <Button v-if="open" label="They stay" severity="secondary" text size="small" @click="cancel" />
-                    <Button v-if="open" label="Finish" icon="pi pi-check" size="small" :loading="busy === 'finish'" @click="finish" />
-                    <Button v-else label="Open again" severity="secondary" outlined size="small" :loading="busy === 'reopen'" @click="change('reopen', () => api.post(`${base}/reopen`), 'Open again.')" />
-                </div>
-            </header>
-            <div class="hr-halves hr-departure">
-                <section class="panel">
-                    <header class="card-head"><h2>Checklist</h2><span class="fine">{{ row.tasks_done }} of {{ row.tasks }} done</span></header>
-                    <ul class="hr-tasks">
+            <UiBar>
+                <div class="record-head"><PersonAvatar :person="row.user" size="xlarge" /><div><h2>{{ row.user.name }}</h2><p>{{ labelOf(REASONS, row.reason) }}. {{ open ? untilLast : 'Finished' }}</p></div></div>
+                <template #end>
+                    <Button v-if="open" label="They stay" severity="secondary" @click="cancel" />
+                    <Button v-if="open" label="Finish" :loading="busy === 'finish'" @click="finish" />
+                    <Button v-else label="Open again" severity="secondary" :loading="busy === 'reopen'" @click="change('reopen', () => api.post(`${base}/reopen`), 'Open again.')" />
+                </template>
+            </UiBar>
+            <div class="board">
+                <UiPanel title="Checklist" flush>
+                    <template #actions><span class="muted">{{ row.tasks_done }} of {{ row.tasks }} done</span></template>
+                    <div class="progress" aria-hidden="true"><i :style="{ width: `${shareOf(row.tasks_done, row.tasks) * 100}%` }" /></div>
+                    <ul class="rows">
                         <li v-for="task in row.checklist" :key="task.id">
-                            <Checkbox :model-value="!!task.done_at" binary :input-id="`task-${task.id}`" :disabled="!open || busy === `task-${task.id}`" @update:model-value="(done) => mark(task, done)" />
-                            <label :for="`task-${task.id}`">{{ task.title }}<small v-if="task.done_at">{{ task.done_by }}, {{ timeAgo(task.done_at) }}</small></label>
-                            <Button v-if="open && !task.done_at" icon="pi pi-times" text rounded size="small" severity="secondary" :aria-label="`Remove ${task.title}`" @click="drop(task)" />
+                            <Checkbox :key="refused" binary :model-value="!!task.done_at" :input-id="`task-${task.id}`" :disabled="!open || busy === `task-${task.id}`" @update:model-value="(done) => mark(task, done)" />
+                            <label :for="`task-${task.id}`" :class="{ done: task.done_at }"><span>{{ task.title }}</span><small v-if="task.done_at">{{ task.done_by }}, {{ timeAgo(task.done_at) }}</small></label>
+                            <Button v-if="open && !task.done_at" icon="pi pi-times" text size="small" severity="secondary" :aria-label="`Remove ${task.title}`" @click="drop(task)" />
                         </li>
                     </ul>
-                    <form v-if="open" class="hr-add" @submit.prevent="add">
+                    <form v-if="open" class="add" @submit.prevent="add">
                         <InputText v-model="title" maxlength="160" placeholder="Add a step" aria-label="Add a step" autocomplete="off" fluid />
-                        <Button label="Add" type="submit" size="small" severity="secondary" outlined :loading="busy === 'add'" :disabled="!title.trim()" />
+                        <Button label="Add" type="submit" severity="secondary" :loading="busy === 'add'" :disabled="!title.trim()" />
                     </form>
-                </section>
-                <div class="hr-side">
-                    <section class="panel">
-                        <header class="card-head"><h2>Dates</h2><Button label="Change" size="small" severity="secondary" outlined @click="editing = true" /></header>
-                        <div class="detail-rows">
-                            <div><span>Notice given</span><strong>{{ shortDay(row.notice_on) || '—' }}</strong></div>
-                            <div><span>Last working day</span><strong>{{ shortDay(row.last_day) }}</strong></div>
-                            <div><span>Employment ends</span><strong>{{ shortDay(row.ended_on) || '—' }}</strong></div>
-                            <div><span>Visa cancelled</span><strong>{{ shortDay(row.visa_cancelled_on) || '—' }}</strong></div>
+                </UiPanel>
+                <div class="column">
+                    <UiPanel title="Dates">
+                        <template #actions><Button label="Change" size="small" severity="secondary" aria-label="Change the dates" @click="editing = true" /></template>
+                        <dl class="dates">
+                            <div v-for="step in way" :key="step.label"><dt>{{ step.label }}</dt><dd><UiState v-if="step.on" :tone="step.on <= today ? 'in' : 'off'">{{ shortDay(step.on) }}</UiState><span v-else class="muted">No date yet</span></dd></div>
+                        </dl>
+                        <p v-if="row.note" class="note">{{ row.note }}</p>
+                    </UiPanel>
+                    <UiPanel title="To do elsewhere" flush>
+                        <div class="rows">
+                            <div v-for="item in elsewhere" :key="item.title" class="there">
+                                <span class="says"><strong>{{ item.title }}</strong><small>{{ item.says }}</small></span>
+                                <Button v-if="item.go" :label="item.does" size="small" severity="secondary" :class="{ 'danger-text': item.danger }" :aria-label="item.label" :loading="item.busy" @click="item.go()" />
+                            </div>
                         </div>
-                        <p v-if="row.note" class="hr-note">{{ row.note }}</p>
-                    </section>
-                    <section class="panel">
-                        <header class="card-head"><h2>To do elsewhere</h2></header>
-                        <ul class="asset-list">
-                            <li class="hr-row"><div class="setting-copy"><strong>Their file</strong><small>Upload the resignation, termination or visa cancellation.</small></div><Button label="Open" size="small" severity="secondary" outlined aria-label="Open their file" @click="router.push(file)" /></li>
-                            <li v-if="office.hr('letters') && office.can('hr.letters')" class="hr-row"><div class="setting-copy"><strong>Letter</strong><small>Such as an acceptance or an experience certificate.</small></div><Button label="Write" size="small" severity="secondary" outlined aria-label="Write a letter" @click="writing = true" /></li>
-                            <li v-if="row.assets !== null" class="hr-row"><div class="setting-copy"><strong>Assets</strong><small>{{ row.assets ? `${row.assets} still to be returned` : 'Nothing to return' }}</small></div><Button v-if="row.assets" label="Open" size="small" severity="secondary" outlined aria-label="Open assets" @click="router.push(`/w/${office.slug}/assets?tab=all`)" /></li>
-                            <li v-if="office.hr('gratuity') && office.can('payroll.view')" class="hr-row"><div class="setting-copy"><strong>Gratuity estimate</strong><small>For their last working day.</small></div><Button label="Open" size="small" severity="secondary" outlined aria-label="Open the gratuity estimate" @click="router.push({ path: `/w/${office.slug}/hr`, query: { tab: 'gratuity', person: row.user.ref, on: row.last_day } })" /></li>
-                            <li v-if="row.settlement" class="hr-row">
-                                <div class="setting-copy"><strong>Final settlement</strong><small>{{ row.settlement.ref ? STATUS[row.settlement.status]?.label : 'Last pay, unused leave, end-of-service pay and loans.' }}</small></div>
-                                <Button v-if="row.settlement.ref" label="Open" size="small" severity="secondary" outlined aria-label="Open the final settlement" @click="router.push(`/w/${office.slug}/payroll/${row.settlement.ref}`)" />
-                                <Button v-else-if="row.settlement.can_make" label="Prepare" size="small" severity="secondary" outlined aria-label="Prepare the final settlement" :loading="busy === 'settle'" @click="settle" />
-                            </li>
-                            <li class="hr-row">
-                                <div class="setting-copy"><strong>Access</strong><small>{{ row.is_member ? 'They are still in the workspace.' : 'They are out of the workspace.' }}</small></div>
-                                <Button v-if="row.is_member && office.can('people.remove')" label="Remove" size="small" severity="danger" outlined aria-label="Remove them from the workspace" @click="router.push({ path: `/w/${office.slug}/members`, query: { remove: row.user.ref } })" />
-                            </li>
-                        </ul>
-                    </section>
+                    </UiPanel>
                 </div>
             </div>
             <DepartureForm v-model:visible="editing" :departure="row" @saved="(saved) => { row = saved; }" />
@@ -184,3 +216,113 @@ async function settle() {
         </template>
     </div>
 </template>
+
+<style scoped>
+.first { padding-top: 20px; }
+
+.board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    align-items: start;
+    gap: 20px;
+    padding: 6px var(--edge) 0;
+}
+
+.column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+}
+
+/* On the line under the title of the card. */
+.progress {
+    height: 3px;
+    margin-top: -1px;
+    background: var(--bar-track);
+}
+
+.progress i {
+    display: block;
+    height: 100%;
+    background: var(--bar);
+    transition: width var(--motion-slow) var(--curve-out);
+}
+
+.reduce-motion .progress i { transition: none; }
+
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 10px 6px 16px;
+}
+
+li label {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+li label.done { color: var(--muted); }
+li small { color: var(--muted); font-size: var(--type-sm); }
+
+.add {
+    display: flex;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+}
+
+.dates { margin: -6px 0; }
+
+.dates > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+}
+
+.dates dt { color: var(--muted); }
+.dates dd { margin: 0; }
+
+.note {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    color: var(--muted-strong);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.there {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 16px;
+}
+
+.says {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.says strong { font-weight: 500; }
+.says small { color: var(--muted); font-size: var(--type-sm); line-height: 1.45; }
+.there .p-button.danger-text { color: var(--danger); }
+
+@media (max-width: 1000px) {
+    .board { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

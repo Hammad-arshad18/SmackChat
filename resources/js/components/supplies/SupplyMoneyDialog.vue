@@ -59,14 +59,14 @@ async function save() {
         <form class="form-stack" @submit.prevent="save">
             <div class="field">
                 <label for="supply-amount">Amount</label>
-                <div class="asset-price">
+                <div class="money-row">
                     <MoneyField :key="currency" v-model="amount" input-id="supply-amount" :currency="currency" />
                     <Select :model-value="currency" :options="money" option-label="label" option-value="value" filter aria-label="Currency" @update:model-value="chooseCurrency"><template #value="{ value }">{{ value }}</template></Select>
                 </div>
                 <p class="fine">Printed on the form in numbers and in words, with your name as the cashier.</p>
             </div>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" text severity="secondary" @click="request = null" />
+                <Button label="Cancel" type="button" severity="secondary" @click="request = null" />
                 <Button label="Save" type="submit" :loading="busy" />
             </div>
         </form>

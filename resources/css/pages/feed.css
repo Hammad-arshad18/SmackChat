@@ -1,0 +1,323 @@
+/*
+   What the feed shares with other pages. The rest of it is in its components (components/feed, FeedView.vue).
+*/
+
+/* ---- The words of a post: on its card, in the editor, and beside a picture in the viewer (MediaPreview.vue). */
+
+.feed-body {
+    color: var(--text);
+    font-size: var(--type-md);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.feed-body > * {
+    margin: 0;
+}
+
+.feed-body > * + * {
+    margin-top: 0.6em;
+}
+
+.feed-body :is(h2, h3) {
+    font-size: var(--type-lg);
+}
+
+.feed-body :is(ul, ol) {
+    padding-left: 1.4em;
+}
+
+.feed-body li + li {
+    margin-top: 0.2em;
+}
+
+.feed-body blockquote {
+    padding-left: 12px;
+    border-left: 2px solid var(--line-strong);
+    color: var(--muted-strong);
+}
+
+.feed-body pre {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: var(--type-base);
+    white-space: pre-wrap;
+}
+
+.feed-body :is(.rt-code, :not(pre) > code) {
+    padding: 1px 5px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-3);
+    font-family: var(--mono);
+    font-size: 0.9em;
+}
+
+.feed-body a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.feed-body .mention {
+    padding: 0;
+    background: none;
+    color: var(--primary);
+    font-weight: 500;
+}
+
+.feed-body hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+.feed-body .rt-bold { font-weight: 600; }
+.feed-body .rt-italic { font-style: italic; }
+.feed-body .rt-under { text-decoration: underline; }
+.feed-body .rt-strike { text-decoration: line-through; }
+.feed-body .rt-under.rt-strike { text-decoration: underline line-through; }
+
+/* ---- An AI that helps with a text (FeedAi.vue, and RecruitAi.vue for openings and emails to candidates):
+   a field to ask in, what it can change under it, and which AI it is at the foot. */
+
+.feed-ai {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.feed-ai-ask {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 3px 0 10px;
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+
+.feed-ai-ask:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.feed-ai-ask > .pi {
+    color: var(--muted);
+}
+
+.feed-ai-ask input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--text);
+}
+
+.feed-ai-ask input::placeholder {
+    color: var(--muted);
+}
+
+.feed-ai-go,
+.feed-ai-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.feed-ai-go:not(:disabled) {
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+.feed-ai-go:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.feed-ai-close:hover {
+    background: var(--hover-strong);
+    color: var(--ink);
+}
+
+.feed-ai-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.feed-ai-chips button {
+    height: var(--control-sm);
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background var(--motion-fast) ease;
+}
+
+.feed-ai-chips button:hover {
+    background: var(--hover-strong);
+}
+
+.feed-ai-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    color: var(--muted-strong);
+}
+
+.feed-ai-note .pi {
+    font-size: 14px;
+    vertical-align: -2px;
+}
+
+.feed-ai-note.bad {
+    flex-wrap: nowrap;
+    gap: 6px;
+    color: var(--danger-ink);
+}
+
+.feed-ai-note.new .pi {
+    color: var(--success);
+}
+
+.feed-ai-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.feed-ai-writing i {
+    display: inline-block;
+    width: 3px;
+    height: 3px;
+    margin-left: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: feed-ai-writing 1.2s ease-in-out infinite;
+}
+
+.feed-ai-writing i:nth-child(2) { animation-delay: 0.2s; }
+.feed-ai-writing i:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes feed-ai-writing {
+    50% { opacity: 0.2; }
+}
+
+.feed-ai-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+/* The same as a small UiSegment. */
+.feed-ai-engines {
+    display: flex;
+    flex: none;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--surface-3);
+}
+
+.feed-ai-engines button {
+    height: 24px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--text);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.feed-ai-engines button.on {
+    background: var(--raised);
+    box-shadow: var(--lift);
+}
+
+.feed-ai-engine {
+    flex: none;
+    font-weight: 500;
+}
+
+.feed-ai-privacy {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+@media (max-width: 700px) {
+    /* A phone zooms into smaller text and stays there. */
+    .feed-ai-ask input {
+        font-size: 16px;
+    }
+
+    .feed-ai-foot {
+        flex-wrap: wrap;
+    }
+
+    .feed-ai-privacy {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .feed-ai-close {
+        margin-left: auto;
+    }
+}
+
+@media (pointer: coarse) {
+    .feed-ai-ask input,
+    .feed-ai-chips button {
+        height: 38px;
+    }
+
+    .feed-ai-engines button,
+    .feed-ai-go,
+    .feed-ai-close {
+        min-width: 34px;
+        height: 34px;
+    }
+}
+
+.reduce-motion .feed-ai-writing i {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .feed-ai-writing i {
+        animation: none;
+    }
+}
+
+/* ---- Settings, Feed (FeedSettings.vue). */
+
+.feed-max-files .p-inputnumber-input {
+    width: 3.4rem;
+    text-align: center;
+}

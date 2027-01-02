@@ -42,18 +42,62 @@ function go(conversation) {
 </script>
 
 <template>
-    <div class="assistant">
-        <aside class="assistant-rail" :aria-label="`Chats with ${ASSISTANT}`">
+    <div class="tock-page">
+        <aside :aria-label="`Chats with ${ASSISTANT}`">
             <AssistantHistory @open="go" @new="go()" @removed="go()" />
         </aside>
 
-        <section class="assistant-main" :aria-label="ASSISTANT">
-            <div class="assistant-bar">
-                <Button icon="pi pi-history" label="Chats" text size="small" severity="secondary" aria-haspopup="dialog" @click="history.toggle($event)" />
-                <Button icon="pi pi-plus" label="New chat" text size="small" severity="secondary" @click="go()" />
+        <section :aria-label="ASSISTANT">
+            <div class="top">
+                <Button icon="pi pi-history" label="Chats" severity="secondary" aria-haspopup="dialog" @click="history.toggle($event)" />
+                <Button icon="pi pi-plus" label="New chat" severity="secondary" @click="go()" />
                 <Popover ref="history"><AssistantHistory class="in-popover" @open="go" @new="go()" @removed="go()" /></Popover>
             </div>
             <AssistantChat ref="chat" @gone="router.replace(address())" />
         </section>
     </div>
 </template>
+
+<style scoped>
+.tock-page {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+aside {
+    display: flex;
+    flex: none;
+    width: 248px;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+}
+
+aside > * {
+    flex: 1;
+    min-width: 0;
+}
+
+section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.top { display: none; }
+
+@media (max-width: 1080px) {
+    aside { display: none; }
+
+    .top {
+        display: flex;
+        flex: none;
+        gap: 8px;
+        padding: 10px var(--edge);
+        border-bottom: 1px solid var(--line);
+    }
+}
+</style>

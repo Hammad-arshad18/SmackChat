@@ -235,8 +235,7 @@ const TEXT = ['txt', 'md', 'log', 'csv'];
 /** How the app itself can show a file: image, video, pdf or text. Null is a file that can only be downloaded. */
 export function previewOf(item) {
     if (['image', 'video'].includes(item?.kind)) return item.kind;
-    // Chrome on Android has no PDF viewer inside a page.
-    if (item?.extension === 'pdf') return navigator.pdfViewerEnabled === false ? null : 'pdf';
+    if (item?.extension === 'pdf') return 'pdf';
 
     return TEXT.includes(item?.extension) ? 'text' : null;
 }

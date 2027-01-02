@@ -36,9 +36,9 @@ export function approvalLine({ kind, data }) {
 /** How a decided one ended. */
 export function outcomeOf({ kind, data }) {
     const approved = kind === 'supplies' ? data.decision?.approved : kind === 'payroll' || !['rejected', 'declined', 'cancelled'].includes(data.status);
-    if (data.status === 'cancelled') return { label: 'Cancelled since', severity: 'secondary' };
+    if (data.status === 'cancelled') return { label: 'Cancelled since', tone: 'off' };
 
-    return approved ? { label: 'Approved', severity: 'success' } : { label: 'Declined', severity: 'danger' };
+    return approved ? { label: 'Approved', tone: 'in' } : { label: 'Declined', tone: 'danger' };
 }
 
 /** The kinds that are in the list, with how many. */

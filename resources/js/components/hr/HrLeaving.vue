@@ -1,30 +1,42 @@
 <script setup>
+import UiBar from '@/components/ui/UiBar.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiState from '@/components/ui/UiState.vue';
+import { daysBetween } from '@/lib/ahead';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api, { errorText } from '@/api';
 import DepartureForm from '@/components/hr/DepartureForm.vue';
+import HrWait from '@/components/hr/HrWait.vue';
 import { labelOf, shortDay } from '@/lib/employees';
 import { REASONS } from '@/lib/hr';
 import { useRefresh } from '@/refresh';
 import { useOfficeStore } from '@/stores/office';
 import { isoDateInZone } from '@/time';
 
-/** Who is leaving, and everyone who left. */
+/** Who is leaving, for the people who look after it, and everyone who left. */
 const office = useOfficeStore();
 const router = useRouter();
 const data = ref(null);
 const failed = ref('');
 const words = ref('');
 const starting = ref(false);
-const SHOWN = 30;
-const all = ref(false);
+const chosen = ref(null);
 const today = computed(() => isoDateInZone(office.workspace.timezone));
-const found = computed(() => {
+const manages = computed(() => Boolean(data.value?.can.manage));
+/** Until someone chooses: who is leaving, or who left when nobody is. */
+const show = computed({
+    get: () => (manages.value ? chosen.value || (data.value.open.length || !data.value.former.length ? 'open' : 'former') : 'former'),
+    set: (value) => { chosen.value = value; },
+});
+const tabs = computed(() => [{ value: 'open', label: 'Leaving now', count: data.value.open.length }, { value: 'former', label: 'Former employees', count: data.value.former.length }]);
+const matching = (rows) => {
     const wanted = words.value.trim().toLowerCase();
 
-    return (data.value?.former || []).filter((row) => !wanted || [row.user.name, row.department, row.employee_number].filter(Boolean).join(' ').toLowerCase().includes(wanted));
-});
-const shown = computed(() => (all.value ? found.value : found.value.slice(0, SHOWN)));
+    return rows.filter((row) => !wanted || [row.user.name, row.department, row.employee_number, labelOf(REASONS, row.reason)].filter(Boolean).join(' ').toLowerCase().includes(wanted));
+};
+const leaving = computed(() => matching(data.value.open));
+const former = computed(() => matching(data.value.former));
 
 useRefresh('smack-hr', load);
 async function load() {
@@ -39,51 +51,65 @@ async function load() {
         return false;
     }
 }
+/** How long until the last day, which is what everything here has to be done by. */
+function daysTo(row) {
+    const days = daysBetween(today.value, row.last_day);
+    if (days < 0) return 'Has passed';
+
+    return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
+}
+const stateOf = (row) => {
+    if (!row.is_member) return { tone: 'off', says: 'Has left' };
+
+    return row.last_day < today.value ? { tone: 'danger', says: 'Still has access' } : { tone: 'in', says: 'Working' };
+};
 const pageOf = (departure) => `/w/${office.slug}/hr/leaving/${departure}`;
+const fileOf = (row) => `/w/${office.slug}/members/${row.user.ref}`;
 </script>
 
 <template>
-    <section v-if="failed" class="panel"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></section>
-    <Skeleton v-else-if="!data" height="14rem" border-radius="22px" />
+    <HrWait v-if="!data" :failed="failed" @again="load" />
     <template v-else>
-        <section v-if="data.can.manage" class="panel asset-panel">
-            <header class="card-head"><h2>Leaving now</h2><Button label="Someone leaves" icon="pi pi-plus" size="small" @click="starting = true" /></header>
-            <ul v-if="data.open.length" class="asset-list">
-                <li v-for="row in data.open" :key="row.ref" class="hr-row">
-                    <PersonAvatar :person="row.user" />
-                    <div class="setting-copy">
-                        <strong><RouterLink :to="pageOf(row.ref)">{{ row.user.name }}</RouterLink></strong>
-                        <small>{{ labelOf(REASONS, row.reason) }} · last day {{ shortDay(row.last_day) }} · {{ row.tasks_done }} of {{ row.tasks }} done</small>
-                    </div>
-                    <Tag v-if="row.is_member && row.last_day < today" value="Still has access" severity="danger" />
-                    <Tag v-else-if="!row.is_member" value="Has left" severity="secondary" />
-                    <span class="approval-actions"><Button label="Open" size="small" severity="secondary" outlined :aria-label="`Open the checklist of ${row.user.name}`" @click="router.push(pageOf(row.ref))" /></span>
-                </li>
-            </ul>
-            <div v-else class="empty-mini"><i class="pi pi-sign-out" /><p>Nobody is leaving.</p></div>
-        </section>
-        <section class="panel asset-panel">
-            <div class="asset-filters">
-                <h2 class="hr-group">Former employees <span>{{ data.former.length }}</span></h2>
-                <InputText v-if="data.former.length" v-model="words" class="asset-search" type="search" placeholder="Name, department or number" aria-label="Search former employees" maxlength="120" />
-            </div>
-            <ul v-if="shown.length" class="asset-list">
-                <li v-for="row in shown" :key="row.user.id" class="hr-row">
-                    <PersonAvatar :person="row.user" />
-                    <div class="setting-copy">
-                        <strong><RouterLink :to="`/w/${office.slug}/members/${row.user.ref}`">{{ row.user.name }}</RouterLink></strong>
-                        <small>{{ [row.department, row.employee_number, row.left_on ? `left ${shortDay(row.left_on)}` : 'date not recorded'].filter(Boolean).join(' · ') }}</small>
-                    </div>
-                    <Tag v-if="row.reason" :value="labelOf(REASONS, row.reason)" severity="secondary" />
-                    <span class="approval-actions">
-                        <Button v-if="row.departure" label="Checklist" size="small" severity="secondary" text :aria-label="`Open the checklist of ${row.user.name}`" @click="router.push(pageOf(row.departure))" />
-                        <Button label="File" size="small" severity="secondary" outlined :aria-label="`Open the file of ${row.user.name}`" @click="router.push(`/w/${office.slug}/members/${row.user.ref}`)" />
-                    </span>
-                </li>
-            </ul>
-            <div v-else class="empty-mini"><i class="pi pi-users" /><p>{{ words ? 'Nobody matches.' : 'Nobody has left yet. People you remove from the workspace are listed here, with their file.' }}</p></div>
-            <Button v-if="found.length > shown.length" :label="`Show all ${found.length}`" size="small" severity="secondary" text class="hr-more" @click="all = true" />
-        </section>
+        <Teleport v-if="manages" to="#hr-do" defer><Button label="Someone leaves" icon="pi pi-plus" @click="starting = true" /></Teleport>
+        <UiBar>
+            <UiSegment v-if="manages" v-model="show" :options="tabs" aria-label="Who to show" />
+            <UiSearch v-model="words" placeholder="Name, department or number" />
+        </UiBar>
+
+        <div v-if="show === 'open'" class="table-wrap">
+            <DataTable :value="leaving" data-key="ref" paginator :rows="50" :always-show-paginator="false" sort-field="last_day" :sort-order="1" class="opens" :table-style="{ minWidth: '680px' }" @row-click="({ data: row }) => router.push(pageOf(row.ref))">
+                <Column field="user.name" header="Name" sortable>
+                    <template #body="{ data: row }">
+                        <RouterLink :to="pageOf(row.ref)" class="who link" @click.stop><PersonAvatar :person="row.user" /><span class="two-lines"><strong>{{ row.user.name }}</strong><small>{{ row.user.title }}</small></span></RouterLink>
+                    </template>
+                </Column>
+                <Column field="reason" header="Reason" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ labelOf(REASONS, row.reason) }}</template></Column>
+                <Column field="last_day" header="Last working day" sortable><template #body="{ data: row }"><span class="two-lines"><span>{{ shortDay(row.last_day) }}</span><small>{{ daysTo(row) }}</small></span></template></Column>
+                <Column field="tasks_done" header="Checklist" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ row.tasks_done }} of {{ row.tasks }} done</template></Column>
+                <Column header="State"><template #body="{ data: row }"><UiState :tone="stateOf(row).tone">{{ stateOf(row).says }}</UiState></template></Column>
+                <template #empty>{{ words ? 'Nobody matches.' : 'Nobody is leaving.' }}</template>
+            </DataTable>
+        </div>
+        <div v-else class="table-wrap">
+            <DataTable :value="former" data-key="user.id" paginator :rows="50" :always-show-paginator="false" removable-sort class="opens" :table-style="{ minWidth: '680px' }" @row-click="({ data: row }) => router.push(fileOf(row))">
+                <Column field="user.name" header="Name" sortable>
+                    <template #body="{ data: row }">
+                        <RouterLink :to="fileOf(row)" class="who link" :aria-label="`Open the file of ${row.user.name}`" @click.stop><PersonAvatar :person="row.user" /><span class="two-lines"><strong>{{ row.user.name }}</strong><small>{{ row.user.title }}</small></span></RouterLink>
+                    </template>
+                </Column>
+                <Column field="department" header="Department" sortable class="roomy" header-class="roomy" />
+                <Column field="employee_number" header="Number" sortable class="roomy" header-class="roomy" />
+                <Column field="reason" header="Reason" class="roomy" header-class="roomy"><template #body="{ data: row }">{{ labelOf(REASONS, row.reason) }}</template></Column>
+                <Column field="left_on" header="Left" sortable><template #body="{ data: row }"><span class="on">{{ row.left_on ? shortDay(row.left_on) : 'Not recorded' }}</span></template></Column>
+                <Column header="" class="num" header-class="num"><template #body="{ data: row }"><Button v-if="row.departure" label="Checklist" size="small" severity="secondary" :aria-label="`Open the checklist of ${row.user.name}`" @click.stop="router.push(pageOf(row.departure))" /></template></Column>
+                <template #empty>{{ words ? 'Nobody matches.' : 'Nobody has left yet. People you remove from the workspace are listed here, with their file.' }}</template>
+            </DataTable>
+        </div>
         <DepartureForm v-model:visible="starting" :former="data.former" @saved="(row) => router.push(pageOf(row.ref))" />
     </template>
 </template>
+
+<style scoped>
+.link { text-decoration: none; }
+.on { white-space: nowrap; }
+</style>

@@ -6,13 +6,18 @@ import api, { errorText } from '@/api';
 import { HEIC_ACCEPT, withoutHeicToast } from '@/lib/heic';
 import MoneyField from '@/components/MoneyField.vue';
 import SlipLines from '@/components/payroll/SlipLines.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiPanel from '@/components/ui/UiPanel.vue';
+import UiPeek from '@/components/ui/UiPeek.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { currencies, labelOf, LOAN_KINDS, payMoney, REQUEST_STATUS } from '@/lib/payroll';
 import { useOfficeStore } from '@/stores/office';
 import { useUiStore } from '@/stores/ui';
 import { isoDateInZone } from '@/time';
 import { shortDay } from '@/lib/employees';
 
-/** One's own pay: payslips, and asking for an advance or money back. */
+/** One's own pay: the last payslip and the ones before it, and asking for an advance or money back. */
 const office = useOfficeStore();
 const ui = useUiStore();
 const toast = useToast();
@@ -65,6 +70,9 @@ async function act(key, action, done) {
 
 /* ---- payslips ---- */
 
+const last = computed(() => data.value.payslips[0]);
+const earlier = computed(() => data.value.payslips.slice(1));
+const when = (row) => (row.paid_on ? `Paid ${shortDay(row.paid_on)}` : `Payday ${shortDay(row.pay_on)}`);
 const slip = ref(null);
 async function openSlip(row) {
     busy.value = `slip-${row.ref}`;
@@ -97,7 +105,7 @@ function cancelLoan(row) {
     confirm.require({
         header: 'Withdraw this request?',
         message: `Your request for ${payMoney(row.amount, row.currency)} will not be decided on.`,
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Withdraw', severity: 'danger' },
         accept: () => act(`loan-${row.id}`, () => api.post(`${base.value}/loans/${row.id}/cancel`), 'The request is withdrawn.'),
     });
@@ -107,7 +115,7 @@ const loanDetail = (row) => [
     row.status === 'approved' && !row.handed_over ? 'Comes with your next payslip' : '',
     row.installments > 1 ? `${row.installments} installments` : '',
     row.note ? `${row.decided_by || 'Answer'}: ${row.note}` : row.reason,
-].filter(Boolean).join(' · ');
+].filter(Boolean).join(', ');
 
 /* ---- an expense ---- */
 
@@ -127,7 +135,7 @@ function withdrawClaim(row) {
     confirm.require({
         header: 'Delete this expense?',
         message: 'The receipt is deleted with it.',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: () => act(`claim-${row.id}`, () => api.delete(`${base.value}/expenses/${row.id}`), 'The expense is deleted.'),
     });
@@ -138,106 +146,184 @@ function openReceipt(row) {
 </script>
 
 <template>
-    <section v-if="failed" class="panel"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load()" /></section>
-    <Skeleton v-else-if="!data" height="16rem" border-radius="22px" />
-    <div v-else class="pay-mine">
-        <section class="panel">
-            <header class="card-head"><div><p class="card-kicker">You</p><h2>Your payslips</h2></div></header>
-            <ul v-if="data.payslips.length" class="leave-list">
-                <li v-for="row in data.payslips" :key="row.ref">
-                    <div class="setting-copy">
-                        <strong>{{ row.name }} <Tag v-if="!row.seen" value="New" severity="info" /></strong>
-                        <small>{{ row.paid_on ? `Paid ${shortDay(row.paid_on)}` : `Payday ${shortDay(row.pay_on)}` }}</small>
-                    </div>
-                    <strong class="pay-amount">{{ payMoney(row.net, row.currency) }}</strong>
-                    <Button label="Open" size="small" severity="secondary" outlined :aria-label="`Open the payslip of ${row.name}`" :loading="busy === `slip-${row.ref}`" @click="openSlip(row)" />
-                </li>
-            </ul>
-            <div v-else class="empty-mini"><i class="pi pi-wallet" /><p>No payslips yet. You get a notification when one is ready.</p></div>
-        </section>
+    <UiNotice v-if="failed" tone="danger">{{ failed }}<template #end><Button label="Try again" size="small" severity="secondary" @click="load()" /></template></UiNotice>
+    <Skeleton v-else-if="!data" height="16rem" />
+    <div v-else class="mine-pay">
+        <Teleport to="#pay-do" defer>
+            <Button v-if="data.can_ask" label="Ask for an advance" severity="secondary" aria-label="Ask for an advance or a loan" @click="openLoan" />
+            <Button v-if="data.can_claim" label="Add an expense" icon="pi pi-plus" @click="openClaim" />
+        </Teleport>
 
-        <section v-if="data.can_claim || data.expenses.length" class="panel">
-            <header class="card-head">
-                <div><p class="card-kicker">Money back</p><h2>Expenses</h2></div>
-                <Button v-if="data.can_claim" label="Add expense" icon="pi pi-plus" size="small" @click="openClaim" />
-            </header>
-            <ul v-if="data.expenses.length" class="leave-list">
-                <li v-for="row in data.expenses" :key="row.id">
-                    <div class="setting-copy">
-                        <strong>{{ row.category }}</strong>
-                        <small>{{ [shortDay(row.spent_on), row.note ? `${row.decided_by}: ${row.note}` : row.description].filter(Boolean).join(' · ') }}</small>
-                    </div>
-                    <strong class="pay-amount">{{ payMoney(row.amount, row.currency) }}</strong>
-                    <Tag :value="REQUEST_STATUS[row.status].label" :severity="REQUEST_STATUS[row.status].severity" />
-                    <Button v-if="row.receipt" icon="pi pi-paperclip" size="small" severity="secondary" text rounded aria-label="Open the receipt" @click="openReceipt(row)" />
-                    <Button v-if="row.status === 'pending'" icon="pi pi-trash" size="small" severity="secondary" text rounded :aria-label="`Delete ${row.category}`" @click="withdrawClaim(row)" />
-                </li>
-            </ul>
-            <div v-else class="empty-mini"><i class="pi pi-receipt" /><p>Paid for something for the company? Send it with the receipt and get it back with your next payslip.</p></div>
-        </section>
+        <UiPanel v-if="last" class="last">
+            <div class="last-pay">
+                <p class="muted">{{ last.name }}</p>
+                <p class="net">{{ payMoney(last.net, last.currency) }}</p>
+                <p class="muted">Net pay, gross {{ payMoney(last.gross, last.currency) }}</p>
+            </div>
+            <div class="last-do">
+                <UiState :tone="last.paid_on ? 'in' : 'off'">{{ when(last) }}</UiState>
+                <Tag v-if="!last.seen" value="New" severity="info" />
+                <Button label="Open payslip" severity="secondary" :aria-label="`Open the payslip of ${last.name}`" :loading="busy === `slip-${last.ref}`" @click="openSlip(last)" />
+                <Button icon="pi pi-file-pdf" text severity="secondary" :aria-label="`Open the payslip of ${last.name} as PDF`" v-tooltip.bottom="'Open as PDF'" @click="openPdf(last)" />
+            </div>
+        </UiPanel>
+        <UiPanel v-else flush title="Payslips"><UiEmpty icon="pi pi-wallet">No payslips yet. You get a notification when one is ready.</UiEmpty></UiPanel>
 
-        <section v-if="data.can_ask || data.loans.length" class="panel">
-            <header class="card-head">
-                <div><p class="card-kicker">Ahead of payday</p><h2>Advances and loans</h2></div>
-                <Button v-if="data.can_ask" label="Ask" icon="pi pi-plus" size="small" aria-label="Ask for an advance or a loan" @click="openLoan" />
-            </header>
-            <ul v-if="data.loans.length" class="leave-list">
-                <li v-for="row in data.loans" :key="row.id">
-                    <div class="setting-copy"><strong>{{ labelOf(LOAN_KINDS, row.kind) }}</strong><small>{{ loanDetail(row) }}</small></div>
-                    <strong class="pay-amount">{{ payMoney(row.amount, row.currency) }}</strong>
-                    <Tag :value="REQUEST_STATUS[row.status].label" :severity="REQUEST_STATUS[row.status].severity" />
-                    <Button v-if="row.status === 'pending'" label="Withdraw" size="small" severity="secondary" text @click="cancelLoan(row)" />
-                </li>
-            </ul>
-            <div v-else class="empty-mini"><i class="pi pi-money-bill" /><p>Nothing open.</p></div>
-        </section>
+        <UiPanel v-if="earlier.length" flush title="Earlier payslips">
+            <DataTable :value="earlier" data-key="ref" paginator :rows="12" :always-show-paginator="false" size="small" class="opens" :row-class="(row) => ({ 'is-open': row.ref === slip?.ref })" @row-click="openSlip($event.data)">
+                <Column header="Payslip"><template #body="{ data: row }"><button type="button" class="who" :aria-label="`Open the payslip of ${row.name}`" @click.stop="openSlip(row)"><span>{{ row.name }}<small class="small-paid">{{ when(row) }}</small></span><Tag v-if="!row.seen" value="New" severity="info" /></button></template></Column>
+                <Column header="Paid" class="paid"><template #body="{ data: row }"><span class="muted">{{ row.paid_on ? shortDay(row.paid_on) : `Payday ${shortDay(row.pay_on)}` }}</span></template></Column>
+                <Column header="Net pay" class="num" header-class="num"><template #body="{ data: row }">{{ payMoney(row.net, row.currency) }}</template></Column>
+            </DataTable>
+        </UiPanel>
 
-        <Dialog :visible="!!slip" modal :style="{ width: '34rem' }" class="smack-dialog" :header="slip ? `Payslip ${slip.name}` : ''" @update:visible="slip = null">
-            <SlipLines v-if="slip" :slip="slip" />
-            <template #footer>
-                <Button label="Open as PDF" icon="pi pi-file-pdf" severity="secondary" outlined @click="openPdf(slip)" />
-                <Button label="Close" @click="slip = null" />
-            </template>
-        </Dialog>
+        <UiPanel v-if="data.can_claim || data.expenses.length" flush title="Expenses">
+            <div v-if="data.expenses.length" class="rows">
+                <div v-for="row in data.expenses" :key="row.id" class="ask">
+                    <span class="two-lines"><strong>{{ row.category }}</strong><small>{{ [shortDay(row.spent_on), row.note ? `${row.decided_by}: ${row.note}` : row.description].filter(Boolean).join(', ') }}</small></span>
+                    <Button v-if="row.receipt" icon="pi pi-paperclip" size="small" severity="secondary" text aria-label="Open the receipt" @click="openReceipt(row)" />
+                    <Button v-if="row.status === 'pending'" icon="pi pi-trash" size="small" severity="secondary" text :aria-label="`Delete ${row.category}`" @click="withdrawClaim(row)" />
+                    <UiState :tone="REQUEST_STATUS[row.status].tone">{{ REQUEST_STATUS[row.status].label }}</UiState>
+                    <span class="sum">{{ payMoney(row.amount, row.currency) }}</span>
+                </div>
+            </div>
+            <UiEmpty v-else icon="pi pi-receipt">Paid for something for the company? Send it with the receipt and get it back with your next payslip.</UiEmpty>
+        </UiPanel>
 
-        <Dialog v-model:visible="loanOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Ask for money ahead of payday">
-            <form class="form-stack" @submit.prevent="sendLoan">
-                <SelectButton v-model="loan.kind" :options="LOAN_KINDS" option-label="label" option-value="value" :allow-empty="false" aria-label="Kind" />
-                <div class="form-grid two">
-                    <div class="field"><label for="loan-amount">Amount</label><MoneyField v-model="loan.amount" input-id="loan-amount" :currency="data.currency" /></div>
-                    <div class="field"><label for="loan-installments">Give back in</label><InputNumber v-model="loan.installments" input-id="loan-installments" :min="1" :max="data.loan_installments" :suffix="loan.installments === 1 ? ' part' : ' parts'" show-buttons fluid /></div>
+        <UiPanel v-if="data.can_ask || data.loans.length" flush title="Advances and loans">
+            <div v-if="data.loans.length" class="rows">
+                <div v-for="row in data.loans" :key="row.id" class="ask">
+                    <span class="two-lines"><strong>{{ labelOf(LOAN_KINDS, row.kind) }}</strong><small>{{ loanDetail(row) }}</small></span>
+                    <Button v-if="row.status === 'pending'" label="Withdraw" size="small" severity="secondary" @click="cancelLoan(row)" />
+                    <UiState :tone="REQUEST_STATUS[row.status].tone">{{ REQUEST_STATUS[row.status].label }}</UiState>
+                    <span class="sum">{{ payMoney(row.amount, row.currency) }}</span>
                 </div>
-                <p class="fine">{{ eachTime }}<template v-if="data.loan_max"> At most {{ payMoney(data.loan_max, data.currency) }}.</template></p>
-                <div class="field"><label for="loan-reason">Reason (optional)</label><Textarea id="loan-reason" v-model="loan.reason" rows="2" maxlength="500" auto-resize fluid /></div>
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="loanOpen = false" />
-                    <Button type="submit" label="Send request" :loading="busy === 'loan'" />
-                </div>
-            </form>
-        </Dialog>
-
-        <Dialog v-model:visible="claimOpen" modal :style="{ width: '30rem' }" class="smack-dialog" header="Add an expense">
-            <form class="form-stack" @submit.prevent="sendClaim">
-                <div class="form-grid two">
-                    <div class="field"><label for="claim-category">Category</label><Select v-model="claim.category" input-id="claim-category" :options="data.expense_categories" fluid /></div>
-                    <div class="field"><label for="claim-date">Date</label><DateField v-model="claim.spent_on" input-id="claim-date" required /></div>
-                    <div class="field"><label for="claim-amount">Amount</label><MoneyField v-model="claim.amount" input-id="claim-amount" :currency="claim.currency" /></div>
-                    <div class="field"><label for="claim-currency">Currency</label><Select v-model="claim.currency" input-id="claim-currency" :options="allCurrencies" option-label="label" option-value="value" filter fluid /></div>
-                </div>
-                <div class="field"><label for="claim-description">What for (optional)</label><InputText id="claim-description" v-model="claim.description" maxlength="500" placeholder="Taxi to the client" fluid /></div>
-                <div class="field">
-                    <span class="form-label">Receipt{{ data.receipt_required ? '' : ' (optional)' }}</span>
-                    <input ref="receiptInput" type="file" :accept="`.pdf,.jpg,.jpeg,.png,.webp,${HEIC_ACCEPT}`" aria-label="Receipt" hidden @change="pickReceipt">
-                    <div class="receipt-pick">
-                        <Button :label="claim.receipt ? 'Choose another' : 'Add photo or PDF'" icon="pi pi-camera" size="small" severity="secondary" outlined type="button" @click="receiptInput?.click()" />
-                        <span v-if="claim.receipt" class="fine">{{ claim.receipt.name }}</span>
-                    </div>
-                </div>
-                <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="claimOpen = false" />
-                    <Button type="submit" label="Send expense" :disabled="data.receipt_required && !claim.receipt" :loading="busy === 'claim'" />
-                </div>
-            </form>
-        </Dialog>
+            </div>
+            <UiEmpty v-else icon="pi pi-money-bill">Nothing open.</UiEmpty>
+        </UiPanel>
     </div>
+
+    <Teleport v-if="slip" to="#pay-peek" defer>
+        <UiPeek :key="slip.ref" title="Payslip" @close="slip = null">
+            <div class="peek-part first"><div class="record-head"><div><h2>{{ slip.name }}</h2><p>{{ when(slip) }}</p></div></div></div>
+            <SlipLines :slip="slip" />
+            <div class="peek-part peek-actions"><Button label="Open as PDF" icon="pi pi-file-pdf" severity="secondary" @click="openPdf(slip)" /></div>
+        </UiPeek>
+    </Teleport>
+
+    <Dialog v-model:visible="loanOpen" modal :style="{ width: '28rem' }" class="smack-dialog" header="Ask for money ahead of payday">
+        <form class="form-stack" @submit.prevent="sendLoan">
+            <UiSegment v-model="loan.kind" :options="LOAN_KINDS" aria-label="Kind" />
+            <div class="form-grid two">
+                <div class="field"><label for="loan-amount">Amount</label><MoneyField v-model="loan.amount" input-id="loan-amount" :currency="data.currency" /></div>
+                <div class="field"><label for="loan-installments">Give back in</label><InputNumber v-model="loan.installments" input-id="loan-installments" :min="1" :max="data.loan_installments" :suffix="loan.installments === 1 ? ' part' : ' parts'" show-buttons fluid /></div>
+            </div>
+            <p class="fine">{{ eachTime }}<template v-if="data.loan_max"> At most {{ payMoney(data.loan_max, data.currency) }}.</template></p>
+            <div class="field"><label for="loan-reason">Reason (optional)</label><Textarea id="loan-reason" v-model="loan.reason" rows="2" maxlength="500" auto-resize fluid /></div>
+            <div class="dialog-actions">
+                <Button label="Cancel" severity="secondary" type="button" @click="loanOpen = false" />
+                <Button type="submit" label="Send request" :loading="busy === 'loan'" />
+            </div>
+        </form>
+    </Dialog>
+
+    <Dialog v-model:visible="claimOpen" modal :style="{ width: '30rem' }" class="smack-dialog" header="Add an expense">
+        <form class="form-stack" @submit.prevent="sendClaim">
+            <div class="form-grid two">
+                <div class="field"><label for="claim-category">Category</label><Select v-model="claim.category" input-id="claim-category" :options="data.expense_categories" fluid /></div>
+                <div class="field"><label for="claim-date">Date</label><DateField v-model="claim.spent_on" input-id="claim-date" required /></div>
+                <div class="field"><label for="claim-amount">Amount</label><MoneyField v-model="claim.amount" input-id="claim-amount" :currency="claim.currency" /></div>
+                <div class="field"><label for="claim-currency">Currency</label><Select v-model="claim.currency" input-id="claim-currency" :options="allCurrencies" option-label="label" option-value="value" filter fluid /></div>
+            </div>
+            <div class="field"><label for="claim-description">What for (optional)</label><InputText id="claim-description" v-model="claim.description" maxlength="500" placeholder="Taxi to the client" fluid /></div>
+            <div class="field">
+                <span class="form-label">Receipt{{ data.receipt_required ? '' : ' (optional)' }}</span>
+                <input ref="receiptInput" type="file" :accept="`.pdf,.jpg,.jpeg,.png,.webp,${HEIC_ACCEPT}`" aria-label="Receipt" hidden @change="pickReceipt">
+                <div class="pick-receipt">
+                    <Button :label="claim.receipt ? 'Choose another' : 'Add photo or PDF'" icon="pi pi-camera" severity="secondary" type="button" @click="receiptInput?.click()" />
+                    <span v-if="claim.receipt" class="fine">{{ claim.receipt.name }}</span>
+                </div>
+            </div>
+            <div class="dialog-actions">
+                <Button label="Cancel" severity="secondary" type="button" @click="claimOpen = false" />
+                <Button type="submit" label="Send expense" :disabled="data.receipt_required && !claim.receipt" :loading="busy === 'claim'" />
+            </div>
+        </form>
+    </Dialog>
 </template>
+
+<style scoped>
+.mine-pay {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    max-width: 928px;
+    padding: 2px var(--edge) 0;
+}
+
+.last {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+    padding: 18px 20px;
+}
+
+.net {
+    color: var(--ink);
+    font-size: var(--type-3xl);
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+}
+
+.last-do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.last-do .state { margin-right: 8px; }
+
+.mine-pay :deep(.p-datatable.p-component :is(th, td):first-child) { padding-left: 16px; }
+.mine-pay :deep(.p-datatable.p-component :is(th, td):last-child) { padding-right: 16px; }
+
+.ask {
+    display: flex;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 9px 16px;
+}
+
+.ask .state { min-width: 82px; }
+
+.sum {
+    flex: none;
+    min-width: 108px;
+    text-align: right;
+}
+
+.pick-receipt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.small-paid {
+    display: none;
+    color: var(--muted);
+}
+
+@media (max-width: 640px) {
+    .last-do .state { flex: 1 0 100%; }
+    .mine-pay :deep(.paid) { display: none; }
+    .small-paid { display: block; }
+    .ask { flex-wrap: wrap; }
+    .ask .two-lines { flex: 1 0 100%; }
+    .ask .two-lines small { white-space: normal; }
+    .sum { min-width: 0; margin-left: auto; }
+}
+</style>

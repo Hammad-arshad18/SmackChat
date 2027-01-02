@@ -20,6 +20,10 @@ final class XlsxFile
         'title' => '<font><b/><sz val="16"/><color rgb="FF0E7C66"/><name val="Calibri"/><family val="2"/></font>',
         'muted' => '<font><sz val="10"/><color rgb="FF6B675F"/><name val="Calibri"/><family val="2"/></font>',
         'alert' => '<font><b/><sz val="11"/><color rgb="FFB42318"/><name val="Calibri"/><family val="2"/></font>',
+        'card' => '<font><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>',
+        'card_bold' => '<font><b/><sz val="11"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>',
+        'card_title' => '<font><b/><sz val="16"/><color rgb="FF000000"/><name val="Calibri"/><family val="2"/></font>',
+        'card_red' => '<font><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/><family val="2"/></font>',
     ];
 
     private const FILLS = [
@@ -34,6 +38,7 @@ final class XlsxFile
         'off' => 'FFEDEBE6',
         'absent' => 'FFFBDCD8',
         'open' => 'FFFDEFC8',
+        'card' => 'FFD9E1F2',
     ];
 
     private const BORDERS = [
@@ -41,6 +46,7 @@ final class XlsxFile
         'under' => '<border><left/><right/><top/><bottom style="thin"><color rgb="FFD9D5CC"/></bottom><diagonal/></border>',
         'over' => '<border><left/><right/><top style="thin"><color rgb="FF25231F"/></top><bottom/><diagonal/></border>',
         'box' => '<border><left style="thin"><color rgb="FFFFFFFF"/></left><right style="thin"><color rgb="FFFFFFFF"/></right><top style="thin"><color rgb="FFFFFFFF"/></top><bottom style="thin"><color rgb="FFFFFFFF"/></bottom><diagonal/></border>',
+        'line' => '<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>',
     ];
 
     private const FORMATS = [
@@ -52,6 +58,7 @@ final class XlsxFile
         'money' => 167,
         'money0' => 168,
         'money3' => 169,
+        'clock' => 170,
     ];
 
     /**
@@ -89,6 +96,16 @@ final class XlsxFile
         'grid_absent' => ['alert', 'absent', 'box', 'general', 'horizontal="center"'],
         'grid_open' => ['plain', 'open', 'box', 'general', 'horizontal="center"'],
         'grid_empty' => ['plain', 'none', 'box', 'general', 'horizontal="center"'],
+        // The time card, which looks like the one of BioTime. A time is a part of a day, as Excel has it.
+        'card' => ['card', 'none', 'line', 'general', ''],
+        'card_title' => ['card_title', 'none', 'line', 'general', 'horizontal="center" vertical="center"'],
+        'card_head' => ['card_bold', 'card', 'line', 'general', 'vertical="center"'],
+        'card_center' => ['card', 'none', 'line', 'general', 'horizontal="center"'],
+        'card_red' => ['card_red', 'none', 'line', 'general', ''],
+        'card_off' => ['card_red', 'none', 'line', 'general', 'horizontal="center"'],
+        'card_clock' => ['card', 'none', 'line', 'clock', 'horizontal="left"'],
+        'card_number' => ['card', 'none', 'line', 'short', 'horizontal="left"'],
+        'card_absent' => ['card_red', 'none', 'line', 'short', 'horizontal="left"'],
     ];
 
     /** @var list<XlsxSheet> */
@@ -267,7 +284,7 @@ final class XlsxFile
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<numFmts count="6"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.00;[Red]\-0.00"/><numFmt numFmtId="167" formatCode="#,##0.00;[Red]\-#,##0.00"/><numFmt numFmtId="168" formatCode="#,##0;[Red]\-#,##0"/><numFmt numFmtId="169" formatCode="#,##0.000;[Red]\-#,##0.000"/></numFmts>'
+            .'<numFmts count="7"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.00;[Red]\-0.00"/><numFmt numFmtId="167" formatCode="#,##0.00;[Red]\-#,##0.00"/><numFmt numFmtId="168" formatCode="#,##0;[Red]\-#,##0"/><numFmt numFmtId="169" formatCode="#,##0.000;[Red]\-#,##0.000"/><numFmt numFmtId="170" formatCode="hh:mm"/></numFmts>'
             .'<fonts count="'.count(self::FONTS).'">'.implode('', self::FONTS).'</fonts>'
             .'<fills count="'.count(self::FILLS).'">'.$fills.'</fills>'
             .'<borders count="'.count(self::BORDERS).'">'.implode('', self::BORDERS).'</borders>'

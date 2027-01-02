@@ -16,9 +16,9 @@ const props = defineProps({
     post: { type: Object, required: true },
 });
 
+const auth = useAuthStore();
 const office = useOfficeStore();
 const feed = useFeedStore();
-const auth = useAuthStore();
 const toast = useToast();
 const confirm = useConfirm();
 const comments = ref(null);
@@ -86,8 +86,7 @@ function remove(comment) {
     confirm.require({
         header: 'Delete this comment?',
         message: 'It is deleted for everyone.',
-        icon: 'pi pi-trash',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: async () => {
             try {
@@ -112,29 +111,27 @@ defineExpose({ focus: () => field.value?.focus() });
 </script>
 
 <template>
-    <section class="feed-comments" :aria-label="`Comments on the post of ${post.author.name}`">
-        <template v-if="failed"><p class="fine">{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-        <Skeleton v-else-if="!comments" height="2.4rem" border-radius="12px" />
+    <section class="comments" :aria-label="`Comments on the post of ${post.author.name}`">
+        <div v-if="failed" class="line"><span class="muted">{{ failed }}</span><Button label="Try again" size="small" severity="secondary" @click="load" /></div>
+        <div v-else-if="!comments" class="line"><Skeleton width="60%" height="13px" /></div>
         <template v-else>
-            <button v-if="hasMore" type="button" class="feed-earlier" @click="earlier">Show earlier comments</button>
-            <ul v-if="comments.length" class="feed-comment-list">
-                <li v-for="comment in comments" :key="comment.id" class="feed-comment">
+            <div v-if="hasMore" class="line"><button type="button" class="text-link" @click="earlier">Show earlier comments</button></div>
+            <ul v-if="comments.length">
+                <li v-for="comment in comments" :key="comment.id">
                     <PersonAvatar :person="comment.author" />
-                    <div class="feed-comment-body">
-                        <div class="feed-comment-bubble">
+                    <div>
+                        <p class="by">
                             <strong>{{ comment.author.name }}</strong>
-                            <FeedText :text="comment.text" :mentions="comment.mentions" />
-                        </div>
-                        <div class="feed-comment-foot">
                             <time :datetime="comment.created_at" :title="formatFullDay(comment.created_at)">{{ timeAgo(comment.created_at) }}</time>
-                            <button v-if="comment.can.delete" type="button" :aria-label="`Delete the comment of ${comment.author.name}`" @click="remove(comment)">Delete</button>
-                        </div>
+                        </p>
+                        <FeedText :text="comment.text" :mentions="comment.mentions" />
                     </div>
+                    <button v-if="comment.can.delete" type="button" class="icon-btn tiny" :aria-label="`Delete the comment of ${comment.author.name}`" title="Delete" @click="remove(comment)"><i class="pi pi-trash" aria-hidden="true" /></button>
                 </li>
             </ul>
-            <p v-else-if="!office.workspace.feed.comments" class="fine">Nobody commented.</p>
+            <p v-else-if="!office.workspace.feed.comments" class="line muted">Nobody commented.</p>
         </template>
-        <form v-if="office.workspace.feed.comments" class="feed-comment-form" @submit.prevent="send">
+        <form v-if="office.workspace.feed.comments" @submit.prevent="send">
             <PersonAvatar :person="auth.user" />
             <MentionField
                 ref="field"
@@ -148,8 +145,72 @@ defineExpose({ focus: () => field.value?.focus() });
                 enter-sends
                 @send="send"
             />
-            <button type="submit" class="feed-comment-send" aria-label="Send comment" :disabled="!text.trim() || sending"><i :class="sending ? 'pi pi-spin pi-spinner' : 'pi pi-arrow-up'" aria-hidden="true" /></button>
+            <Button type="submit" icon="pi pi-send" severity="secondary" aria-label="Send comment" :loading="sending" :disabled="!text.trim() || sending" />
         </form>
-        <p v-else class="fine">Comments are turned off.</p>
+        <p v-else class="line muted">Comments are turned off.</p>
     </section>
 </template>
+
+<style scoped>
+.comments {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 6px;
+    border-top: 1px solid var(--line-soft);
+}
+
+.line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+}
+
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 5px 0;
+}
+
+/* As wide as what was written. */
+li > div {
+    min-width: 0;
+    padding: 8px 13px 9px;
+    border-radius: 4px 16px 16px 16px;
+    background: var(--surface-2);
+}
+
+li .p-avatar.p-component { margin-top: 2px; }
+
+.by {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+}
+
+.by time { color: var(--muted); font-size: var(--type-sm); }
+
+/* There when the comment is looked at. A finger cannot hover, so on a touch screen it always is. */
+@media (hover: hover) {
+    li .icon-btn { opacity: 0; }
+    li:is(:hover, :focus-within) .icon-btn { opacity: 1; }
+}
+
+form {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 10px 0 4px;
+}
+
+form > .p-avatar.p-component { margin-bottom: 3px; }
+form .p-button { flex: none; }
+</style>

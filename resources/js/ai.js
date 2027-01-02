@@ -1,7 +1,9 @@
 /**
  * On-device AI for SmackChat — capability waterfall.
  *
- * Tier 1: Chrome built-in Gemini Nano (Summarizer / Rewriter / Writer / LanguageModel).
+ * Tier 1: Chrome built-in Gemini Nano, through its Prompt API (`LanguageModel`). What it is told comes from
+ *         lib/aiText.js, as for the other models: the browser's own Summarizer and Rewriter know neither who
+ *         is writing nor what was said.
  * Tier 2: Transformers.js Web Worker (`resources/js/workers/ai.worker.js`) on every
  *         device that cannot run Gemini Nano — iOS Safari, Chrome on iOS, Android,
  *         Firefox, macOS Safari, older or enterprise-blocked Chrome.
@@ -13,6 +15,34 @@
 
 import { reactive } from 'vue';
 import { agentPlanInstruction } from '@/agent';
+import {
+    asList,
+    claimsIn,
+    cleanAnswer,
+    factsFor,
+    groundedPoints,
+    holdLinks,
+    inPieces,
+    inventedIn,
+    isBroken,
+    isNoRewrite,
+    isTalk,
+    keyLines,
+    kindFor,
+    lostFrom,
+    mendMentions,
+    putLinks,
+    rewriteKind,
+    rewritePrompt,
+    rewriteTokens,
+    summaryPrompt,
+    transcriptLines,
+    transcriptParts,
+    withLeftOut,
+    withoutSentences,
+    worthReading,
+    writePrompt,
+} from '@/lib/aiText';
 
 const NANO_FAILED_KEY = 'smack.ai.nanoFailed';
 const LOCAL_ENABLED_KEY = 'smack.ai.localFallbackEnabled';
@@ -24,13 +54,17 @@ const LOCAL_ATTEMPT_KEY = 'smack.ai.localAttempt';
 const LOCAL_BLOCKED_KEY = 'smack.ai.localBlocked';
 const LOCAL_CACHE_NAME = 'transformers-cache';
 const LOCAL_HASH_CACHE_NAME = 'experimental_transformers-hash-cache';
-const THREAD_SUMMARY_CACHE_PREFIX = 'smack.ai.threadSummary.v1.';
+const THREAD_SUMMARY_CACHE_PREFIX = 'smack.ai.threadSummary.v2.';
 
-const MAX_SUMMARY_CHARS = 15000;
 const TOKEN_PREFIX = '__SMACK_TOKEN_';
 const TOKEN_SUFFIX = '__';
 
-const NANO_SURFACES = ['Summarizer', 'Rewriter', 'Writer', 'LanguageModel'];
+const NANO_SURFACES = ['LanguageModel'];
+/** What Chrome asks for before it says whether it can. It answers in the language it is written to all the same. */
+const NANO_LANGUAGES = {
+    expectedInputs: [{ type: 'text', languages: ['en'] }],
+    expectedOutputs: [{ type: 'text', languages: ['en'] }],
+};
 
 const UNAVAILABLE = 'unavailable';
 const AVAILABLE = 'available';
@@ -49,10 +83,12 @@ const GEMINI_HINT = 'Built-in Browser Model';
  * Android phones cannot spare ~1 GB for one tab.
  */
 const LOCAL_MODELS = {
+    // Qwen2.5 1.5B stood here. Its half-precision weights run over on some graphics chips, Apple's among them,
+    // and then it writes nothing but "!!!!". Qwen3 1.7B is too large for a browser to start.
     large: {
-        id: 'onnx-community/Qwen2.5-1.5B-Instruct',
-        label: 'Qwen2.5 1.5B',
-        bytes: { webgpu: 1222e6 },
+        id: 'onnx-community/gemma-3-1b-it-ONNX',
+        label: 'Gemma 3 1B',
+        bytes: { webgpu: 763e6 },
     },
     small: {
         id: 'onnx-community/Qwen2.5-0.5B-Instruct',
@@ -151,12 +187,7 @@ function apiSurface(name) {
         return self[name];
     }
 
-    const map = {
-        Summarizer: self.ai?.summarizer,
-        Rewriter: self.ai?.rewriter,
-        Writer: self.ai?.writer,
-        LanguageModel: self.ai?.languageModel || self.ai?.assistant,
-    };
+    const map = { LanguageModel: self.ai?.languageModel || self.ai?.assistant };
 
     return map[name] || null;
 }
@@ -198,7 +229,7 @@ async function probeAvailability(surface) {
 
     try {
         if (typeof surface.availability === 'function') {
-            return normalizeAvailability(await surface.availability());
+            return normalizeAvailability(await surface.availability(NANO_LANGUAGES));
         }
 
         if (typeof surface.capabilities === 'function') {
@@ -635,7 +666,7 @@ async function downloadNano() {
         throw new Error('Chrome built-in AI is not available on this device.');
     }
 
-    const session = await downloadable.create({ monitor: nanoMonitor() });
+    const session = await downloadable.create({ ...NANO_LANGUAGES, monitor: nanoMonitor() });
     destroySession(session);
     markNanoReady();
 }
@@ -1156,7 +1187,7 @@ function localInputCap() {
 
     // Prompt processing is the slow half of a summary on CPU, so only the big
     // WebGPU model gets the long window.
-    return workerStep?.model?.id === LOCAL_MODELS.large.id ? 6000 : 3000;
+    return (workerStep || selectedStep())?.model?.id === LOCAL_MODELS.large.id ? 6000 : 3000;
 }
 
 function localMaxTokens(kind = 'write') {
@@ -1165,10 +1196,23 @@ function localMaxTokens(kind = 'write') {
         return ai.isIos ? 220 : ai.isMobile ? 300 : 480;
     }
 
-    const ceiling = ai.isIos ? 150 : 200;
-    const wanted = kind === 'act' ? 160 : kind === 'write' ? 180 : kind === 'summarize' ? 160 : 140;
+    if (kind === 'post') {
+        return ai.isMobile ? 220 : 360;
+    }
+
+    const ceiling = ai.isIos ? 150 : 220;
+    const wanted = kind === 'act' ? 160 : 220;
 
     return Math.min(wanted, ceiling);
+}
+
+const workerRunsOnGpu = () => (workerStep || selectedStep())?.device === 'webgpu';
+
+/** How much of a conversation goes to the model at a time, and how many times at most. The newest part is always read. */
+function summaryRoom() {
+    if (ai.engine === 'gemini-nano') return { room: 12000, most: 3, points: 5 };
+
+    return { room: localInputCap() - 200, most: 3, points: 5 };
 }
 
 function capText(text, cap, fromEnd = false) {
@@ -1181,7 +1225,10 @@ function capText(text, cap, fromEnd = false) {
     return fromEnd ? source.slice(source.length - cap) : source.slice(0, cap);
 }
 
-function runLocal({ system, user, fromEnd = false, maxTokens }, { onChunk, onDownloadProgress } = {}) {
+/** Examples of what is wanted, as turns that were already taken. */
+const turnsOf = (examples = []) => examples.flatMap((example) => [{ role: 'user', content: example.user }, { role: 'assistant', content: example.assistant }]);
+
+function runLocal({ system, examples = [], user, fromEnd = false, maxTokens }, { onChunk, onDownloadProgress } = {}) {
     if (ai.modelState !== 'ready') {
         return Promise.reject(downloadRequiredError());
     }
@@ -1225,6 +1272,7 @@ function runLocal({ system, user, fromEnd = false, maxTokens }, { onChunk, onDow
             requestId,
             messages: [
                 { role: 'system', content: system },
+                ...turnsOf(examples),
                 { role: 'user', content: capText(user, cap, fromEnd) },
             ],
             maxNewTokens: maxTokens || localMaxTokens(),
@@ -1245,8 +1293,8 @@ function destroySession(session) {
     }
 }
 
+/** Each piece of the stream is what is new. */
 async function readStream(stream, onChunk) {
-    let previous = '';
     let latest = '';
 
     if (!stream) {
@@ -1256,8 +1304,7 @@ async function readStream(stream, onChunk) {
     if (typeof stream[Symbol.asyncIterator] === 'function') {
         for await (const chunk of stream) {
             const piece = typeof chunk === 'string' ? chunk : String(chunk?.content ?? chunk ?? '');
-            latest = piece.startsWith(previous) ? piece : `${previous}${piece}`;
-            previous = latest;
+            latest += piece;
             onChunk?.(latest);
         }
 
@@ -1273,8 +1320,7 @@ async function readStream(stream, onChunk) {
             if (done) break;
 
             const piece = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
-            latest = piece.startsWith(previous) ? piece : `${previous}${piece}`;
-            previous = latest;
+            latest += piece;
             onChunk?.(latest);
         }
 
@@ -1306,7 +1352,8 @@ async function streamSession(session, method, input, onChunk) {
     return result;
 }
 
-async function runPromptSession(systemPrompt, user, hooks) {
+/** One question to Chrome's own model. What it is told goes in `initialPrompts`: it does not read a `systemPrompt`. */
+async function runNano({ system, examples, user }, hooks) {
     const promptApi = apiSurface('LanguageModel');
 
     if (!promptApi) {
@@ -1317,7 +1364,8 @@ async function runPromptSession(systemPrompt, user, hooks) {
 
     try {
         session = await promptApi.create({
-            systemPrompt,
+            ...NANO_LANGUAGES,
+            initialPrompts: [{ role: 'system', content: system }, ...turnsOf(examples)],
             monitor: nanoMonitor(hooks.onDownloadProgress),
         });
 
@@ -1327,183 +1375,9 @@ async function runPromptSession(systemPrompt, user, hooks) {
     }
 }
 
-async function runNano(kind, instruction, options, hooks) {
-    // The Writer and Rewriter of the browser are told about chat messages, so a letter goes to the model itself.
-    if (kind === 'act' || kind === 'letter') {
-        return runPromptSession(instruction.system, instruction.user, hooks);
-    }
-
-    if (kind === 'rewrite') {
-        const rewriter = apiSurface('Rewriter');
-
-        if (rewriter && !options.fixGrammar) {
-            let session = null;
-
-            try {
-                session = await rewriter.create({
-                    tone: options.tone,
-                    length: options.length,
-                    format: 'plain-text',
-                    sharedContext: 'Workplace chat message in SmackChat.',
-                    monitor: nanoMonitor(hooks.onDownloadProgress),
-                });
-
-                return await streamSession(session, 'rewrite', instruction.user, hooks.onChunk);
-            } catch (error) {
-                if (!apiSurface('LanguageModel')) {
-                    throw error;
-                }
-            } finally {
-                destroySession(session);
-            }
-        }
-
-        return runPromptSession(instruction.system, instruction.user, hooks);
-    }
-
-    if (kind === 'write') {
-        const writer = apiSurface('Writer');
-
-        if (writer) {
-            let session = null;
-
-            try {
-                session = await writer.create({
-                    tone: options.tone || 'neutral',
-                    length: options.length || 'short',
-                    format: 'plain-text',
-                    sharedContext: 'Workplace chat message in SmackChat.',
-                    monitor: nanoMonitor(hooks.onDownloadProgress),
-                });
-
-                return await streamSession(session, 'write', instruction.user, hooks.onChunk);
-            } catch (error) {
-                if (!apiSurface('LanguageModel')) {
-                    throw error;
-                }
-            } finally {
-                destroySession(session);
-            }
-        }
-
-        return runPromptSession(instruction.system, instruction.user, hooks);
-    }
-
-    const summarizer = apiSurface('Summarizer');
-
-    if (summarizer) {
-        let session = null;
-
-        try {
-            session = await summarizer.create({
-                type: options.type || 'key-points',
-                format: 'markdown',
-                length: options.length || 'short',
-                sharedContext: 'Internal company chat transcript.',
-                monitor: nanoMonitor(hooks.onDownloadProgress),
-            });
-
-            return await streamSession(session, 'summarize', instruction.user, hooks.onChunk);
-        } catch (error) {
-            if (!apiSurface('LanguageModel')) {
-                throw error;
-            }
-        } finally {
-            destroySession(session);
-        }
-    }
-
-    return runPromptSession(instruction.system, instruction.user, hooks);
-}
-
 /* ------------------------------------------------------------------ */
 /* Prompt shaping                                                      */
 /* ------------------------------------------------------------------ */
-
-function toneHint(tone) {
-    if (tone === 'more-formal' || tone === 'formal' || tone === 'professional') {
-        return 'Use a polished, professional workplace tone.';
-    }
-
-    if (tone === 'more-casual' || tone === 'casual') {
-        return 'Use a friendly, casual workplace tone.';
-    }
-
-    return 'Keep the existing tone.';
-}
-
-function lengthHint(length) {
-    if (length === 'shorter' || length === 'short') {
-        return 'Make it shorter and tighter.';
-    }
-
-    if (length === 'longer' || length === 'long') {
-        return 'Add a little more clarity without padding.';
-    }
-
-    return 'Keep roughly the same length.';
-}
-
-function rewriteInstruction(text, { tone = 'as-is', length = 'as-is', action = 'rewrite' } = {}) {
-    const fixGrammar = action === 'fix-grammar';
-
-    const system = fixGrammar
-        ? [
-            'You fix grammar and spelling in workplace chat messages.',
-            'Keep the meaning and tone. Never invent facts.',
-            'Keep @mentions, URLs, and placeholders like __SMACK_TOKEN_0__ exactly as written.',
-            'Return ONLY the corrected message.',
-        ].join(' ')
-        : [
-            'You rewrite workplace chat messages for SmackChat.',
-            toneHint(tone),
-            lengthHint(length),
-            'Keep the meaning. Never invent facts.',
-            'Keep @mentions, URLs, and placeholders like __SMACK_TOKEN_0__ exactly as written.',
-            'Return ONLY the rewritten message — no preamble, no quotes around the whole reply.',
-        ].join(' ');
-
-    return {
-        system,
-        user: text,
-        fromEnd: false,
-        maxTokens: localMaxTokens('rewrite'),
-    };
-}
-
-function writeInstruction(brief, { tone = 'neutral', length = 'short' } = {}) {
-    const system = [
-        'You draft workplace chat messages for SmackChat from a short instruction.',
-        toneHint(tone),
-        lengthHint(length),
-        'Do not invent facts beyond the instruction.',
-        'Preserve @mentions, URLs, and placeholders like __SMACK_TOKEN_0__ exactly as written.',
-        'Return ONLY the message text, ready to send — no preamble, no subject line, no surrounding quotes.',
-    ].join(' ');
-
-    return {
-        system,
-        user: brief,
-        fromEnd: false,
-        maxTokens: localMaxTokens('write'),
-    };
-}
-
-function summaryInstruction(transcript) {
-    const system = [
-        'You summarize an internal company chat transcript for a teammate catching up.',
-        'Return 3 to 5 short bullet points, one line each, starting with "- ".',
-        'Use only information that appears in the transcript.',
-        'Return ONLY the bullet points.',
-    ].join(' ');
-
-    return {
-        system,
-        user: transcript,
-        fromEnd: true,
-        maxTokens: localMaxTokens('summarize'),
-    };
-}
 
 function cleanOutput(text) {
     let value = String(text || '').trim();
@@ -1554,7 +1428,20 @@ function stripEchoedInstructions(text, system) {
     return value.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-async function executeTask({ kind, options, instruction, tokens, hooks }) {
+/** A model that writes nonsense here will do so every time: it is skipped from now on, as one that crashed is. */
+function dropBrokenModel() {
+    if (ai.engine === 'gemini-nano' || !workerStep) {
+        return;
+    }
+
+    storageSet(LOCAL_BLOCKED_KEY, JSON.stringify([...new Set([...blockedSteps(), stepKey(workerStep)])]));
+    stopWorker();
+    invalidateReadyModel();
+    ai.modelSizeHint = localModelHint();
+}
+
+/** Asks the model of this device once and gives its words as they are. */
+async function askModel(instruction, hooks = {}) {
     if (ai.engine === UNAVAILABLE) {
         throw new Error('On-device AI is unavailable in this browser.');
     }
@@ -1562,52 +1449,31 @@ async function executeTask({ kind, options, instruction, tokens, hooks }) {
     ai.isGenerating = true;
 
     try {
-        const raw = ai.engine === 'gemini-nano'
-            ? await runNano(kind, instruction, options || {}, hooks || {})
-            : stripEchoedInstructions(await runLocal(instruction, hooks || {}), instruction.system);
+        const answer = await (ai.engine === 'gemini-nano' ? runNano(instruction, hooks) : runLocal(instruction, hooks));
 
-        return restoreTokens(cleanOutput(raw), tokens || []);
+        if (isBroken(answer)) {
+            dropBrokenModel();
+            throw new Error('This AI model does not work on this device. Try again to set up another one.');
+        }
+
+        return answer;
     } finally {
         ai.isGenerating = false;
     }
 }
 
+async function executeTask({ instruction, tokens, hooks }) {
+    const raw = await askModel(instruction, hooks);
+
+    return restoreTokens(cleanOutput(ai.engine === 'gemini-nano' ? raw : stripEchoedInstructions(raw, instruction.system)), tokens || []);
+}
+
 /* ------------------------------------------------------------------ */
-/* Token protection                                                    */
+/* What a letter holds back: names, dates and amounts                  */
 /* ------------------------------------------------------------------ */
 
 function placeholder(index) {
     return `${TOKEN_PREFIX}${index}${TOKEN_SUFFIX}`;
-}
-
-/**
- * Protect @mentions, URLs, and code so the local model cannot corrupt them.
- * @param {string} text
- * @returns {{ text: string, tokens: string[] }}
- */
-export function protectTokens(text) {
-    const source = String(text || '');
-    const tokens = [];
-
-    const stash = (match) => {
-        const index = tokens.length;
-        tokens.push(match);
-        return placeholder(index);
-    };
-
-    let next = source.replace(/```[\s\S]*?```/g, stash);
-    next = next.replace(/`[^`\n]+`/g, stash);
-    next = next.replace(/\bhttps?:\/\/[^\s<>()"]+/gi, stash);
-    next = next.replace(/\bwww\.[^\s()"]+/gi, stash);
-    next = next.replace(
-        /(^|[\s([{])@[\p{L}\p{N}][\p{L}\p{N}.\-]*(?:\s+[\p{L}\p{N}][\p{L}\p{N}.\-]*){0,4}/gu,
-        (full, lead) => {
-            const mention = full.slice(lead.length);
-            return `${lead}${stash(mention)}`;
-        },
-    );
-
-    return { text: next, tokens };
 }
 
 /**
@@ -1630,12 +1496,14 @@ export function restoreTokens(text, tokens) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Rewrite a workplace chat draft on the device.
+ * Rewrite what someone wrote. `names` are the people it may mention. A rewrite that lost a mention, a link or
+ * a figure is asked for once more; what is missing even then goes to `onLost`, so the person can look. One that
+ * is no rewrite at all, such as an answer to the message, is not given back.
  */
 export async function rewriteDraftLocally(
     text,
-    { tone = 'as-is', length = 'as-is', action = 'rewrite' } = {},
-    { onChunk, onDownloadProgress } = {},
+    { tone = 'as-is', length = 'as-is', action = 'rewrite', names = [] } = {},
+    { onChunk, onLost, onDownloadProgress } = {},
 ) {
     const source = String(text || '').trim();
 
@@ -1645,20 +1513,51 @@ export async function rewriteDraftLocally(
 
     await initAiCapabilities();
 
-    const protectedDraft = protectTokens(source);
-    const fixGrammar = action === 'fix-grammar';
+    const kind = kindFor(source, rewriteKind({ action, tone, length }));
+    const done = [];
+    const lost = [];
+    let edited = 0;
+    let kept = 0;
 
-    return executeTask({
-        kind: 'rewrite',
-        options: {
-            tone: fixGrammar ? 'as-is' : tone,
-            length: fixGrammar ? 'as-is' : length,
-            fixGrammar,
-        },
-        instruction: rewriteInstruction(protectedDraft.text, { tone, length, action }),
-        tokens: protectedDraft.tokens,
-        hooks: { onChunk, onDownloadProgress },
-    });
+    // The model sees marks where links and code are. `whole` puts them back into what it wrote.
+    const { text: held, held: links } = holdLinks(source);
+    const whole = (raw, piece) => mendMentions(cleanAnswer(raw), piece, names);
+
+    for (const { lead, text: piece, gap, keep } of inPieces(held, kind)) {
+        if (keep) {
+            done.push(lead + piece + gap);
+            continue;
+        }
+
+        const before = done.join('');
+        const ask = async (missing, strict) => whole(await askModel({ ...rewritePrompt(piece, kind, missing, strict), maxTokens: rewriteTokens(piece) }, {
+            onChunk: (chunk) => onChunk?.(putLinks(before + lead + whole(chunk, piece), links)),
+            onDownloadProgress,
+        }), piece);
+        // Null is no rewrite at all, a list what is missing in it.
+        const missingIn = (result) => (isNoRewrite(piece, result, kind) ? null : [...lostFrom(piece, result, names), ...(piece.match(/\[link \d+\]/g) || []).filter((mark) => !result.includes(mark))]);
+
+        let result = await ask([], false);
+        let missing = missingIn(result);
+        if (missing === null || missing.length) {
+            const second = await ask(missing || [], true);
+            const still = missingIn(second);
+            if (still !== null && (missing === null || still.length < missing.length)) [result, missing] = [second, still];
+        }
+        // What it cannot rewrite stays as it was written.
+        if (missing === null) kept += 1;
+        else edited += 1;
+        done.push(lead + (missing === null ? piece : result) + gap);
+        lost.push(...(missing || []));
+    }
+
+    if (kept && !edited) {
+        throw new Error('The AI could not rewrite this without changing what it says. Your text is as it was.');
+    }
+
+    if (lost.length) onLost?.(lost.map((word) => putLinks(word, links)));
+
+    return putLinks(done.join(''), links).trim();
 }
 
 /**
@@ -1675,8 +1574,6 @@ export async function planAgentActionLocally(request, context, { onDownloadProgr
     await initAiCapabilities();
 
     return executeTask({
-        kind: 'act',
-        options: {},
         instruction: agentPlanInstruction(source, context),
         tokens: [],
         hooks: { onDownloadProgress },
@@ -1684,14 +1581,15 @@ export async function planAgentActionLocally(request, context, { onDownloadProgr
 }
 
 /**
- * Draft a message from a short instruction on the device.
+ * Write a message or a post from what someone asks for. `about` is what this device knows (aiFacts.js); only what
+ * the request is about goes to the model. `messages` is the conversation it goes into, `current` a text to change.
  */
 export async function writeDraftLocally(
-    context,
-    { tone = 'neutral', length = 'short' } = {},
+    request,
+    { tone = 'neutral', kind = 'message', about = {}, messages = [], current = '', reply = false, names = [] } = {},
     { onChunk, onDownloadProgress } = {},
 ) {
-    const source = String(context || '').trim();
+    const source = String(request || '').trim();
 
     if (!source) {
         return '';
@@ -1699,15 +1597,44 @@ export async function writeDraftLocally(
 
     await initAiCapabilities();
 
-    const protectedBrief = protectTokens(source);
+    const { text: held, held: links } = holdLinks([source, String(current || '').trim()].join('\n\u0000\n'));
+    const [wish, there] = held.split('\u0000').map((part) => part.trim());
+    // The smallest models write down whatever they are told, and give an example back as their answer.
+    const small = ai.engine !== 'gemini-nano' && !workerRunsOnGpu();
+    const facts = factsFor(source, small ? { leave: about.leave, holidays: about.holidays } : about);
+    // A place to fill in is of no use in something that is sent as it is.
+    const whole = (raw) => mendMentions(putLinks(cleanAnswer(raw.replace(/ ?\[(?!link \d)[^\]\n]{2,90}\]/gi, '')), links), `${source} ${current}`, names);
+    const ask = async (never = []) => {
+        const prompt = writePrompt(never.length ? `${wish} (Do not write ${never.map((word) => `"${word}"`).join(' or ')}: that is not so.)` : wish, { kind, tone, facts, messages, current: there, reply });
 
-    return executeTask({
-        kind: 'write',
-        options: { tone, length },
-        instruction: writeInstruction(protectedBrief.text, { tone, length }),
-        tokens: protectedBrief.tokens,
-        hooks: { onChunk, onDownloadProgress },
-    });
+        return whole(await askModel({
+            ...prompt,
+            examples: small ? [] : prompt.examples,
+            fromEnd: true,
+            maxTokens: Math.max(localMaxTokens(kind === 'post' ? 'post' : 'write'), there ? rewriteTokens(there) : 0),
+        }, { onChunk: (chunk) => onChunk?.(whole(chunk)), onDownloadProgress }));
+    };
+    const given = [source, current, ...facts, ...messages.map((message) => message.text)].join('\n');
+    const wrongIn = (text) => [...inventedIn(text, given), ...claimsIn(text, given)];
+    let text = await ask();
+    let invented = wrongIn(text);
+
+    if (invented.length) {
+        text = await ask(invented);
+        invented = wrongIn(text);
+    }
+
+    if (isTalk(text)) {
+        if (reply) return 'Let me check and get back to you.';
+        throw new Error('The AI on this device did not understand that. Say it in other words.');
+    }
+
+    // It does not know the answer and makes one up. This is what someone would say who has to look first.
+    if (reply && invented.length && withoutSentences(text, invented) === text) {
+        return 'Let me check and get back to you.';
+    }
+
+    return invented.length ? withoutSentences(text, invented) : text;
 }
 
 /**
@@ -1740,8 +1667,6 @@ export async function writeLetterLocally({ name, body, task, wish, keep = [], pl
     const user = [`${role ? 'What it is' : 'Kind of letter'}: ${name || 'letter'}`, `Task: ${task}`, wish ? `What it should say: ${hold(wish)}` : '', body?.trim() ? `Text:\n${hold(body)}` : ''].filter(Boolean).join('\n\n');
 
     return executeTask({
-        kind: 'letter',
-        options: {},
         instruction: { system, user, fromEnd: false, maxTokens: localMaxTokens('letter') },
         tokens,
         hooks: { onDownloadProgress },
@@ -1764,57 +1689,63 @@ function messagePlain(message) {
     return '';
 }
 
-function formatTranscript(messages) {
-    const lines = [];
-
-    for (const message of messages || []) {
-        const body = messagePlain(message);
-
-        if (!body) {
-            continue;
-        }
-
-        const author = message.user?.name || (message.system_type ? 'System' : 'Someone');
-        lines.push(`[${author}]: ${body}`);
-    }
-
-    let transcript = lines.join('\n');
-
-    if (transcript.length > MAX_SUMMARY_CHARS) {
-        transcript = transcript.slice(transcript.length - MAX_SUMMARY_CHARS);
-        const cut = transcript.indexOf('\n');
-
-        if (cut > 0 && cut < 200) {
-            transcript = transcript.slice(cut + 1);
-        }
-    }
-
-    return transcript;
-}
-
 /**
- * Summarize already-decrypted messages on the device. Nothing is uploaded.
+ * Summarize already-decrypted messages on the device, as a list of points. Nothing is uploaded. A long
+ * conversation is read in parts. Only points that the conversation bears out are kept, and only those are shown
+ * while it is still writing. When there is none, the messages that matter most are quoted instead. `when` gives the
+ * time of a message in words; `onRead` says how many messages were read, of how many, and whether they are quoted.
  */
 export async function summarizeMessagesLocally(
     messages,
-    { type = 'key-points', length = 'short' } = {},
-    { onChunk, onDownloadProgress } = {},
+    { when } = {},
+    { onChunk, onRead, onDownloadProgress } = {},
 ) {
     await initAiCapabilities();
 
-    const transcript = formatTranscript(messages);
+    const lines = transcriptLines(messages, when);
 
-    if (!transcript) {
+    if (!lines.length) {
         return '';
     }
 
-    return executeTask({
-        kind: 'summarize',
-        options: { type, length },
-        instruction: summaryInstruction(transcript),
-        tokens: [],
-        hooks: { onChunk, onDownloadProgress },
-    });
+    // The models that run without a graphics chip make things up when they sum up. There the messages speak for themselves.
+    if (ai.engine !== 'gemini-nano' && !workerRunsOnGpu()) {
+        const quoted = keyLines(lines);
+        onRead?.({ messages: lines.length, of: lines.length, quoted: true });
+
+        return asList(quoted.length ? quoted : lines.slice(-3));
+    }
+
+    const { room, most, points } = summaryRoom();
+    const parts = transcriptParts(lines, room, most);
+
+    onRead?.({ messages: parts.reduce((sum, part) => sum + part.split('\n').length, 0), of: lines.length, quoted: false });
+    let found = [];
+
+    for (const part of parts) {
+        const together = (raw) => groundedPoints(asList([...found, ...groundedPoints(raw, part)]), parts.join('\n'));
+        const raw = await askModel({
+            ...summaryPrompt(ai.engine === 'gemini-nano' ? part : worthReading(part), { points: parts.length > 1 ? Math.max(2, points - 1) : points }),
+            maxTokens: localMaxTokens('summarize'),
+        }, {
+            // Whole lines only: half a point cannot be held against what was said.
+            onChunk: (chunk) => onChunk?.(asList(together(chunk.slice(0, chunk.lastIndexOf('\n') + 1)))),
+            onDownloadProgress,
+        });
+        found = together(raw);
+        onChunk?.(asList(found));
+    }
+
+    if (!found.length) {
+        const read = parts.flatMap((part) => part.split('\n'));
+        const quoted = keyLines(read);
+        onRead?.({ messages: read.length, of: lines.length, quoted: true });
+
+        return asList(quoted.length ? quoted : read.slice(-3));
+    }
+
+    // Chrome's own model leaves little out. The one that was downloaded is far smaller.
+    return asList(ai.engine === 'gemini-nano' ? found : withLeftOut(found, keyLines(lines.slice(-parts.reduce((sum, part) => sum + part.split('\n').length, 0)))));
 }
 
 /* ------------------------------------------------------------------ */

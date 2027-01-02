@@ -1,9 +1,14 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import SettingRow from '@/components/settings/SettingRow.vue';
+import SettingsSection from '@/components/settings/SettingsSection.vue';
+import SettingsWait from '@/components/settings/SettingsWait.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
 import { COUNTING, daysLabel } from '@/lib/leave';
 import { useOfficeStore } from '@/stores/office';
+import { useToast } from '@/toast';
 
 const office = useOfficeStore();
 const toast = useToast();
@@ -77,16 +82,6 @@ async function change(key, action, done) {
     }
 }
 
-function typeSummary(row) {
-    if (row.quota_days === 0) return 'Always unpaid, unless the approver pays for it';
-
-    return [
-        row.quota_days === null ? 'No limit' : `${daysLabel(row.quota_days)} a year`,
-        row.counting === 'calendar' ? 'counts weekends and holidays' : 'counts working days',
-        row.carry_days ? `up to ${daysLabel(row.carry_days)} carry over` : '',
-    ].filter(Boolean).join(' · ');
-}
-
 function openType(row = null, starter = null) {
     // Late in the year most leave was taken before SmackChat knew of it, so this year's rest is not real.
     const lateInYear = new Date().getMonth() >= 9;
@@ -125,7 +120,7 @@ function setApprover(member, id) {
 function ownQuotas(member) {
     return member.leave.quotas
         .map((row) => `${data.value.types.find((item) => item.id === row.type_id)?.name}: ${row.quota_days === null ? 'no limit' : daysLabel(row.quota_days)}`)
-        .join(' · ');
+        .join(', ');
 }
 
 function openQuotas(member) {
@@ -152,44 +147,33 @@ async function saveQuotas() {
 </script>
 
 <template>
-    <section v-if="failed" class="panel settings-card">
-        <p>{{ failed }}</p>
-        <Button label="Try again" size="small" severity="secondary" outlined @click="load()" />
-    </section>
-    <section v-else-if="!data" class="panel settings-card" aria-busy="true"><Skeleton height="8rem" /></section>
-    <template v-else>
-        <section class="panel settings-card">
-            <header class="settings-card-head">
-                <div>
-                    <h2>Leave types</h2>
-                    <p>What people can ask for, and how many paid days they get each calendar year.</p>
-                </div>
-                <Button label="Add type" icon="pi pi-plus" size="small" severity="secondary" outlined @click="openType()" />
-            </header>
-            <ul v-if="data.types.length" class="leave-list">
-                <li v-for="row in data.types" :key="row.id">
-                    <div class="setting-copy">
-                        <strong>{{ row.name }}</strong>
-                        <small>{{ typeSummary(row) }}</small>
-                    </div>
-                    <Tag v-if="!row.active" value="Off" severity="secondary" />
-                    <Button label="Edit" size="small" severity="secondary" text :aria-label="`Edit ${row.name}`" @click="openType(row)" />
-                </li>
-            </ul>
-            <div v-if="unused.length && data.types.length < 3" class="leave-starters">
-                <span class="fine">Start with</span>
-                <Button v-for="row in unused" :key="row.name" :label="row.name" size="small" severity="secondary" outlined @click="openType(null, row)" />
+    <SettingsWait v-if="!data" :failed="failed" @retry="load" />
+    <div v-else class="parts">
+        <SettingsSection title="Leave types" about="What people can ask for, and how many paid days they get each calendar year.">
+            <template #end><Button label="Add type" icon="pi pi-plus" size="small" severity="secondary" @click="openType()" /></template>
+            <div v-if="data.types.length" class="table-wrap">
+                <table class="plain-table">
+                    <thead><tr><th scope="col">Type</th><th scope="col">Paid days a year</th><th scope="col" class="wide-only">Counts</th><th scope="col" class="wide-only">Carries over</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+                    <tbody>
+                        <tr v-for="row in data.types" :key="row.id" class="opens" @click="openType(row)">
+                            <th scope="row">{{ row.name }}<small v-if="!row.active">Off</small></th>
+                            <td>{{ row.quota_days === null ? 'No limit' : row.quota_days === 0 ? 'Always unpaid' : daysLabel(row.quota_days) }}</td>
+                            <td class="wide-only">{{ row.quota_days === 0 ? '' : row.counting === 'calendar' ? 'Every day' : 'Working days' }}</td>
+                            <td class="wide-only">{{ row.carry_days ? `Up to ${daysLabel(row.carry_days)}` : '' }}</td>
+                            <td class="does"><Button icon="pi pi-pencil" size="small" severity="secondary" text :aria-label="`Edit ${row.name}`" @click.stop="openType(row)" /></td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
-        </section>
+            <div v-if="unused.length && data.types.length < 3" class="starters">
+                <span class="muted">Start with</span>
+                <Button v-for="row in unused" :key="row.name" :label="row.name" size="small" severity="secondary" @click="openType(null, row)" />
+            </div>
+        </SettingsSection>
 
-        <section class="panel settings-card">
-            <div class="setting">
-                <div class="setting-copy">
-                    <strong id="leave-default-approver">Who approves leave</strong>
-                    <small>Requests go to this person unless someone has an approver of their own below. The owner can always decide.</small>
-                </div>
+        <SettingsSection title="Approval">
+            <SettingRow label="Who approves leave" help="Requests go to this person unless someone has an approver of their own below. The owner can always decide." label-id="leave-default-approver" wide>
                 <Select
-                    class="leave-approver"
                     :model-value="data.default_approver_id"
                     :options="people"
                     option-label="name"
@@ -202,97 +186,112 @@ async function saveQuotas() {
                     aria-labelledby="leave-default-approver"
                     @update:model-value="setApprover(null, $event)"
                 />
-            </div>
-        </section>
+            </SettingRow>
+        </SettingsSection>
 
-        <section class="panel settings-card">
-            <header class="settings-card-head">
-                <div>
-                    <h2>People</h2>
-                    <p>Give someone their own approver, or a different number of days.</p>
-                </div>
-            </header>
-            <div v-if="office.members.length > 8" class="employee-tools"><InputText v-model="search" placeholder="Search people" aria-label="Search people" /></div>
-            <ul class="employee-list">
-                <li v-for="member in rows" :key="member.id">
-                    <div class="setting-copy">
-                        <strong>{{ member.name }}</strong>
-                        <small v-if="member.leave.quotas.length">{{ ownQuotas(member) }}</small>
-                    </div>
-                    <div class="leave-person-tools">
-                        <Button v-if="data.types.length" label="Quota" size="small" severity="secondary" text :aria-label="`Quota for ${member.name}`" @click="openQuotas(member)" />
-                        <Select
-                            :model-value="member.leave.approver_id"
-                            :options="people.filter((person) => person.id !== member.id)"
-                            option-label="name"
-                            option-value="id"
-                            filter
-                            show-clear
-                            :placeholder="nameOf(member.leave.effective_approver_id)"
-                            :disabled="!office.manages"
-                            :loading="busy === `approver-${member.id}`"
-                            :aria-label="`Approver for ${member.name}`"
-                            @update:model-value="setApprover(member, $event)"
-                        />
-                    </div>
-                </li>
-            </ul>
-        </section>
-    </template>
+        <SettingsSection title="People" about="Give someone their own approver, or a different number of days.">
+            <template v-if="office.members.length > 8" #end><UiSearch v-model="search" placeholder="Search people" /></template>
+            <div class="table-wrap">
+                <table class="plain-table stack people">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Approver</th><th scope="col"><span class="sr-only">Quota</span></th></tr></thead>
+                    <tbody>
+                        <tr v-for="member in rows" :key="member.id">
+                            <th scope="row">{{ member.name }}<small v-if="member.leave.quotas.length">{{ ownQuotas(member) }}</small></th>
+                            <td>
+                                <Select
+                                    :model-value="member.leave.approver_id"
+                                    :options="people.filter((person) => person.id !== member.id)"
+                                    option-label="name"
+                                    option-value="id"
+                                    filter
+                                    show-clear
+                                    fluid
+                                    :placeholder="nameOf(member.leave.effective_approver_id)"
+                                    :disabled="!office.manages"
+                                    :loading="busy === `approver-${member.id}`"
+                                    :aria-label="`Approver for ${member.name}`"
+                                    @update:model-value="setApprover(member, $event)"
+                                />
+                            </td>
+                            <td class="does"><Button v-if="data.types.length" label="Quota" size="small" severity="secondary" :aria-label="`Quota for ${member.name}`" @click="openQuotas(member)" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <UiEmpty v-if="!rows.length" icon="pi pi-users">Nobody matches that search.</UiEmpty>
+            </div>
+        </SettingsSection>
 
-    <Dialog v-model:visible="typeOpen" modal :style="{ width: '30rem' }" class="smack-dialog" :header="type.id ? `Edit ${type.name}` : 'Add a leave type'">
-        <form class="form-stack" @submit.prevent="saveType">
-            <div class="field"><label for="type-name">Name</label><InputText id="type-name" v-model="type.name" maxlength="60" placeholder="Annual leave" fluid /></div>
-            <div class="switch-row">
-                <div><strong id="type-limited">Limit the days</strong><small>{{ type.limited ? 'Days past the limit are unpaid unless the approver pays for them.' : 'Every approved day is paid.' }}</small></div>
-                <ToggleSwitch v-model="type.limited" aria-labelledby="type-limited" />
-            </div>
-            <div v-if="type.limited" class="field">
-                <label for="type-quota">Paid days a year</label>
-                <InputNumber v-model="type.quota" input-id="type-quota" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" show-buttons fluid />
-                <p class="fine">{{ type.id ? `Applies from ${data.year}. Earlier years keep what they had.` : 'Use 0 for leave that is always unpaid.' }}</p>
-            </div>
-            <div class="field">
-                <span id="type-counting" class="form-label">What counts as a day</span>
-                <SelectButton v-model="type.counting" :options="COUNTING" option-label="label" option-value="value" :allow-empty="false" aria-labelledby="type-counting" />
-                <p class="fine">{{ type.counting === 'working' ? 'Weekends and holidays inside a request are free.' : 'Weekends and holidays inside a request use up days too.' }}</p>
-            </div>
-            <template v-if="type.limited && type.quota">
+        <Dialog v-model:visible="typeOpen" modal :style="{ width: '30rem' }" class="smack-dialog" :header="type.id ? `Edit ${type.name}` : 'Add a leave type'">
+            <form class="form-stack" @submit.prevent="saveType">
+                <div class="field"><label for="type-name">Name</label><InputText id="type-name" v-model="type.name" maxlength="60" placeholder="Annual leave" fluid /></div>
                 <div class="switch-row">
-                    <div><strong id="type-carries">Carry unused days over</strong><small>They move to the next year on 1 January.</small></div>
-                    <ToggleSwitch v-model="type.carries" aria-labelledby="type-carries" />
+                    <div><strong id="type-limited">Limit the days</strong><small>{{ type.limited ? 'Days past the limit are unpaid unless the approver pays for them.' : 'Every approved day is paid.' }}</small></div>
+                    <ToggleSwitch v-model="type.limited" aria-labelledby="type-limited" />
                 </div>
-                <div v-if="type.carries" class="form-grid two">
-                    <div class="field"><label for="type-carry">At most</label><InputNumber v-model="type.carry" input-id="type-carry" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" suffix=" days" fluid /></div>
-                    <div class="field"><label for="type-first">Starting with unused days of</label><Select v-model="type.first_year" input-id="type-first" :options="years" option-label="label" option-value="value" fluid /></div>
+                <div v-if="type.limited" class="field">
+                    <label for="type-quota">Paid days a year</label>
+                    <InputNumber v-model="type.quota" input-id="type-quota" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" show-buttons fluid />
+                    <p class="fine">{{ type.id ? `Applies from ${data.year}. Earlier years keep what they had.` : 'Use 0 for leave that is always unpaid.' }}</p>
                 </div>
-                <p v-if="type.carries" class="fine">Choose the first year whose leave is all recorded in SmackChat. Days left from before that do not carry over.</p>
-            </template>
-            <div v-if="type.id" class="switch-row">
-                <div><strong id="type-active">People can ask for it</strong><small>Turned off, it keeps its history.</small></div>
-                <ToggleSwitch v-model="type.active" aria-labelledby="type-active" />
-            </div>
-            <div class="dialog-actions">
-                <Button label="Cancel" text severity="secondary" type="button" @click="typeOpen = false" />
-                <Button type="submit" :label="type.id ? 'Save' : 'Add type'" :disabled="!type.name.trim()" :loading="busy === 'type'" />
-            </div>
-        </form>
-    </Dialog>
+                <div class="field">
+                    <span id="type-counting" class="form-label">What counts as a day</span>
+                    <UiSegment v-model="type.counting" :options="COUNTING" aria-labelledby="type-counting" />
+                    <p class="fine">{{ type.counting === 'working' ? 'Weekends and holidays inside a request are free.' : 'Weekends and holidays inside a request use up days too.' }}</p>
+                </div>
+                <template v-if="type.limited && type.quota">
+                    <div class="switch-row">
+                        <div><strong id="type-carries">Carry unused days over</strong><small>They move to the next year on 1 January.</small></div>
+                        <ToggleSwitch v-model="type.carries" aria-labelledby="type-carries" />
+                    </div>
+                    <div v-if="type.carries" class="form-grid two">
+                        <div class="field"><label for="type-carry">At most</label><InputNumber v-model="type.carry" input-id="type-carry" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" suffix=" days" fluid /></div>
+                        <div class="field"><label for="type-first">Starting with unused days of</label><Select v-model="type.first_year" input-id="type-first" :options="years" option-label="label" option-value="value" fluid /></div>
+                    </div>
+                    <p v-if="type.carries" class="fine">Choose the first year whose leave is all recorded in SmackChat. Days left from before that do not carry over.</p>
+                </template>
+                <div v-if="type.id" class="switch-row">
+                    <div><strong id="type-active">People can ask for it</strong><small>Turned off, it keeps its history.</small></div>
+                    <ToggleSwitch v-model="type.active" aria-labelledby="type-active" />
+                </div>
+                <div class="dialog-actions">
+                    <Button label="Cancel" severity="secondary" type="button" @click="typeOpen = false" />
+                    <Button type="submit" :label="type.id ? 'Save' : 'Add type'" :disabled="!type.name.trim()" :loading="busy === 'type'" />
+                </div>
+            </form>
+        </Dialog>
 
-    <Dialog :visible="!!quotaPerson" modal :style="{ width: '32rem' }" class="smack-dialog" :header="`${quotaPerson?.name}'s quota`" @update:visible="quotaPerson = null">
-        <form class="form-stack" @submit.prevent="saveQuotas">
-            <p class="fine">Applies from {{ data?.year }} until you change it.</p>
-            <div v-for="row in quotas" :key="row.type.id" class="field">
-                <label :for="`quota-mode-${row.type.id}`">{{ row.type.name }} <span class="muted">· everyone gets {{ row.type.quota_days === null ? 'no limit' : daysLabel(row.type.quota_days) }}</span></label>
-                <div class="form-grid" :class="{ two: row.mode === 'days' }">
-                    <Select v-model="row.mode" :input-id="`quota-mode-${row.type.id}`" :options="quotaModes" option-label="label" option-value="value" fluid />
-                    <InputNumber v-if="row.mode === 'days'" v-model="row.days" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" suffix=" days" :aria-label="`${row.type.name} days for ${quotaPerson?.name}`" fluid />
+        <Dialog :visible="!!quotaPerson" modal :style="{ width: '32rem' }" class="smack-dialog" :header="`${quotaPerson?.name}'s quota`" @update:visible="quotaPerson = null">
+            <form class="form-stack" @submit.prevent="saveQuotas">
+                <p class="muted">Applies from {{ data?.year }} until you change it.</p>
+                <div v-for="row in quotas" :key="row.type.id" class="field">
+                    <label :for="`quota-mode-${row.type.id}`">{{ row.type.name }}</label>
+                    <div class="form-grid" :class="{ two: row.mode === 'days' }">
+                        <Select v-model="row.mode" :input-id="`quota-mode-${row.type.id}`" :options="quotaModes" option-label="label" option-value="value" fluid />
+                        <InputNumber v-if="row.mode === 'days'" v-model="row.days" :min="0" :max="366" :step="0.5" :max-fraction-digits="1" suffix=" days" :aria-label="`${row.type.name} days for ${quotaPerson?.name}`" fluid />
+                    </div>
+                    <p class="fine">Everyone gets {{ row.type.quota_days === null ? 'no limit' : daysLabel(row.type.quota_days) }}.</p>
                 </div>
-            </div>
-            <div class="dialog-actions">
-                <Button label="Cancel" text severity="secondary" type="button" @click="quotaPerson = null" />
-                <Button type="submit" label="Save" :loading="busy === 'quota'" />
-            </div>
-        </form>
-    </Dialog>
+                <div class="dialog-actions">
+                    <Button label="Cancel" severity="secondary" type="button" @click="quotaPerson = null" />
+                    <Button type="submit" label="Save" :loading="busy === 'quota'" />
+                </div>
+            </form>
+        </Dialog>
+    </div>
 </template>
+
+<style scoped>
+.starters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+}
+
+.people td:nth-child(2) { width: 240px; }
+
+@container settings (max-width: 520px) {
+    .wide-only { display: none; }
+}
+</style>

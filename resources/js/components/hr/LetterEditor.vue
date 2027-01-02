@@ -94,3 +94,62 @@ defineExpose({
 <template>
     <EditorContent :editor="editor" class="letter-box" :class="{ disabled, template }" />
 </template>
+
+<style scoped>
+/* What the editor writes has no mark of this component, so it is reached from the box around it. */
+.letter-box :deep(.letter-editor) {
+    position: relative;
+    min-height: 13rem;
+    max-height: 26rem;
+    padding: 12px 14px;
+    border: 1px solid var(--line-field);
+    border-radius: var(--radius-sm);
+    outline: none;
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--type-md);
+    line-height: 1.6;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.letter-box :deep(.letter-editor:focus) {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+}
+
+.letter-box.disabled :deep(.letter-editor) { opacity: 0.6; }
+.letter-box :deep(p) { margin: 0 0 0.85em; }
+.letter-box :deep(p:last-child) { margin-bottom: 0; }
+
+/* What still has to be said, by its name. Once it is said it reads like the rest. */
+.letter-box :deep(.letter-gap) {
+    padding: 1px 6px 2px;
+    border-radius: var(--radius-xs);
+    background: var(--warn-soft);
+    box-shadow: inset 0 0 0 1px var(--warn-line);
+    color: var(--warn-ink);
+    font-size: var(--type-base);
+    cursor: pointer;
+}
+
+.letter-box :deep(.letter-gap.filled) {
+    padding: 0;
+    border-bottom: 1px dotted var(--line-strong);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font-size: inherit;
+}
+
+.letter-box.template :deep(.letter-gap) {
+    background: var(--primary-soft);
+    box-shadow: none;
+    color: var(--primary);
+    cursor: default;
+}
+
+.letter-box :deep(.letter-gap.ProseMirror-selectednode) { outline: 2px solid var(--primary); }
+</style>

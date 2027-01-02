@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import api, { errorText } from '@/api';
+import DropZone from '@/components/employees/DropZone.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { withoutHeic } from '@/lib/heic';
 import { DOCUMENT_ACCEPT, DOCUMENT_CATEGORIES, DOCUMENT_SUPPORTED, DOCUMENT_TYPES, isPicture, MOST_AT_ONCE, nameOf } from '@/lib/documents';
 import { sizeLabel } from '@/lib/files';
@@ -25,8 +27,6 @@ const visible = defineModel('visible', { type: Boolean, default: false });
 
 const AT_ONCE = 2;
 const toast = useToast();
-const input = ref(null);
-const over = ref(false);
 const rows = ref([]);
 const problem = ref('');
 let lastKey = 0;
@@ -71,17 +71,6 @@ async function add(chosen) {
             expires_on: '', status: 'ready', progress: 0, error: '',
         }));
     }
-}
-
-function pick(event) {
-    const files = [...(event.target.files || [])];
-    event.target.value = '';
-    add(files);
-}
-
-function drop(event) {
-    over.value = false;
-    add([...(event.dataTransfer?.files || [])]);
 }
 
 const remove = (row) => { rows.value = rows.value.filter((other) => other !== row); };
@@ -146,64 +135,102 @@ const stateOf = (row) => ({
 <template>
     <Dialog v-model:visible="visible" modal :closable="!sending" :close-on-escape="!sending" :style="{ width: '44rem' }" class="smack-dialog">
         <template #header="{ headerId }">
-            <div :id="headerId" class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-upload" /></span>
-                <div><strong>Add documents</strong><small>PDF, photo, Word or Excel, up to 10 MB each.</small></div>
-            </div>
+            <div :id="headerId" class="dialog-title"><div><strong>Add documents</strong><small>PDF, photo, Word or Excel, up to 10 MB each.</small></div></div>
         </template>
 
         <div class="form-stack">
-            <input ref="input" type="file" multiple :accept="DOCUMENT_ACCEPT" aria-label="Documents" hidden @change="pick">
-            <button
-                type="button"
-                class="scan-drop"
-                :class="{ over, small: rows.length }"
-                :disabled="sending"
-                @click="input?.click()"
-                @dragover.prevent="over = true"
-                @dragleave="over = false"
-                @drop.prevent="drop"
-            >
-                <i :class="rows.length ? 'pi pi-plus' : 'pi pi-upload'" />
-                <span>
-                    <strong>{{ rows.length ? 'Add more' : 'Choose files, or drop them here' }}</strong>
-                    <small v-if="!rows.length">Several at once is fine. You name each one and say what it is.</small>
-                </span>
-            </button>
+            <DropZone :accept="DOCUMENT_ACCEPT" name="Documents" :label="rows.length ? 'Add more' : 'Choose files, or drop them here'" hint="Several at once is fine. You name each one and say what it is." :small="rows.length > 0" :disabled="sending" @files="add" />
 
-            <ul v-if="rows.length" class="upload-files" aria-label="Documents to add">
+            <ul v-if="rows.length" class="files" aria-label="Documents to add">
                 <li v-for="row in rows" :key="row.key" :class="row.status">
-                    <span class="stat-icon" :class="row.status === 'failed' ? 'rose' : 'blue'"><i :class="row.status === 'failed' ? 'pi pi-exclamation-triangle' : isPicture(row.extension) ? 'pi pi-image' : 'pi pi-file'" aria-hidden="true" /></span>
-                    <div class="upload-file-head">
-                        <strong>{{ row.file.name }}</strong>
-                        <small :role="row.status === 'failed' ? 'alert' : undefined">{{ stateOf(row) }}</small>
+                    <div class="head">
+                        <i :class="row.status === 'failed' ? 'pi pi-exclamation-triangle' : isPicture(row.extension) ? 'pi pi-image' : 'pi pi-file'" aria-hidden="true" />
+                        <span class="says"><strong>{{ row.file.name }}</strong><small :role="row.status === 'failed' ? 'alert' : undefined">{{ stateOf(row) }}</small></span>
+                        <Button icon="pi pi-times" text size="small" severity="secondary" :disabled="isSending(row)" :aria-label="`Remove ${row.file.name}`" @click="remove(row)" />
                     </div>
-                    <Button icon="pi pi-times" text rounded size="small" severity="secondary" :disabled="isSending(row)" :aria-label="`Remove ${row.file.name}`" @click="remove(row)" />
-                    <div class="upload-file-fields">
+                    <div class="three">
                         <div class="field">
                             <label :for="`document-name-${row.key}`">Name</label>
-                            <InputText :id="`document-name-${row.key}`" v-model="row.name" maxlength="120" size="small" :invalid="!row.name.trim()" :disabled="isSending(row)" fluid />
+                            <InputText :id="`document-name-${row.key}`" v-model="row.name" maxlength="120" :invalid="!row.name.trim()" :disabled="isSending(row)" fluid />
                         </div>
                         <div class="field">
-                            <label :id="`document-type-${row.key}`">Type</label>
-                            <Select v-model="row.category" :options="kinds" option-label="label" option-value="value" size="small" :disabled="isSending(row)" :aria-labelledby="`document-type-${row.key}`" fluid />
+                            <label :id="`document-type-${row.key}`">Kind</label>
+                            <Select v-model="row.category" :options="kinds" option-label="label" option-value="value" :disabled="isSending(row)" :aria-labelledby="`document-type-${row.key}`" fluid />
                         </div>
                         <div class="field">
                             <label :for="`document-expires-${row.key}`">Expires (optional)</label>
                             <DateField v-model="row.expires_on" :input-id="`document-expires-${row.key}`" :disabled="isSending(row)" />
                         </div>
                     </div>
-                    <ProgressBar v-if="row.status === 'uploading'" :value="row.progress" :show-value="false" class="upload-file-bar" :aria-label="`Uploading ${row.file.name}`" />
+                    <ProgressBar v-if="row.status === 'uploading'" :value="row.progress" :show-value="false" class="load" :aria-label="`Uploading ${row.file.name}`" />
                 </li>
             </ul>
 
-            <Message v-if="problem" severity="warn" :closable="false">{{ problem }}</Message>
+            <UiNotice v-if="problem" tone="warn" role="alert">{{ problem }}</UiNotice>
             <p v-if="waits" class="fine">Someone who approves documents looks at each one first. Until then you can open it and take it back. Once approved it is in the record.</p>
-
-            <div class="dialog-actions">
-                <Button label="Close" text severity="secondary" type="button" :disabled="sending" @click="visible = false" />
-                <Button :label="ready.length > 1 ? `Upload ${ready.length} documents` : 'Upload'" icon="pi pi-upload" :loading="sending" :disabled="!ready.length || unnamed" @click="start" />
-            </div>
         </div>
+        <template #footer>
+            <Button label="Close" severity="secondary" type="button" :disabled="sending" @click="visible = false" />
+            <Button :label="ready.length > 1 ? `Upload ${ready.length} documents` : 'Upload'" :loading="sending" :disabled="!ready.length || unnamed" @click="start" />
+        </template>
     </Dialog>
 </template>
+
+<style scoped>
+.files {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    list-style: none;
+}
+
+.files li {
+    position: relative;
+    padding: 10px 14px 14px;
+}
+
+.files li + li { border-top: 1px solid var(--line); }
+
+.head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.head > .pi { flex: none; color: var(--muted); }
+
+.says {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.says strong {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.says small { color: var(--muted); font-size: var(--type-sm); }
+.failed :is(.head > .pi, .says small) { color: var(--danger); }
+
+.three {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+}
+
+.load.p-progressbar.p-component {
+    height: 3px;
+    margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+    .three { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

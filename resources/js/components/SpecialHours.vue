@@ -1,4 +1,7 @@
 <script setup>
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiPanel from '@/components/ui/UiPanel.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { computed, reactive, ref } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { useToast } from '@/toast';
@@ -6,7 +9,7 @@ import api, { errorText } from '@/api';
 import { shortDay } from '@/lib/employees';
 import { BREAKS, expectedMinutes, nextRamadan } from '@/lib/schedule';
 import { useOfficeStore } from '@/stores/office';
-import { dateFromDay, isoDateInZone, minutesLabel, wallClockLabel } from '@/time';
+import { isoDateInZone, minutesLabel, wallClockLabel } from '@/time';
 
 /** Office hours that are different between two dates, such as shorter ones in Ramadan. */
 const props = defineProps({
@@ -31,8 +34,8 @@ const breaks = computed(() => (BREAKS.some((item) => item.value === form.break_a
 const expected = computed(() => expectedMinutes(form));
 const reachesBack = computed(() => form.starts_on && form.starts_on < today.value);
 const state = (row) => (row.ends_on < today.value
-    ? { value: 'Over', severity: 'secondary' }
-    : row.starts_on <= today.value ? { value: 'Now', severity: 'success' } : { value: 'Coming up', severity: 'info' });
+    ? { tone: 'off', says: 'Over' }
+    : row.starts_on <= today.value ? { tone: 'in', says: 'Now' } : { tone: 'primary', says: 'Coming up' });
 
 function edit(row = null) {
     editing.value = row;
@@ -65,7 +68,7 @@ function remove(row) {
         message: row.starts_on <= today.value
             ? 'Its days go back to the normal hours. Overtime and late arrivals of the days already worked change with them.'
             : 'Those days get the normal hours.',
-        rejectProps: { label: 'Keep it', severity: 'secondary', text: true },
+        rejectProps: { label: 'Keep it', severity: 'secondary' },
         acceptProps: { label: 'Remove', severity: 'danger' },
         accept: async () => {
             try {
@@ -81,33 +84,27 @@ function remove(row) {
 </script>
 
 <template>
-    <section class="panel holidays-panel">
-        <header class="card-head">
-            <div><p class="card-kicker">For a while</p><h2>Special hours</h2></div>
-            <Button v-if="canEdit" label="Add hours" icon="pi pi-plus" size="small" severity="secondary" outlined @click="edit()" />
-        </header>
-        <p class="fine">Shorter or longer office hours between two dates, such as in Ramadan or over the summer. Late arrivals, overtime and pay follow them on those days. They apply to everyone.</p>
+    <UiPanel flush title="Special hours">
+        <template v-if="canEdit" #actions><Button label="Add hours" size="small" severity="secondary" @click="edit()" /></template>
 
-        <ul v-if="schedule.special_hours.length" class="holiday-list">
-            <li v-for="row in schedule.special_hours" :key="row.id">
-                <span class="holiday-date"><strong>{{ dateFromDay(row.starts_on).getDate() }}</strong><small>{{ dateFromDay(row.starts_on).toLocaleString(undefined, { month: 'short' }) }}</small></span>
-                <span class="holiday-copy">
-                    <strong>{{ row.name }} <Tag v-bind="state(row)" /></strong>
-                    <small>{{ shortDay(row.starts_on) }} – {{ shortDay(row.ends_on) }}</small>
-                    <small>{{ wallClockLabel(row.work_start) }}–{{ wallClockLabel(row.work_end) }} · {{ minutesLabel(expectedMinutes(row)) }} a day</small>
-                </span>
-                <Button v-if="canEdit" icon="pi pi-pencil" text rounded size="small" severity="secondary" :aria-label="`Change ${row.name}`" @click="edit(row)" />
-                <Button v-if="canEdit" icon="pi pi-trash" text rounded size="small" severity="danger" :aria-label="`Remove ${row.name}`" @click="remove(row)" />
-            </li>
-        </ul>
-        <div v-else class="empty-mini">
-            <i class="pi pi-clock" />
-            <p>The normal hours apply all year.</p>
-        </div>
+        <table v-if="schedule.special_hours.length" class="plain-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Hours</th><th v-if="canEdit" scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+                <tr v-for="row in schedule.special_hours" :key="row.id">
+                    <td><span class="name">{{ row.name }}<UiState :tone="state(row).tone">{{ state(row).says }}</UiState></span><small>{{ shortDay(row.starts_on) }} to {{ shortDay(row.ends_on) }}</small></td>
+                    <td>{{ wallClockLabel(row.work_start) }} to {{ wallClockLabel(row.work_end) }}<small>{{ minutesLabel(expectedMinutes(row)) }} a day</small></td>
+                    <td v-if="canEdit" class="do">
+                        <button type="button" class="icon-btn" :aria-label="`Change ${row.name}`" @click="edit(row)"><i class="pi pi-pencil" aria-hidden="true" /></button>
+                        <button type="button" class="icon-btn" :aria-label="`Remove ${row.name}`" @click="remove(row)"><i class="pi pi-trash" aria-hidden="true" /></button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <UiEmpty v-else icon="pi pi-clock">Office hours between two dates, such as in Ramadan or over the summer. Late arrivals, overtime and pay follow them for everyone.</UiEmpty>
 
         <Dialog v-model:visible="open" modal :style="{ width: '30rem' }" class="smack-dialog" :header="editing ? `Change ${editing.name}` : 'Add special hours'">
             <form class="form-stack" @submit.prevent="save">
-                <Button v-if="!editing && ramadan" type="button" :label="`Ramadan, ${shortDay(ramadan.starts_on)} – ${shortDay(ramadan.ends_on)}`" icon="pi pi-moon" size="small" severity="secondary" outlined class="special-suggestion" @click="fillRamadan" />
+                <Button v-if="!editing && ramadan" type="button" :label="`Ramadan, ${shortDay(ramadan.starts_on)} to ${shortDay(ramadan.ends_on)}`" size="small" severity="secondary" class="suggestion" @click="fillRamadan" />
                 <div class="field">
                     <label for="special-name">Name</label>
                     <InputText id="special-name" v-model="form.name" maxlength="80" placeholder="Ramadan" fluid />
@@ -126,10 +123,27 @@ function remove(row) {
                 <p v-if="form.name === 'Ramadan'" class="fine">The dates are from the calendar. The moon can move them by a day, and you can change them here at any time.</p>
                 <p v-if="reachesBack" class="fine">Days already worked follow these hours too, so their overtime and late arrivals can change.</p>
                 <div class="dialog-actions">
-                    <Button label="Cancel" text severity="secondary" type="button" @click="open = false" />
-                    <Button type="submit" label="Save hours" icon="pi pi-check" :loading="saving" :disabled="!form.name.trim() || !form.starts_on || !form.ends_on || !expected" />
+                    <Button label="Cancel" severity="secondary" type="button" @click="open = false" />
+                    <Button type="submit" label="Save hours" :loading="saving" :disabled="!form.name.trim() || !form.starts_on || !form.ends_on || !expected" />
                 </div>
             </form>
         </Dialog>
-    </section>
+    </UiPanel>
 </template>
+
+<style scoped>
+.plain-table :is(th, td):first-child { padding-left: 16px; }
+.plain-table :is(th, td):last-child { padding-right: 8px; }
+td small { display: block; color: var(--muted); font-size: var(--type-sm); }
+
+.name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    font-weight: 500;
+}
+
+.name .state { color: var(--muted); font-weight: 400; }
+.do { text-align: right; white-space: nowrap; }
+.suggestion { justify-self: start; max-width: 100%; }
+</style>

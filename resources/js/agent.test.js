@@ -6,7 +6,6 @@ import {
     fallbackPlan,
     normalizeAgentPlan,
     parseAgentPlan,
-    replyBrief,
     resolveOpenTarget,
     routeAgentRequest,
     routeAgentSteps,
@@ -138,15 +137,6 @@ test('resolves a unique channel, person, or page', () => {
     assert.equal(resolveOpenTarget('plans', { ...office, hiddenPages: ['billing'] }), null);
     assert.equal(resolveOpenTarget('Ada', office, 'person').name, 'Ada Lovelace');
     assert.equal(resolveOpenTarget('nobody', office), null);
-});
-
-test('reply brief keeps only the recent transcript', () => {
-    const brief = replyBrief('Ask for the file', [
-        { name: 'Ada', text: 'The build failed' },
-        { name: 'Grace', text: 'I can look after lunch' },
-    ]);
-    assert.match(brief, /Ada: The build failed/);
-    assert.match(brief, /Ask for the file/);
 });
 
 test('clock actions follow the current shift', () => {

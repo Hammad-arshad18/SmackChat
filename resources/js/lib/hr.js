@@ -81,6 +81,9 @@ export const LETTER_STATUS = {
     cancelled: { label: 'Cancelled', severity: 'secondary' },
 };
 
+/** The same as the dot of a UiState. */
+export const LETTER_TONES = { pending: 'warn', issued: 'in', declined: 'danger', cancelled: 'off' };
+
 /** How far away a date is, with a colour for how soon someone has to act. */
 export function daysLeft(days) {
     if (days < 0) return { label: days === -1 ? 'Expired yesterday' : `Expired ${-days} days ago`, severity: 'danger' };

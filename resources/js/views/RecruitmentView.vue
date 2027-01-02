@@ -28,26 +28,18 @@ const reload = () => window.dispatchEvent(new CustomEvent('smack-recruitment'));
 </script>
 
 <template>
-    <div class="page asset-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Recruitment</p>
-                <h1 class="display-title">{{ sees ? 'Recruitment' : 'Your interviews' }}</h1>
-                <p class="lede">{{ sees ? 'From an open position to the day someone starts.' : 'The candidates you were asked to talk to, and what you thought of them.' }}</p>
-            </div>
-            <div v-if="manages || office.can('recruitment.setup')" class="page-tools">
-                <Button v-if="manages && current.value === 'openings'" label="New opening" icon="pi pi-plus" @click="opening = true" />
-                <template v-if="manages && current.value === 'candidates'">
-                    <Button label="Add CVs" icon="pi pi-upload" severity="secondary" outlined @click="dropping = true" />
-                    <Button label="Add candidate" icon="pi pi-plus" @click="adding = true" />
-                </template>
-                <Button v-if="office.can('recruitment.setup')" label="Set up" icon="pi pi-sliders-h" severity="secondary" outlined size="small" @click="router.push(`/w/${office.slug}/settings#recruitment`)" />
-            </div>
-        </header>
-        <SelectButton v-if="tabs.length > 1" :model-value="current.value" :options="tabs" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Part of recruitment" @update:model-value="(value) => router.push({ query: { tab: value } })" />
-        <component :is="VIEWS[current.value]" :key="current.value" />
-        <OpeningForm v-model:visible="opening" @saved="(row) => router.push(`/w/${office.slug}/recruitment/openings/${row.ref}`)" />
-        <CandidateForm v-model:visible="adding" @saved="(row) => router.push(`/w/${office.slug}/recruitment/candidates/${row.ref}`)" />
-        <CvDrop v-model:visible="dropping" @done="reload" />
-    </div>
+    <component :is="VIEWS[current.value]" :key="current.value">
+        <UiSegment v-if="tabs.length > 1" :model-value="current.value" :options="tabs" aria-label="Part of recruitment" @update:model-value="(value) => router.push({ query: { tab: value } })" />
+        <template #end>
+            <Button v-if="office.can('recruitment.setup')" label="Set up" icon="pi pi-sliders-h" severity="secondary" @click="router.push(`/w/${office.slug}/settings#recruitment`)" />
+            <Button v-if="manages && current.value === 'openings'" label="New opening" icon="pi pi-plus" @click="opening = true" />
+            <template v-if="manages && current.value === 'candidates'">
+                <Button label="Add CVs" icon="pi pi-upload" severity="secondary" @click="dropping = true" />
+                <Button label="Add candidate" icon="pi pi-plus" @click="adding = true" />
+            </template>
+        </template>
+    </component>
+    <OpeningForm v-model:visible="opening" @saved="(row) => router.push(`/w/${office.slug}/recruitment/openings/${row.ref}`)" />
+    <CandidateForm v-model:visible="adding" @saved="(row) => { reload(); router.replace({ query: { tab: 'candidates', candidate: row.ref } }); }" />
+    <CvDrop v-model:visible="dropping" @done="reload" />
 </template>

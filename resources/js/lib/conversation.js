@@ -138,6 +138,22 @@ export function createConversation({ fetch, reveal, viewerId }) {
         state.thread = { ...state.thread, parent };
     }
 
+    /**
+     * The messages of a period, for a summary: read beside what is on the screen, which stays as it is. The
+     * newest come first, and no more is asked for once there are `most`, or `stopped` says that nobody waits for it. `more` says that older ones were left out.
+     */
+    async function period(span, { most = Infinity, stopped = () => false } = {}) {
+        let messages = [];
+        let more = true;
+        while (more && messages.length < most && !stopped()) {
+            const data = await read({ ...span, peek: 1, ...(messages.length ? { before: messages[0].id } : {}) });
+            messages = [...data.messages, ...messages];
+            more = Boolean(data.has_more) && data.messages.length > 0;
+        }
+
+        return { messages, more };
+    }
+
     /** Every thread has a timeline of its own, so a slow answer cannot land in the one opened next. */
     function openThread(parent, params = {}) {
         if (state.thread?.parent.id !== parent.id) {
@@ -216,5 +232,5 @@ export function createConversation({ fetch, reveal, viewerId }) {
         readTo = 0;
     }
 
-    return { state, roots, show, sync, receive, receiveRead, openThread, closeThread, find, locked, unlock, reopen, markRead, readTo: () => readTo, onArrival, clear };
+    return { state, roots, show, sync, period, receive, receiveRead, openThread, closeThread, find, locked, unlock, reopen, markRead, readTo: () => readTo, onArrival, clear };
 }

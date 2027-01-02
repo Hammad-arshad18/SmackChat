@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { DAY_PARTS, daysLabel, leftLabel } from '@/lib/leave';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -81,7 +82,6 @@ async function send() {
     <Dialog v-model:visible="visible" modal :style="{ width: '30rem' }" class="smack-dialog">
         <template #header>
             <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-calendar-minus" /></span>
                 <div><strong>Ask for leave</strong><small v-if="approver">{{ approver.name }} decides</small></div>
             </div>
         </template>
@@ -97,7 +97,7 @@ async function send() {
             </div>
             <div v-if="oneDay" class="field">
                 <span id="leave-part" class="form-label">How much of the day</span>
-                <SelectButton v-model="form.half" :options="DAY_PARTS" option-label="label" option-value="value" :allow-empty="false" aria-labelledby="leave-part" />
+                <UiSegment v-model="form.half" :options="DAY_PARTS" aria-labelledby="leave-part" />
             </div>
             <div class="field">
                 <label for="leave-reason">Reason (optional)</label>
@@ -106,19 +106,19 @@ async function send() {
             </div>
 
             <div aria-live="polite">
-                <Message v-if="problem" severity="error" :closable="false">{{ problem }}</Message>
-                <Message v-else-if="quote && !quote.days" severity="warn" :closable="false">There is no working day in those dates.</Message>
-                <Message v-else-if="quote?.over_days" severity="warn" :closable="false">
+                <UiNotice v-if="problem" tone="danger">{{ problem }}</UiNotice>
+                <UiNotice v-else-if="quote && !quote.days" tone="warn">There is no working day in those dates.</UiNotice>
+                <UiNotice v-else-if="quote?.over_days" tone="warn">
                     <template v-if="quote.covered_days">This is {{ daysLabel(quote.days) }}, and you have {{ daysLabel(quote.covered_days) }} left. The rest is unpaid unless your approver decides otherwise.</template>
                     <template v-else>This is {{ daysLabel(quote.days) }}, and you have no paid days left. It is unpaid unless your approver decides otherwise.</template>
-                </Message>
-                <Message v-else-if="quote" severity="info" :closable="false">
+                </UiNotice>
+                <UiNotice v-else-if="quote">
                     This is {{ daysLabel(quote.days) }}<template v-if="left !== null">. You will have {{ daysLabel(left - quote.days) }} left</template>.<template v-if="oneDay && form.half"> Your approver decides whether half a day is paid.</template>
-                </Message>
+                </UiNotice>
             </div>
 
             <div class="dialog-actions">
-                <Button label="Cancel" text severity="secondary" type="button" @click="visible = false" />
+                <Button label="Cancel" severity="secondary" type="button" @click="visible = false" />
                 <Button type="submit" label="Send request" :disabled="!quote?.days" :loading="busy" />
             </div>
         </form>

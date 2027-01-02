@@ -1,0 +1,851 @@
+/*
+   What every page is made of. The components in resources/js/components/ui draw these classes: use the
+   component in a page and change the look here, so that a page written by hand stays the same.
+*/
+
+/* ---- The page. The top bar has its title, so a page begins with what can be done on it. */
+
+.page {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    overflow: auto;
+    padding: 20px var(--edge) 40px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+/* A page whose lists reach both edges: a bar on top, tables and figures below it, each with its own padding. */
+.page.flush {
+    padding: 0 0 40px;
+}
+
+.page.narrow > * {
+    max-width: 880px;
+}
+
+/* A row of what can be done: tabs and filters from the left, actions at the right. */
+.bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 14px var(--edge);
+}
+
+.bar + .bar {
+    padding-top: 0;
+}
+
+.bar-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    margin-left: auto;
+}
+
+.page:not(.flush) > .bar {
+    padding: 0 0 16px;
+}
+
+/* How many, at the end of a row of filters. */
+.count-note {
+    margin-left: auto;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+/* A field to search a list with. */
+.find {
+    position: relative;
+    display: flex;
+    flex: 0 1 230px;
+    align-items: center;
+    min-width: 150px;
+}
+
+.find > .pi {
+    position: absolute;
+    left: 10px;
+    z-index: 1;
+    color: var(--muted);
+    font-size: 14px;
+    pointer-events: none;
+}
+
+.find .p-inputtext.p-component {
+    width: 100%;
+    padding-left: 31px;
+}
+
+.find input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.section-title {
+    color: var(--ink);
+    font-size: var(--type-md);
+    font-weight: 600;
+}
+
+/* ---- A list, and the record that is open beside it (UiSplit, UiPeek). */
+
+.split {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.split-main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding-bottom: 40px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.peek {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 356px;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.peek.is-wide {
+    width: 420px;
+}
+
+.peek-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 12px 0 20px;
+}
+
+.peek-head h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.peek-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+/* A part of a side panel, with a line above it. */
+.peek-part {
+    padding: 14px 20px;
+    border-top: 1px solid var(--line);
+}
+
+.peek-part > h3 {
+    margin-bottom: 6px;
+    font-size: var(--type-base);
+}
+
+.peek-part.first {
+    padding-top: 4px;
+    border-top: 0;
+}
+
+.peek-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.peek-actions > .p-button:not(.p-button-icon-only) {
+    flex: 1;
+}
+
+/* Who or what a record is about: a face or an icon, the name, and a line under it. */
+.record-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+.record-head > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.record-head :is(h1, h2) {
+    font-size: var(--type-2xl);
+    line-height: 1.2;
+    letter-spacing: -0.028em;
+    overflow-wrap: anywhere;
+}
+
+.record-head p {
+    color: var(--muted);
+}
+
+@media (max-width: 1080px) {
+    .peek,
+    .peek.is-wide {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        width: auto;
+        border-radius: 0;
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+}
+
+/* ---- Facts: what it is called on the left, what it is on the right. */
+
+.facts {
+    margin: 0;
+}
+
+.facts > div {
+    display: flex;
+    gap: 12px;
+    padding: 7px 0;
+}
+
+.facts dt {
+    flex: none;
+    width: 116px;
+    color: var(--muted);
+}
+
+.facts dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* An amount at the end of each line, and what they come to under a line. */
+.sums > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+}
+
+.sums > .total {
+    margin-top: 4px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    font-weight: 600;
+}
+
+/* ---- A state: a dot and a word. The word always says it, so the colour is never the only sign. */
+
+.state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.state::before {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--off);
+    content: "";
+}
+
+.state.is-in::before { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
+.state.is-leave::before { background: var(--leave); }
+.state.is-warn::before { background: var(--warn); }
+.state.is-danger::before { background: var(--danger); }
+.state.is-primary::before { background: var(--primary); }
+
+.live-dot {
+    display: inline-block;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--off);
+}
+
+.live-dot.pulsing {
+    background: var(--success);
+    animation: live 2.4s ease-out infinite;
+}
+
+/* Something is going on at this moment: a light that goes out from it. */
+@keyframes live {
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent); }
+    70%, to { box-shadow: 0 0 0 7px transparent; }
+}
+
+/* ---- How far something is: numbered steps in a row (UiSteps). */
+
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.steps li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+}
+
+.steps li > span:first-child {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--faint);
+    border-radius: 50%;
+    font-size: var(--type-xs);
+    font-weight: 600;
+}
+
+.steps li > span:first-child .pi {
+    font-size: 11px;
+}
+
+.steps .is-done {
+    color: var(--text);
+}
+
+.steps .is-done > span:first-child {
+    border-color: var(--primary-fill);
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.steps .is-now {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.steps .is-now > span:first-child {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+.steps .is-stopped > span:first-child {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--canvas);
+}
+
+/* ---- Something to know before going on: a line across the page (UiNotice). */
+
+.notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-width: 0;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    line-height: 1.5;
+}
+
+.notice > .pi {
+    color: var(--muted);
+}
+
+.notice > div {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.notice .notice-end {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.notice.is-warn { border-color: var(--warn-line); background: var(--warn-soft); }
+.notice.is-warn > .pi { color: var(--warn-ink); }
+.notice.is-danger { border-color: var(--danger-line); background: var(--danger-soft); }
+.notice.is-danger > .pi { color: var(--danger-ink); }
+.notice.is-good { border-color: var(--primary-fill); background: var(--primary-soft); }
+.notice.is-good > .pi { color: var(--primary); }
+
+.page.flush > .notice,
+.split-main > .notice {
+    margin: 16px var(--edge);
+}
+
+/* ---- Figures: a tile for each, a label above it and a word below. */
+
+.stat-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    min-width: 0;
+}
+
+.page.flush > .stat-strip,
+.split-main > .stat-strip {
+    padding: 2px var(--edge) 12px;
+}
+
+.page:not(.flush) > .stat-strip {
+    margin-bottom: 16px;
+}
+
+.stat-card {
+    min-width: 0;
+    padding: 14px 18px 13px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.stat-card small,
+.stat-card .stat-note {
+    display: block;
+    color: var(--muted);
+    font-size: var(--type-base);
+}
+
+.stat-card .stat-note {
+    font-size: var(--type-sm);
+}
+
+.stat-card strong {
+    display: block;
+    margin: 2px 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 26px;
+    font-weight: 550;
+    line-height: 1.25;
+    letter-spacing: -0.035em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---- A card: a line around it, a title, and rows with a line between them (UiPanel). */
+
+.panel {
+    min-width: 0;
+    padding: 18px;
+    border-radius: 20px;
+    background: var(--surface-2);
+}
+
+/* Rows that lead somewhere: the whole row lights up. */
+.rows > :not(:first-child) {
+    border-top: 1px solid var(--line-soft);
+}
+
+.row-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    padding: 10px 16px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--motion-fast) ease;
+}
+
+.row-link:hover {
+    background: var(--hover-strong);
+}
+
+.row-link:focus-visible {
+    outline-offset: -2px;
+}
+
+.row-link.is-open {
+    background: var(--selected);
+}
+
+/* The two lines of a row: what it is, and what there is to say about it. */
+.two-lines {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+}
+
+.two-lines > strong,
+.two-lines > :first-child {
+    overflow: hidden;
+    font-weight: 500;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.two-lines > small,
+.two-lines > :nth-child(2) {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--type-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A person in a table: a face, the name, and what they do. */
+.who {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+
+button.who {
+    cursor: pointer;
+}
+
+/* An icon on a quiet square, where a face would be. */
+.mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 36%;
+    background: var(--surface-3);
+    color: var(--muted-strong);
+}
+
+/* ---- Tables that reach the edges of the page. */
+
+.table-wrap {
+    min-width: 0;
+    overflow-x: auto;
+    /* A row lights up with round corners, a little inside the sheet. */
+    padding: 0 calc(var(--edge) - 12px);
+}
+
+/* Round only where there is a ground: a line under a row would curl up at its ends. */
+:is(.p-datatable.p-component .p-datatable-tbody > tr:is(:hover, .is-open, .p-datatable-row-selected), .p-datatable-thead > tr, .plain-table thead tr, .plain-table tfoot tr, .plain-table tbody tr:hover) > :first-child {
+    border-start-start-radius: 12px;
+    border-end-start-radius: 12px;
+}
+
+:is(.p-datatable.p-component .p-datatable-tbody > tr:is(:hover, .is-open, .p-datatable-row-selected), .p-datatable-thead > tr, .plain-table thead tr, .plain-table tfoot tr, .plain-table tbody tr:hover) > :last-child {
+    border-start-end-radius: 12px;
+    border-end-end-radius: 12px;
+}
+
+/* In a dialog it stands under the other words, not inside a sheet. */
+.p-dialog .table-wrap { padding: 0; }
+
+.p-datatable.p-component :is(th, td).num,
+.num {
+    text-align: right;
+}
+
+.p-datatable.p-component th.num .p-datatable-column-header-content {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+}
+
+.p-datatable.opens .p-datatable-tbody > tr:not(.p-datatable-emptymessage) {
+    cursor: pointer;
+}
+
+/* A column that a phone has no room for: what it says is in the record. */
+@media (max-width: 700px) {
+    .p-datatable.p-component :is(th, td).wide-only {
+        display: none;
+    }
+}
+
+/* The same table by hand, for rows that PrimeVue's DataTable is too much for. */
+.plain-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.plain-table :is(th, td) {
+    height: 40px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--line-soft);
+    font-weight: 400;
+    text-align: left;
+}
+
+.plain-table thead th {
+    height: 34px;
+    border-bottom: 0;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--type-sm);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.plain-table tbody tr:last-child > * { border-bottom-color: transparent; }
+
+.plain-table tbody tr:hover > * {
+    background: var(--hover);
+}
+
+.plain-table tfoot :is(th, td) {
+    background: var(--surface-2);
+    font-weight: 600;
+}
+
+.plain-table .num {
+    text-align: right;
+}
+
+/* ---- A button of the shift, which stands on pine: the quiet one is glass, the one that is meant is lit. */
+
+.punch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--pine-line);
+    color: var(--pine-ink);
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--motion-fast) ease, scale var(--motion-fast) var(--curve-out);
+}
+
+.punch:hover { background: var(--pine-strong); }
+.punch:active { scale: 0.96; }
+.punch:focus-visible { outline-color: var(--lumen); }
+.punch:disabled { cursor: default; opacity: 0.75; }
+
+.punch.main {
+    background: var(--lumen);
+    color: var(--on-lumen);
+}
+
+.punch.main:hover { background: var(--lumen-strong); }
+
+/* ---- Nothing here yet. */
+
+.empty-mini {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    color: var(--muted);
+}
+
+.empty-mini .pi {
+    color: var(--faint);
+}
+
+.empty-state {
+    display: grid;
+    grid-column: 1 / -1;
+    justify-items: center;
+    gap: 6px;
+    padding: 72px 24px;
+    color: var(--muted);
+    text-align: center;
+}
+
+/* Its icon stands in a small light of its own. */
+.empty-state > .pi {
+    margin-bottom: 10px;
+    color: var(--primary);
+    font-size: 24px;
+    filter: drop-shadow(0 0 14px var(--glow-1)) drop-shadow(0 0 28px var(--glow-1));
+}
+
+.empty-state h2 {
+    font-size: var(--type-xl);
+    letter-spacing: -0.022em;
+}
+
+.empty-state p {
+    max-width: 26rem;
+    line-height: 1.5;
+}
+
+.empty-state .p-button {
+    margin-top: 8px;
+}
+
+/* ---- Words. */
+
+.muted {
+    color: var(--muted);
+}
+
+.fine {
+    color: var(--muted);
+    font-size: var(--type-sm);
+    line-height: 1.5;
+}
+
+.danger-text {
+    color: var(--danger);
+}
+
+.warn-text {
+    color: var(--warn);
+}
+
+.text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.text-link:hover {
+    color: var(--primary-strong);
+}
+
+.text-link .pi {
+    font-size: 14px;
+}
+
+.code {
+    font-family: var(--mono);
+    font-size: var(--type-sm);
+}
+
+.icon-btn {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.icon-btn:hover,
+.icon-btn[aria-pressed="true"] {
+    background: var(--hover-strong);
+    color: var(--ink);
+}
+
+.icon-btn.tiny {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+}
+
+.icon-btn.tiny .pi {
+    font-size: 14px;
+}
+
+.unread-count {
+    flex: none;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: var(--type-xs);
+    font-weight: 600;
+    line-height: 19px;
+    text-align: center;
+}
+
+.presence-avatar {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+}
+
+.presence-avatar.online::after {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 2px var(--under, var(--surface));
+    content: "";
+}
+
+@media (max-width: 700px) {
+    .page {
+        padding-top: 16px;
+    }
+
+    .stat-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stat-card {
+        padding-inline: 14px;
+    }
+
+    .bar {
+        padding-block: 12px;
+    }
+
+    .facts dt {
+        width: 104px;
+    }
+}
+
+@media (pointer: coarse) {
+    .icon-btn {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .row-link {
+        min-height: 44px;
+    }
+}

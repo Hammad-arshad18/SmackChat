@@ -43,7 +43,8 @@ class LeaveController extends ApiController
             ]),
             'balances' => $this->balances->summary($workspace, $user, $year),
             'approver' => $approver ? ['id' => $approver->id, 'name' => $approver->name] : null,
-            'mine' => $this->list($request, $year, fn ($query) => $query->where('user_id', $user->id)),
+            // This year's, and whatever is still to come: leave asked for in December is often for January.
+            'mine' => $this->list($request, $year, fn ($query) => $query->where('user_id', $user->id), $year === $thisYear),
             'to_decide' => $this->leave->waitingFor($workspace, $user)->load(['user', 'type.quotas'])->map(fn (LeaveRequest $item) => $this->present($request, $item)),
             // Everyone's for the owner and admins. An approver gets the people they decide for.
             'all' => $this->list($request, $year, $this->membership($request)->managesOffice()
@@ -140,13 +141,13 @@ class LeaveController extends ApiController
         return [LeaveType::query()->with('quotas')->findOrFail($data['leave_type_id']), $start, $end, $data['half'] ?? null];
     }
 
-    /** Requests that touch the year, newest first. */
-    private function list(Request $request, int $year, ?\Closure $scope = null)
+    /** Requests that touch the year, newest first. With `$later` those of the next years too. */
+    private function list(Request $request, int $year, ?\Closure $scope = null, bool $later = false)
     {
         return LeaveRequest::query()
             ->with(['type.quotas', 'user', 'decider:id,name', 'days'])
             ->where('workspace_id', $this->workspace($request)->id)
-            ->whereDate('start_date', '<=', $year.'-12-31')
+            ->unless($later, fn ($query) => $query->whereDate('start_date', '<=', $year.'-12-31'))
             ->whereDate('end_date', '>=', $year.'-01-01')
             ->when($scope, $scope)
             ->orderByDesc('start_date')

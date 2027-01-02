@@ -3,8 +3,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
-import DateField from '@/components/DateField.vue';
-import PersonAvatar from '@/components/PersonAvatar.vue';
+import DayLine from '@/components/attendance/DayLine.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiNotice from '@/components/ui/UiNotice.vue';
+import UiPick from '@/components/ui/UiPick.vue';
+import UiState from '@/components/ui/UiState.vue';
+import { dayState } from '@/lib/attendance';
 import { periodDates, periodOf, PERIODS, yearAfter } from '@/lib/periods';
 import { useOfficeStore } from '@/stores/office';
 import { formatClock, formatDay, isoDateInZone, minutesLabel } from '@/time';
@@ -17,7 +22,8 @@ const props = defineProps({
     peopleReady: { type: Boolean, default: false },
     /** Without it someone sees only their own days, and there is no one to choose. */
     seesEveryone: { type: Boolean, default: false },
-    dayState: { type: Function, required: true },
+    /** The day that is open beside it. */
+    chosen: { type: Number, default: null },
 });
 const emit = defineEmits(['inspect']);
 const route = useRoute();
@@ -26,7 +32,7 @@ const office = useOfficeStore();
 const toast = useToast();
 
 const statuses = [
-    { label: 'All statuses', value: null },
+    { label: 'Any', value: null },
     { label: 'Open', value: 'open' },
     { label: 'On break', value: 'on_break' },
     { label: 'Complete', value: 'completed' },
@@ -185,17 +191,9 @@ defineExpose({ reload: () => load({ quiet: true }), params, ready });
 </script>
 
 <template>
-    <section class="panel ledger-panel">
-        <header class="ledger-tools">
-            <SelectButton
-                v-if="seesEveryone"
-                v-model="filter.view"
-                :options="views"
-                option-label="label"
-                option-value="value"
-                :allow-empty="false"
-                aria-label="How the ledger is shown"
-            />
+    <div class="ledger">
+        <UiBar class="filters">
+            <UiSegment v-if="seesEveryone" v-model="filter.view" :options="views" aria-label="How the ledger is shown" />
             <MultiSelect
                 v-if="seesEveryone"
                 v-model="filter.people"
@@ -208,149 +206,126 @@ defineExpose({ reload: () => load({ quiet: true }), params, ready });
                 selected-items-label="{0} people"
                 placeholder="Everyone"
                 aria-label="People"
-                class="ledger-people"
+                class="people"
             >
                 <template #option="{ option }">
-                    <div class="select-person">
-                        <PersonAvatar :person="option" />
-                        <span>{{ option.name }}<small v-if="option.former"> · former</small></span>
-                    </div>
+                    <div class="select-person"><PersonAvatar :person="option" /><span>{{ option.name }}<small v-if="option.former">Former teammate</small></span></div>
                 </template>
             </MultiSelect>
-            <Select
-                :model-value="period"
-                :options="PERIODS"
-                option-label="label"
-                option-value="value"
-                aria-label="Dates"
-                @update:model-value="choosePeriod"
-            />
+            <UiPick :model-value="period" label="Dates" :options="PERIODS" none="month" @update:model-value="choosePeriod" />
             <template v-if="period === 'custom'">
-                <DateField v-model="filter.from" input-id="ledger-from" required aria-label="From" class="ledger-date" />
-                <DateField v-model="filter.to" input-id="ledger-to" required aria-label="To" class="ledger-date" />
+                <DateField v-model="filter.from" input-id="ledger-from" required aria-label="From" class="date" />
+                <DateField v-model="filter.to" input-id="ledger-to" required aria-label="To" class="date" />
             </template>
-            <Select v-model="filter.status" :options="statuses" option-label="label" option-value="value" aria-label="Status" placeholder="All statuses" />
-            <Button v-if="filtered" label="Clear" icon="pi pi-filter-slash" text size="small" severity="secondary" @click="clearFilters" />
-        </header>
-        <p v-if="problem" class="ledger-problem" role="alert">{{ problem }}</p>
-        <p v-else class="ledger-range">{{ formatDay(filter.from) }} – {{ formatDay(filter.to) }}</p>
+            <UiPick v-model="filter.status" label="Status" :options="statuses" />
+            <Button v-if="filtered" label="Clear" severity="secondary" @click="clearFilters" />
+            <span v-if="!problem" class="count-note">{{ formatDay(filter.from) }} to {{ formatDay(filter.to) }}</span>
+        </UiBar>
+        <div v-if="problem" class="problem"><UiNotice tone="danger" role="alert">{{ problem }}</UiNotice></div>
 
-        <DataTable
-            v-if="filter.view === 'days'"
-            :value="rows"
-            :loading="loading"
-            lazy
-            paginator
-            :rows="page.size"
-            :first="(page.number - 1) * page.size"
-            :total-records="total"
-            :rows-per-page-options="[10, 25, 50, 100]"
-            paginator-template="RowsPerPageDropdown CurrentPageReport FirstPageLink PrevPageLink NextPageLink LastPageLink"
-            current-page-report-template="{first}–{last} of {totalRecords}"
-            data-key="id"
-            striped-rows
-            removable-sort
-            :sort-field="page.sort"
-            :sort-order="page.order"
-            :default-sort-order="-1"
-            scrollable
-            class="attendance-table"
-            @page="onPage"
-            @sort="onSort"
-        >
-            <Column field="person" header="Person" :sortable="seesEveryone">
-                <template #body="{ data }">
-                    <div class="table-person">
-                        <PersonAvatar :person="memberOf(data.user_id)" :name="data.user_name" />
-                        <span><strong>{{ data.user_name }}</strong><small>{{ data.user_email }}</small></span>
-                    </div>
+        <div class="table-wrap">
+            <DataTable
+                v-if="filter.view === 'days'"
+                :value="rows"
+                :loading="loading"
+                lazy
+                paginator
+                :always-show-paginator="total > 10"
+                :rows="page.size"
+                :first="(page.number - 1) * page.size"
+                :total-records="total"
+                :rows-per-page-options="[10, 25, 50, 100]"
+                paginator-template="RowsPerPageDropdown CurrentPageReport FirstPageLink PrevPageLink NextPageLink LastPageLink"
+                current-page-report-template="{first} to {last} of {totalRecords}"
+                data-key="id"
+                removable-sort
+                :sort-field="page.sort"
+                :sort-order="page.order"
+                :default-sort-order="-1"
+                :row-class="(row) => ({ 'is-open': row.id === chosen })"
+                class="opens"
+                @page="onPage"
+                @sort="onSort"
+                @row-click="emit('inspect', $event.data)"
+            >
+                <Column field="person" header="Name" :sortable="seesEveryone">
+                    <template #body="{ data }">
+                        <button type="button" class="who" :aria-label="`${data.user_name}, ${formatDay(data.work_date)}`" @click.stop="emit('inspect', data)">
+                            <PersonAvatar :person="memberOf(data.user_id)" :name="data.user_name" /><span class="two-lines"><strong>{{ data.user_name }}</strong><small>{{ data.user_email }}</small></span>
+                        </button>
+                    </template>
+                </Column>
+                <Column field="date" header="Date" sortable><template #body="{ data }">{{ formatDay(data.work_date) }}</template></Column>
+                <Column header="In" class="num ends" header-class="num ends"><template #body="{ data }">{{ formatClock(data.check_in_at) }}</template></Column>
+                <Column header="" class="day-column"><template #body="{ data }"><DayLine v-if="data.check_in_at" :row="data" :start="office.workspace.work_start" :end="office.workspace.work_end" :zone="office.workspace.timezone" /></template></Column>
+                <Column header="Out" class="ends" header-class="ends"><template #body="{ data }">{{ data.check_out_at ? formatClock(data.check_out_at) : ['open', 'on_break'].includes(data.status) ? 'Still in' : '' }}</template></Column>
+                <Column field="worked" header="Worked" sortable class="num" header-class="num"><template #body="{ data }"><strong :class="{ 'warn-text': data.short_minutes }" :title="data.short_minutes ? `${minutesLabel(data.short_minutes)} less than a full day` : undefined">{{ data.counted_label }}</strong></template></Column>
+                <Column field="overtime" header="Overtime" sortable class="num" header-class="num"><template #body="{ data }"><span :class="{ muted: !data.overtime_minutes }">{{ data.overtime_minutes > 0 ? data.overtime_label : '0' }}</span></template></Column>
+                <Column header="Breaks" class="num" header-class="num"><template #body="{ data }">{{ data.break_label }}</template></Column>
+                <Column header="Status"><template #body="{ data }"><UiState :tone="dayState(data).tone">{{ dayState(data).label }}</UiState></template></Column>
+                <template #empty>
+                    <UiEmpty v-if="!loading" kind="state" icon="pi pi-calendar" :title="failed ? 'The ledger did not load' : 'No days match these filters'">
+                        <template #action><Button v-if="failed" label="Try again" icon="pi pi-refresh" severity="secondary" @click="load()" /></template>
+                    </UiEmpty>
                 </template>
-            </Column>
-            <Column field="date" header="Date" sortable>
-                <template #body="{ data }">{{ formatDay(data.work_date) }}</template>
-            </Column>
-            <Column header="In">
-                <template #body="{ data }">{{ data.check_in_at ? formatClock(data.check_in_at) : '—' }}</template>
-            </Column>
-            <Column header="Out">
-                <template #body="{ data }">{{ data.check_out_at ? formatClock(data.check_out_at) : '—' }}</template>
-            </Column>
-            <Column field="worked" header="Worked" sortable>
-                <template #body="{ data }"><strong>{{ data.counted_label }}</strong></template>
-            </Column>
-            <Column field="overtime" header="Overtime" sortable>
-                <template #body="{ data }">
-                    <Tag v-if="data.overtime_minutes > 0" :value="data.overtime_label" severity="warn" />
-                    <span v-else>0m</span>
-                </template>
-            </Column>
-            <Column header="Breaks">
-                <template #body="{ data }">{{ data.break_label }}</template>
-            </Column>
-            <Column header="Status">
-                <template #body="{ data }"><Tag :value="dayState(data).label" :severity="dayState(data).severity" /></template>
-            </Column>
-            <Column header="">
-                <template #body="{ data }">
-                    <Button icon="pi pi-arrow-up-right" text rounded size="small" aria-label="Shift details" @click="emit('inspect', data)" />
-                </template>
-            </Column>
-            <template #empty>
-                <div class="table-empty">
-                    <i class="pi pi-calendar" />
-                    <p>{{ failed ? 'The ledger did not load.' : 'No days match these filters.' }}</p>
-                    <Button v-if="failed" label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load()" />
-                </div>
-            </template>
-        </DataTable>
+            </DataTable>
 
-        <DataTable
-            v-else
-            :value="summary"
-            :loading="loading"
-            :paginator="summary.length > 25"
-            :rows="25"
-            :rows-per-page-options="[25, 50, 100]"
-            data-key="user_id"
-            striped-rows
-            removable-sort
-            scrollable
-            class="attendance-table"
-        >
-            <Column field="user_name" header="Person" sortable>
-                <template #body="{ data }">
-                    <div class="table-person">
-                        <PersonAvatar :person="memberOf(data.user_id)" :name="data.user_name" />
-                        <span><strong>{{ data.user_name }}</strong><small>{{ data.user_email }}</small></span>
-                    </div>
+            <DataTable
+                v-else
+                :value="summary"
+                :loading="loading"
+                :paginator="summary.length > 25"
+                :rows="25"
+                :rows-per-page-options="[25, 50, 100]"
+                data-key="user_id"
+                removable-sort
+                class="opens"
+                @row-click="openPerson($event.data)"
+            >
+                <Column field="user_name" header="Name" sortable>
+                    <template #body="{ data }">
+                        <button type="button" class="who" :aria-label="`Days of ${data.user_name}`" @click.stop="openPerson(data)">
+                            <PersonAvatar :person="memberOf(data.user_id)" :name="data.user_name" /><span class="two-lines"><strong>{{ data.user_name }}</strong><small>{{ data.user_email }}</small></span>
+                        </button>
+                    </template>
+                </Column>
+                <Column field="days" header="Days" sortable class="num" header-class="num" />
+                <Column field="worked" header="Worked" sortable class="num" header-class="num"><template #body="{ data }"><strong>{{ minutesLabel(data.worked) }}</strong></template></Column>
+                <Column field="overtime" header="Overtime" sortable class="num" header-class="num"><template #body="{ data }"><span :class="{ muted: !data.overtime }">{{ data.overtime > 0 ? minutesLabel(data.overtime) : '0' }}</span></template></Column>
+                <Column field="breaks" header="Breaks" sortable class="num" header-class="num"><template #body="{ data }">{{ minutesLabel(data.breaks) }}</template></Column>
+                <Column field="leave" header="Leave days" sortable class="num" header-class="num" />
+                <template #empty>
+                    <UiEmpty v-if="!loading" kind="state" icon="pi pi-users" :title="failed ? 'The ledger did not load' : 'No one matches these filters'">
+                        <template #action><Button v-if="failed" label="Try again" icon="pi pi-refresh" severity="secondary" @click="load()" /></template>
+                    </UiEmpty>
                 </template>
-            </Column>
-            <Column field="days" header="Days" sortable />
-            <Column field="worked" header="Worked" sortable>
-                <template #body="{ data }"><strong>{{ minutesLabel(data.worked) }}</strong></template>
-            </Column>
-            <Column field="overtime" header="Overtime" sortable>
-                <template #body="{ data }">
-                    <Tag v-if="data.overtime > 0" :value="minutesLabel(data.overtime)" severity="warn" />
-                    <span v-else>0m</span>
-                </template>
-            </Column>
-            <Column field="breaks" header="Breaks" sortable>
-                <template #body="{ data }">{{ minutesLabel(data.breaks) }}</template>
-            </Column>
-            <Column field="leave" header="Leave days" sortable />
-            <Column header="">
-                <template #body="{ data }">
-                    <Button icon="pi pi-list" text rounded size="small" :aria-label="`Days of ${data.user_name}`" v-tooltip.left="'See the days'" @click="openPerson(data)" />
-                </template>
-            </Column>
-            <template #empty>
-                <div class="table-empty">
-                    <i class="pi pi-users" />
-                    <p>{{ failed ? 'The ledger did not load.' : 'No one matches these filters.' }}</p>
-                    <Button v-if="failed" label="Try again" icon="pi pi-refresh" size="small" severity="secondary" @click="load()" />
-                </div>
-            </template>
-        </DataTable>
-    </section>
+            </DataTable>
+        </div>
+    </div>
 </template>
+
+<style scoped>
+.filters { padding-top: 0; }
+.people { width: 200px; }
+.date { width: 150px; }
+.problem { padding: 0 var(--edge) 14px; }
+.ledger :deep(td) { white-space: nowrap; }
+.ledger :deep(.day-column) { width: 16%; }
+.ledger .table-wrap { container-type: inline-size; }
+.who { min-width: 150px; }
+strong { font-weight: 600; }
+
+/* With a day open beside it there is room for the names or for the lines. */
+@container (max-width: 940px) {
+    .ledger :deep(.day-column) { display: none; }
+}
+
+@container (max-width: 640px) {
+    .ledger :deep(.ends) { display: none; }
+}
+
+@media (max-width: 700px) {
+    .people,
+    .date { flex: 1 1 140px; width: auto; }
+}
+</style>

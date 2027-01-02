@@ -1,19 +1,21 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { errorText } from '@/api';
 import FeedEditor from '@/components/feed/FeedEditor.vue';
-import FeedPicture from '@/components/feed/FeedPicture.vue';
+import PostFiles from '@/components/feed/PostFiles.vue';
 import ScheduleTime from '@/components/feed/ScheduleTime.vue';
 import MessageBody from '@/components/MessageBody.vue';
-import { openFiles } from '@/feedFiles';
+import UiNotice from '@/components/ui/UiNotice.vue';
 import { scheduleLabel } from '@/lib/feed';
 import { useFeedStore } from '@/stores/feed';
 import { useOfficeStore } from '@/stores/office';
+import { useUiStore } from '@/stores/ui';
 import { useToast } from '@/toast';
 
-/** The person's own posts that wait for their time. Nobody else sees them before that. */
+/** The person's own posts that wait for their time: a line above the feed, and a dialog with all of them. Nobody else sees them before that. */
 const office = useOfficeStore();
+const ui = useUiStore();
 const feed = useFeedStore();
 const toast = useToast();
 const confirm = useConfirm();
@@ -24,20 +26,21 @@ const editing = ref(0);
 const draft = ref(null);
 const timePop = ref(null);
 const timeFor = ref(null);
+/** Escape closes the times first, and not the dialog under them. */
+const timeOpen = ref(false);
 
 const count = computed(() => feed.scheduledCount);
-const next = computed(() => feed.scheduled?.find((post) => !post.late));
 const canPost = computed(() => office.workspace.feed.can_post);
-const pictures = (post) => post.files.filter((file) => file.kind === 'image');
-const papers = (post) => post.files.filter((file) => file.kind !== 'image');
 
 async function load() {
     failed.value = !await feed.loadScheduled();
 }
-function toggle() {
-    open.value = !open.value;
-    if (open.value) load();
+function show() {
+    open.value = true;
+    load();
 }
+// The last one was posted or deleted.
+watch(count, (left) => { if (!left) open.value = false; });
 async function run(post, work) {
     if (busy.value) return;
     busy.value = post.id;
@@ -83,8 +86,7 @@ function remove(post) {
     confirm.require({
         header: 'Delete this scheduled post?',
         message: 'It will not be posted, and its pictures and documents are deleted. This cannot be undone.',
-        icon: 'pi pi-trash',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Delete', severity: 'danger' },
         accept: () => run(post, () => feed.unschedule(post)),
     });
@@ -92,57 +94,90 @@ function remove(post) {
 </script>
 
 <template>
-    <section v-if="count" class="feed-scheduled" aria-label="Your scheduled posts">
-        <button type="button" class="feed-scheduled-head" :aria-expanded="open" @click="toggle">
-            <span class="feed-scheduled-mark" aria-hidden="true"><i class="pi pi-clock" /></span>
-            <span class="feed-scheduled-title">
-                <strong>{{ count === 1 ? '1 scheduled post' : `${count} scheduled posts` }}</strong>
-                <small>{{ open && next ? `Next · ${scheduleLabel(next.scheduled_for)}` : 'Only you see them until they are posted' }}</small>
-            </span>
-            <i class="pi" :class="open ? 'pi-chevron-up' : 'pi-chevron-down'" aria-hidden="true" />
-        </button>
+    <UiNotice v-if="count" icon="pi pi-clock">
+        <strong>{{ count === 1 ? '1 scheduled post' : `${count} scheduled posts` }}</strong>, which only you see until {{ count === 1 ? 'it is' : 'they are' }} posted.
+        <template #end><Button label="View" size="small" severity="secondary" aria-haspopup="dialog" @click="show" /></template>
+    </UiNotice>
 
-        <template v-if="open">
-            <p v-if="failed" class="feed-scheduled-empty">The list did not load. <button type="button" class="feed-scheduled-link" @click="load">Try again</button></p>
-            <div v-else-if="!feed.scheduled" class="feed-ghost flat" aria-hidden="true"><span /><span /></div>
-            <ul v-else class="feed-scheduled-list">
-                <li v-for="post in feed.scheduled" :key="post.id" class="feed-scheduled-item" :class="{ late: post.late, busy: busy === post.id }">
-                    <p class="feed-scheduled-when">
-                        <i class="pi" :class="post.late ? 'pi-exclamation-circle' : 'pi-clock'" aria-hidden="true" />
-                        <time :datetime="post.scheduled_for">{{ scheduleLabel(post.scheduled_for) }}</time>
-                        <span v-if="post.late">It was not posted at its time. Post it now, or choose another time.</span>
-                    </p>
+    <Dialog v-model:visible="open" modal header="Scheduled posts" :close-on-escape="!timeOpen && !editing && !ui.mediaPreview" :style="{ width: '600px' }">
+        <UiNotice v-if="failed" tone="danger" role="alert">The list did not load.<template #end><Button label="Try again" size="small" severity="secondary" @click="load" /></template></UiNotice>
+        <Skeleton v-else-if="!feed.scheduled" height="120px" />
+        <ul v-else>
+            <li v-for="post in feed.scheduled" :key="post.id" :class="{ busy: busy === post.id }">
+                <p class="when">
+                    <i class="pi" :class="post.late ? 'pi-exclamation-circle' : 'pi-clock'" aria-hidden="true" />
+                    <time :datetime="post.scheduled_for">{{ scheduleLabel(post.scheduled_for) }}</time>
+                </p>
+                <UiNotice v-if="post.late" tone="warn">It was not posted at its time. Post it now, or choose another time.</UiNotice>
 
-                    <form v-if="editing === post.id" class="feed-scheduled-edit" @submit.prevent="saveEdit(post)">
-                        <FeedEditor v-model="draft" open label="Your scheduled post" placeholder="Say something about it" />
-                        <div class="dialog-actions">
-                            <Button label="Cancel" type="button" size="small" text severity="secondary" @click="editing = 0" />
-                            <Button label="Save" type="submit" size="small" :loading="busy === post.id" />
-                        </div>
-                    </form>
-                    <div v-else-if="post.document" class="feed-body feed-scheduled-body"><MessageBody :node="post.document" /></div>
-
-                    <div v-if="post.files.length" class="feed-scheduled-files">
-                        <button v-for="(file, index) in pictures(post)" :key="file.ref" type="button" class="feed-scheduled-picture" :aria-label="`Open ${file.name}`" @click="openFiles(office.slug, pictures(post), index)">
-                            <FeedPicture :file="file" :slug="office.slug" />
-                        </button>
-                        <button v-for="file in papers(post)" :key="file.ref" type="button" class="feed-scheduled-paper" @click="openFiles(office.slug, [file], 0)">
-                            <i class="pi pi-file" aria-hidden="true" /> {{ file.name }}
-                        </button>
+                <form v-if="editing === post.id" class="form-stack" @submit.prevent="saveEdit(post)">
+                    <FeedEditor v-model="draft" open label="Your scheduled post" placeholder="Say something about it" />
+                    <div class="dialog-actions">
+                        <Button label="Cancel" type="button" severity="secondary" @click="editing = 0" />
+                        <Button label="Save" type="submit" :loading="busy === post.id" />
                     </div>
+                </form>
+                <div v-else-if="post.document" class="feed-body"><MessageBody :node="post.document" /></div>
 
-                    <div v-if="editing !== post.id" class="feed-scheduled-actions">
-                        <button v-if="canPost" type="button" :disabled="!!busy" @click="postNow(post)"><i class="pi pi-arrow-up" aria-hidden="true" /> Post now</button>
-                        <button v-if="canPost" type="button" :disabled="!!busy" aria-haspopup="dialog" @click="(event) => askTime(event, post)"><i class="pi pi-calendar" aria-hidden="true" /> Change time</button>
-                        <button v-if="canPost" type="button" :disabled="!!busy" @click="startEdit(post)"><i class="pi pi-pencil" aria-hidden="true" /> {{ post.document ? 'Edit' : 'Add words' }}</button>
-                        <button type="button" class="danger" :disabled="!!busy" @click="remove(post)"><i class="pi pi-trash" aria-hidden="true" /> Delete</button>
-                    </div>
-                </li>
-            </ul>
-        </template>
+                <PostFiles v-if="post.files.length" :files="post.files" :slug="office.slug" />
 
-        <Popover ref="timePop">
+                <div v-if="editing !== post.id" class="does">
+                    <template v-if="canPost">
+                        <Button label="Post now" size="small" severity="secondary" :disabled="!!busy" @click="postNow(post)" />
+                        <Button label="Change time" size="small" severity="secondary" :disabled="!!busy" aria-haspopup="dialog" @click="(event) => askTime(event, post)" />
+                        <Button :label="post.document ? 'Edit' : 'Add words'" size="small" severity="secondary" :disabled="!!busy" @click="startEdit(post)" />
+                    </template>
+                    <Button icon="pi pi-trash" text size="small" severity="secondary" aria-label="Delete" title="Delete" :disabled="!!busy" @click="remove(post)" />
+                </div>
+            </li>
+        </ul>
+        <Popover ref="timePop" @show="timeOpen = true" @hide="timeOpen = false">
             <ScheduleTime :at="timeFor && !timeFor.late ? new Date(timeFor.scheduled_for) : null" @pick="setTime" />
         </Popover>
-    </section>
+    </Dialog>
 </template>
+
+<style scoped>
+ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+    transition: opacity var(--motion-fast) ease;
+}
+
+li:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+li:last-child { padding-bottom: 0; }
+li.busy { opacity: 0.55; }
+
+.when {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.when .pi {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.does {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+</style>

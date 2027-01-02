@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { ai, initAiCapabilities, isDownloadRequired, prepareModel, rewriteDraftLocally, writeDraftLocally } from '@/ai';
+import { factsAbout, knownNames } from '@/aiFacts';
 import api, { errorText } from '@/api';
 import { ASSISTANT } from '@/lib/assistant';
 import { POST_AI_ACTIONS, POST_AI_IDEAS } from '@/lib/feed';
@@ -26,6 +27,8 @@ const wish = ref('');
 const busy = ref('');
 const problem = ref('');
 const changed = ref(false);
+/** Figures, links or names that were in the text and are not any more. */
+const lost = ref([]);
 const needsDownload = ref(null);
 
 const company = computed(() => office.workspace.assistant?.enabled);
@@ -70,8 +73,8 @@ async function onDevice(action) {
     }
 
     return action === 'write'
-        ? writeDraftLocally(wish.value.trim(), { tone: 'neutral', length: 'medium' })
-        : rewriteDraftLocally(props.text, { tone: 'as-is', length: 'as-is', action: 'rewrite', ...POST_AI_ACTIONS.find((row) => row.value === action).device });
+        ? writeDraftLocally(wish.value.trim(), { kind: 'post', current: props.text, about: await factsAbout(wish.value), names: knownNames() })
+        : rewriteDraftLocally(props.text, { tone: 'as-is', length: 'as-is', action: 'rewrite', names: knownNames(), ...POST_AI_ACTIONS.find((row) => row.value === action).device }, { onLost: (words) => { lost.value = words; } });
 }
 async function withCompany(action) {
     const { data } = await api.post(feed.path('/assist'), { action, text: props.text || null, wish: (action === 'write' && wish.value.trim()) || null }, { timeout: 90000 });
@@ -82,6 +85,7 @@ async function run(action) {
     if (busy.value || (action === 'write' && !wish.value.trim())) return;
     busy.value = action;
     problem.value = '';
+    lost.value = [];
     needsDownload.value = null;
     try {
         const text = await (engine.value === 'device' ? onDevice(action) : withCompany(action));
@@ -146,7 +150,7 @@ defineExpose({ available: computed(() => engines.value.length > 0), focus: () =>
         </div>
         <p v-if="problem" class="feed-ai-note bad" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" /> <span>{{ problem }}</span></p>
         <div v-if="changed && !busy" class="feed-ai-note new" role="status">
-            <span><i class="pi pi-check" aria-hidden="true" /> The text is new. Read it before you post.</span>
+            <span><i class="pi pi-check" aria-hidden="true" /> {{ lost.length ? `Missing now: ${lost.join(', ')}. Read it before you post.` : 'The text is new. Read it before you post.' }}</span>
             <button type="button" class="feed-ai-link" @click="undo">Undo</button>
         </div>
 

@@ -1,0 +1,285 @@
+/* ==========================================================================
+   SmackChat design system
+   White sheets that float on a softly lit ground, one accent, and time drawn as
+   ticks (UiTicks, DayRuler). What is about the shift that is running stands on pine, in both themes.
+   The accent here is evergreen. A person can choose another colour for the app: lib/palette.js turns the
+   colours of this file to it, with the brightness they have. So write a colour here and nowhere else, as
+   #rrggbb or rgba(). The ones that must not turn (what says a state, faces) are in its FIXED.
+   Every colour, size and corner of the app is one of these names. The dark theme gives
+   the same names other values, so a component never asks which theme is on.
+   `.app-light` is for a piece that shows the light theme while the dark one is on (AppearanceSettings.vue).
+   ========================================================================== */
+
+:root,
+.app-light {
+    /* Grounds, from the page outwards. */
+    --canvas: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f5f9f7;
+    --surface-3: #e9f0ed;
+    --surface-4: #dce6e2;
+    --side: var(--ground);
+    --hover: #f3f8f6;
+    --hover-strong: rgba(9, 52, 39, 0.07);
+    --selected: #e3f5ec;
+    /* What the sheets float on: its colour, and the light in it. The sidebar is on it too. */
+    --ground: #e8eeec;
+    --glow-1: rgba(120, 224, 182, 0.42);
+    --glow-2: rgba(150, 190, 255, 0.24);
+    /* Glass: what floats lets a little of what is under it through. */
+    --glass: rgba(255, 255, 255, 0.8);
+    /* The open page in the sidebar. */
+    --tile: #ffffff;
+    /* The chosen part of a segmented row, raised on its track. */
+    --raised: #ffffff;
+
+    /* Words. */
+    --ink: #08130f;
+    --text: #13201b;
+    --muted: #51625b;
+    --muted-strong: #3a4a44;
+    --faint: #83948d;
+
+    /* Lines: around things, between rows, around controls, around a field. */
+    --line: rgba(9, 44, 33, 0.1);
+    --line-soft: rgba(9, 44, 33, 0.065);
+    --line-strong: rgba(9, 44, 33, 0.16);
+    --line-field: rgba(9, 44, 33, 0.18);
+
+    /* The accent. `--on-primary` is what is written on it. */
+    --primary: #08694d;
+    --primary-strong: #055039;
+    --primary-soft: #dff4ea;
+    --primary-fill: #c5ebda;
+    --on-primary: #ffffff;
+
+    /* Pine: the running shift, and the first screen. Dark in both themes, `--lumen` is what is lit on it. */
+    --pine: #04231a;
+    --pine-2: #0a3a2c;
+    --pine-ink: #effcf6;
+    --pine-muted: #a6ccbd;
+    --pine-line: rgba(190, 255, 228, 0.16);
+    --pine-dim: rgba(190, 255, 228, 0.2);
+    --lumen: #6ff2c1;
+    --lumen-soft: rgba(111, 242, 193, 0.16);
+    --lumen-strong: #9bf8d6;
+    --on-lumen: #03261b;
+    --pine-strong: rgba(190, 255, 228, 0.26);
+    /* A break, on pine. */
+    --pause: #ffd48a;
+    /* The light that falls on pine from above and from below, and the silk that moves in it (UiLight.vue). */
+    --flare: rgba(64, 214, 160, 0.34);
+    --flare-2: rgba(64, 130, 214, 0.2);
+    --silk: #0c5a43;
+    --silk-sheen: #58e0ae;
+    /* Tock (AssistantChat.vue). */
+    --orb-1: #3be3a6;
+    --orb-2: #3a8dff;
+    --orb-3: #08694d;
+
+    /* What each state looks like. `-soft` is its ground, `-ink` words on that ground. */
+    --bar: #13976f;
+    --bar-over: #07684b;
+    /* Where a bar begins that runs into light. */
+    --bar-deep: #07684b;
+    --bar-soft: #9edec4;
+    --bar-rest: #c6d5cf;
+    --bar-track: rgba(9, 52, 39, 0.09);
+    --success: #13835f;
+    --leave: #3a63e0;
+    --leave-soft: #e0e8fd;
+    --leave-ink: #23429f;
+    /* A public holiday. */
+    --holiday: #b0408f;
+    --holiday-soft: #fbe7f5;
+    --holiday-ink: #862769;
+    --warn: #b25e09;
+    --warn-ink: #8f4a05;
+    --warn-soft: #fef6e8;
+    --warn-line: #ebd3ae;
+    --danger: #c0362c;
+    --danger-ink: #a32b22;
+    --danger-soft: #fbe9e7;
+    --danger-line: #efc4bf;
+    /* Not in, not started, switched off. */
+    --off: #9aa3a8;
+    /* The line of the current time. */
+    --now: var(--ink);
+
+    /* People without a photo: a ground and its letters, by who they are (PersonAvatar.vue). */
+    --face-1: #fbdbe6;
+    --face-1-ink: #86244a;
+    --face-2: #d3f1e3;
+    --face-2-ink: #0a5a43;
+    --face-3: #dbe6fd;
+    --face-3-ink: #23479b;
+    --face-4: #fde6c8;
+    --face-4-ink: #7d4606;
+    --face-5: #e7dffc;
+    --face-5-ink: #51319a;
+    --face-6: #d2eff3;
+    --face-6-ink: #135866;
+
+    /* A sheet lies just above the ground; what opens over it floats. */
+    --sheet: 0 0 0 1px rgba(9, 44, 33, 0.06), 0 1px 2px rgba(6, 38, 28, 0.04), 0 8px 24px -12px rgba(6, 38, 28, 0.12);
+    --float: 0 0 0 1px rgba(9, 44, 33, 0.04), 0 4px 12px -2px rgba(6, 38, 28, 0.08), 0 20px 48px -12px rgba(6, 38, 28, 0.22);
+    --float-high: 0 0 0 1px rgba(9, 44, 33, 0.05), 0 12px 24px -8px rgba(6, 38, 28, 0.14), 0 40px 96px -20px rgba(6, 38, 28, 0.36);
+    /* Under a field to write in, and under what is pine. */
+    --rest: 0 10px 30px -18px rgba(6, 38, 28, 0.35);
+    --rest-pine: 0 20px 44px -26px rgba(4, 60, 43, 0.75);
+    --lift: 0 1px 2px rgba(6, 38, 28, 0.1), 0 2px 8px -2px rgba(6, 38, 28, 0.12);
+    --scrim: rgba(5, 26, 19, 0.24);
+
+    --radius-sm: 10px;
+    --radius-md: 16px;
+    /* Inside a control: an option in a list, a day in a calendar. And a whole sheet. */
+    --radius-xs: 7px;
+    --radius-lg: 22px;
+    /* Between two sheets. */
+    --gutter: 10px;
+
+    --gap-1: 4px;
+    --gap-2: 8px;
+    --gap-3: 12px;
+    --gap-4: 16px;
+    --gap-5: 20px;
+    --gap-6: 24px;
+    --gap-7: 32px;
+    --gap-8: 48px;
+
+    /* xs only inside a mark (letters of a face, a month on a date). Text begins at sm. */
+    --type-xs: 11px;
+    --type-sm: 12px;
+    --type-base: 13.5px;
+    --type-md: 14.5px;
+    --type-lg: 16px;
+    --type-xl: 19px;
+    --type-2xl: 23px;
+    --type-3xl: 31px;
+    --type-4xl: 52px;
+
+    --control: 34px;
+    --control-sm: 28px;
+    --bar-height: 60px;
+    --side-width: 248px;
+    /* From the edge of the page to what is on it. */
+    --edge: 24px;
+
+    /* The same figures as lib/motion.js. */
+    --motion-fast: 120ms;
+    --motion-base: 240ms;
+    --motion-slow: 420ms;
+    --curve-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --curve-spring: linear(0, 0.21 8%, 0.61 18%, 0.9 28%, 1.03 38%, 1.055 46%, 1.03 58%, 1.005 74%, 1);
+    --curve-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+    --font-body: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    color-scheme: light;
+}
+
+.app-dark {
+    --canvas: #0f1513;
+    --surface: #0f1513;
+    --surface-2: #151c1a;
+    --surface-3: #1f2825;
+    --surface-4: #2a3531;
+    --side: var(--ground);
+    --hover: rgba(198, 255, 232, 0.035);
+    --hover-strong: rgba(198, 255, 232, 0.085);
+    --selected: #12291f;
+    --raised: #2c3935;
+    --ground: #070b0a;
+    --glow-1: rgba(20, 110, 80, 0.34);
+    --glow-2: rgba(50, 80, 170, 0.16);
+    --glass: rgba(24, 32, 29, 0.8);
+    --tile: #1b2521;
+
+    --ink: #f1f7f4;
+    --text: #dfe8e4;
+    --muted: #98a9a2;
+    --muted-strong: #bac8c2;
+    --faint: #74857e;
+
+    --line: rgba(198, 255, 232, 0.095);
+    --line-soft: rgba(198, 255, 232, 0.06);
+    --line-strong: rgba(198, 255, 232, 0.16);
+    --line-field: rgba(198, 255, 232, 0.2);
+
+    --primary: #5ddcaf;
+    --primary-strong: #86ebc8;
+    --primary-soft: #103025;
+    --primary-fill: #17402f;
+    --on-primary: #03221a;
+
+    --pine: #062a20;
+    --pine-2: #0c4031;
+    --bar: #2fb588;
+    --bar-over: #79ecc4;
+    --bar-deep: #17604a;
+    --bar-soft: #1f5e49;
+    --bar-rest: #384742;
+    --bar-track: rgba(198, 255, 232, 0.1);
+    --success: #45c497;
+    --leave: #8fb1f7;
+    --leave-soft: #1f2e4f;
+    --leave-ink: #bed2fb;
+    --holiday: #e58fcb;
+    --holiday-soft: #3a2036;
+    --holiday-ink: #f3bde2;
+    --warn: #e2a252;
+    --warn-ink: #f0bd7d;
+    --warn-soft: #271e12;
+    --warn-line: #57421f;
+    --danger: #f1877e;
+    --danger-ink: #f6a79f;
+    --danger-soft: #3a1f1c;
+    --danger-line: #6b322c;
+    --off: #6d777c;
+
+    --face-1: #40262f;
+    --face-1-ink: #efb3c7;
+    --face-2: #1b372e;
+    --face-2-ink: #8fd6bb;
+    --face-3: #20304a;
+    --face-3-ink: #adc8f2;
+    --face-4: #3e2f1a;
+    --face-4-ink: #eac58d;
+    --face-5: #302746;
+    --face-5-ink: #cbb9f3;
+    --face-6: #1a363b;
+    --face-6-ink: #9bd4de;
+
+    --sheet: 0 0 0 1px rgba(198, 255, 232, 0.075);
+    --float: 0 0 0 1px rgba(198, 255, 232, 0.06), 0 20px 48px -12px rgba(0, 0, 0, 0.7);
+    --float-high: 0 0 0 1px rgba(198, 255, 232, 0.07), 0 40px 96px -20px rgba(0, 0, 0, 0.85);
+    --lift: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --scrim: rgba(0, 0, 0, 0.62);
+    color-scheme: dark;
+}
+
+/* What floats needs its own ground in the dark, where a shadow alone is not seen. */
+.app-dark :is(.p-dialog, .p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-datepicker-panel, .p-autocomplete-overlay, .dynaura-root, .floats) {
+    --surface: #18201d;
+    --surface-2: #1e2724;
+}
+
+/* Someone wants a plain ground (Settings, Appearance). */
+:root[data-ground="plain"] {
+    --glow-1: transparent;
+    --glow-2: transparent;
+}
+
+@media (max-width: 700px) {
+    :root {
+        --edge: 16px;
+    }
+}
+
+/* On a phone the sheet is the screen. */
+@media (max-width: 1080px) {
+    :root {
+        --gutter: 0px;
+        --bar-height: 56px;
+    }
+}

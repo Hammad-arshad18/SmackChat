@@ -1,14 +1,15 @@
 <script setup>
+/** One field to ask the AI on this device in. What it finds or cannot do is said under it; the rest it does. */
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
+import AiDownloadDialog from '@/components/AiDownloadDialog.vue';
 import {
     agentPlanNeedsModel,
     applyToneHint,
     decideAgentSteps,
     describeAgentPlan,
-    replyBrief,
     resolveOpenTarget,
     routeAgentSteps,
     saveAgentFollowup,
@@ -23,9 +24,9 @@ import {
     planAgentActionLocally,
     prepareModel,
     rewriteDraftLocally,
-    summarizeMessagesLocally,
     writeDraftLocally,
 } from '@/ai';
+import { factsAbout, knownNames } from '@/aiFacts';
 import { searchMessages } from '@/e2e';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
@@ -42,7 +43,7 @@ const props = defineProps({
 const busy = defineModel('busy', { type: Boolean, default: false });
 const phase = defineModel('phase', { type: String, default: '' });
 
-const emit = defineEmits(['close', 'revert', 'deliver', 'started']);
+const emit = defineEmits(['close', 'revert', 'deliver', 'started', 'summarize']);
 
 const router = useRouter();
 const toast = useToast();
@@ -98,6 +99,8 @@ function context() {
         channelSlug: channel?.slug || '',
         hasDraft: Boolean(props.getDraft?.().trim()),
         hasMessages: props.messages.some((message) => String(message?.text || '').trim()),
+        // In a conversation the page sums up, and reads what is not loaded.
+        canSummarize: Boolean(channel),
         shift: office.today?.status || 'idle',
         hiddenPages: office.manages ? [] : ['billing'],
         channels: office.channels.map((item) => ({ slug: item.slug, label: item.label, type: item.type })),
@@ -201,6 +204,9 @@ function useSuggestion(text) {
     run();
 }
 
+/** What the page sums up it also gets a model for, when one is needed. */
+const needsModel = (steps) => agentPlanNeedsModel(steps?.filter((step) => step.action !== 'summarize') ?? steps);
+
 async function run() {
     const brief = request.value.trim();
 
@@ -208,7 +214,7 @@ async function run() {
         return;
     }
 
-    if (agentPlanNeedsModel(routeAgentSteps(brief, context())) && !(await ensureModel(() => perform(brief)))) {
+    if (needsModel(routeAgentSteps(brief, context())) && !(await ensureModel(() => perform(brief)))) {
         return;
     }
 
@@ -227,7 +233,7 @@ async function perform(brief) {
             brief,
             context(),
             (text, agentContext) => planAgentActionLocally(text, agentContext),
-        )).map((step) => applyToneHint(step, tone.value));
+        )).map((step) => ({ ...applyToneHint(step, tone.value), words: brief }));
 
         if (token !== runToken) {
             return;
@@ -357,7 +363,7 @@ watch(() => props.initialSteps, (steps) => {
 }, { deep: true, immediate: true });
 
 async function performGiven(steps, token) {
-    if (agentPlanNeedsModel(steps) && !(await ensureModel(() => performGiven(steps, token)))) {
+    if (needsModel(steps) && !(await ensureModel(() => performGiven(steps, token)))) {
         return;
     }
 
@@ -389,11 +395,15 @@ async function performGiven(steps, token) {
 
 async function execute(plan, token, markDrafted) {
     if (plan.action === 'draft' || plan.action === 'reply') {
-        const instruction = plan.action === 'reply'
-            ? replyBrief(plan.brief, props.messages)
-            : plan.brief;
         markDrafted();
-        const result = await writeDraftLocally(instruction, { tone: plan.tone || 'neutral', length: 'short' }, {
+        const result = await writeDraftLocally(plan.brief, {
+            tone: plan.tone || 'neutral',
+            reply: plan.action === 'reply',
+            // Also a new message is written knowing what was said last.
+            messages: plan.action === 'reply' ? props.messages : props.messages.slice(-4),
+            about: await factsAbout(plan.brief, { channelSlug: plan.channelSlug || props.channelSlug }),
+            names: knownNames(),
+        }, {
             onChunk: (chunk) => {
                 if (token === runToken && props.setDraft) {
                     props.setDraft(chunk);
@@ -405,7 +415,7 @@ async function execute(plan, token, markDrafted) {
             return;
         }
 
-        const text = result || instruction;
+        const text = result || plan.brief;
 
         if (props.setDraft) {
             props.setDraft(text);
@@ -437,6 +447,7 @@ async function execute(plan, token, markDrafted) {
             tone: plan.tone === 'formal' ? 'more-formal' : plan.tone === 'casual' ? 'more-casual' : 'as-is',
             length: plan.length === 'shorter' ? 'shorter' : 'as-is',
             action: plan.mode === 'fix-grammar' ? 'fix-grammar' : 'rewrite',
+            names: knownNames(),
         }, {
             onChunk: (chunk) => {
                 if (token === runToken) {
@@ -462,21 +473,14 @@ async function execute(plan, token, markDrafted) {
         return;
     }
 
+    // The page of the conversation asks which part, and reads what is not on the screen.
     if (plan.action === 'summarize') {
-        const summary = await summarizeMessagesLocally(props.messages.map((message) => ({
-            text: message.text,
-            user: { name: message.name },
-        })));
-
-        if (token !== runToken) {
-            return;
-        }
-
-        outcome.value = {
-            kicker: 'Summary',
-            body: summary || 'There is nothing to summarize yet.',
-            note: 'Generated on this device.',
-        };
+        emit('summarize', plan.words || '');
+        request.value = '';
+        // Once this is closed it can no longer tell the field that it is done.
+        busy.value = false;
+        phase.value = '';
+        emit('close');
         return;
     }
 
@@ -497,7 +501,7 @@ async function execute(plan, token, markDrafted) {
             note: 'The search phrase stayed on this device.',
             items: found.slice(0, 6).map((result) => ({
                 label: result.snippet,
-                meta: `${result.channel.label} · ${result.message.user?.name || 'Someone'}`,
+                meta: `${result.channel.label}, ${result.message.user?.name || 'Someone'}`,
                 command: () => openMessage(result),
             })),
         };
@@ -620,11 +624,11 @@ async function startDm(userId) {
 </script>
 
 <template>
-    <form class="composer-write-form agent-ask" @submit.prevent="run">
-        <template v-if="heading">
-            <p class="form-label">Ask on-device AI</p>
-            <p class="composer-write-copy">It runs here, then sends the message or updates your clock. No extra confirm.</p>
-        </template>
+    <form class="ask" @submit.prevent="run">
+        <div v-if="heading">
+            <h3>Ask on-device AI</h3>
+            <p class="fine">It runs here, then sends the message or updates your clock. It does not ask again.</p>
+        </div>
         <Textarea
             ref="field"
             v-model="request"
@@ -632,92 +636,67 @@ async function startDm(userId) {
             auto-resize
             fluid
             maxlength="1000"
+            aria-label="What to do"
             placeholder="Summarize this, search for the demo, open #general, or describe a message"
             :disabled="busy"
-            class="composer-write-input"
         />
-        <div class="composer-write-tones">
-            <button
-                v-for="item in suggestions"
-                :key="item.label"
-                type="button"
-                class="composer-write-tone"
-                :disabled="busy"
-                @click="useSuggestion(item.text)"
-            >
-                {{ item.label }}
-            </button>
+        <div class="ideas">
+            <Button v-for="item in suggestions" :key="item.label" :label="item.label" size="small" severity="secondary" type="button" :disabled="busy" @click="useSuggestion(item.text)" />
         </div>
-        <div class="composer-write-tones">
-            <button
-                v-for="option in toneOptions"
-                :key="option.value"
-                type="button"
-                class="composer-write-tone"
-                :class="{ active: tone === option.value }"
-                :disabled="busy"
-                @click="tone = option.value"
-            >
-                {{ option.label }}
-            </button>
-        </div>
-        <div class="link-actions">
-            <Button label="Cancel" text severity="secondary" size="small" type="button" :disabled="busy" @click="emit('close')" />
-            <Button
-                label="Run"
-                icon="pi pi-sparkles"
-                size="small"
-                type="submit"
-                :disabled="!canRun"
-                :loading="busy"
-            />
+        <UiSegment v-model="tone" :options="toneOptions" :disabled="busy" size="sm" aria-label="Tone" />
+        <div class="dialog-actions">
+            <Button label="Cancel" severity="secondary" type="button" :disabled="busy" @click="emit('close')" />
+            <Button label="Run" type="submit" :disabled="!canRun" :loading="busy" />
         </div>
 
-        <section v-if="outcome" class="agent-outcome">
-            <p class="card-kicker">{{ outcome.kicker }}</p>
+        <section v-if="outcome" class="outcome">
+            <h3>{{ outcome.kicker }}</h3>
             <p v-if="outcome.body">{{ outcome.body }}</p>
-            <ul v-if="outcome.items?.length" class="agent-outcome-list">
-                <li v-for="(item, index) in outcome.items" :key="index">
-                    <button type="button" @click="item.command">
-                        <strong>{{ item.label }}</strong>
-                        <small>{{ item.meta }}</small>
-                    </button>
-                </li>
-            </ul>
-            <p v-if="outcome.note" class="agent-outcome-note">{{ outcome.note }}</p>
+            <div v-if="outcome.items?.length" class="rows">
+                <button v-for="(item, index) in outcome.items" :key="index" type="button" class="row-link" @click="item.command">
+                    <span class="two-lines"><strong>{{ item.label }}</strong><small>{{ item.meta }}</small></span>
+                </button>
+            </div>
+            <p v-if="outcome.note" class="fine">{{ outcome.note }}</p>
         </section>
     </form>
 
-    <Dialog v-model:visible="downloadConfirm" modal :style="{ width: '28rem' }" class="smack-dialog">
-        <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-download" /></span>
-                <div><strong>Download Offline AI</strong><small>One-time setup · stays on this device</small></div>
-            </div>
-        </template>
-        <div class="ai-download-dialog">
-            <p>
-                Download Offline AI ({{ ai.modelSizeHint }})? It runs rewrite, draft, summary, and these
-                actions on this device. If the full model cannot run here, a smaller one is used automatically.
-            </p>
-            <div v-if="ai.modelState === 'downloading'" class="ai-download-row">
-                <div class="ai-download-copy">
-                    <i class="pi pi-cloud-download" />
-                    <span>{{ ai.downloadLabel }}</span>
-                </div>
-                <ProgressBar :value="ai.downloadPercent" :show-value="false" class="ai-download-bar" />
-            </div>
-            <div class="link-actions">
-                <Button label="Not now" text severity="secondary" size="small" :disabled="downloadBusy" @click="cancelDownload" />
-                <Button
-                    label="Download Once & Enable"
-                    icon="pi pi-download"
-                    size="small"
-                    :loading="downloadBusy"
-                    :disabled="ai.modelState === 'downloading'"
-                    @click="confirmDownload"
-                />
-            </div>
-        </div>
-    </Dialog>
+    <AiDownloadDialog v-model:visible="downloadConfirm" :busy="downloadBusy" @confirm="confirmDownload" @cancel="cancelDownload" />
 </template>
+
+<style scoped>
+.ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+.ideas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.outcome {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.outcome > p {
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+.outcome > .rows {
+    position: relative;
+    max-height: 14rem;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.outcome .row-link { padding: 8px 12px; }
+</style>

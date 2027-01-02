@@ -10,7 +10,7 @@ const open = ref(props.opened);
 </script>
 
 <template>
-    <div class="deduction-days">
+    <div>
         <DaySummary v-model:open="open" :line="line" />
         <DayGrid v-if="open && line.days?.length > DAYS_INLINE" :line="line" />
     </div>

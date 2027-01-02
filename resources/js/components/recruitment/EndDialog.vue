@@ -45,12 +45,12 @@ async function save() {
 
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '36rem' }" class="smack-dialog">
-        <template #header><div class="dialog-title"><div><strong>Reject or withdraw</strong><small>{{ application.candidate.name }} · {{ application.opening.title }}</small></div></div></template>
+        <template #header><div class="dialog-title"><div><strong>Reject or withdraw</strong><small>{{ application.candidate.name }}, {{ application.opening.title }}</small></div></div></template>
         <form class="form-stack" @submit.prevent="save">
-            <SelectButton v-model="form.stage" :options="kinds" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="What happened" />
+            <UiSegment v-model="form.stage" :options="kinds" aria-label="What happened" />
             <div class="field"><label for="end-reason">Reason (optional)</label><Textarea id="end-reason" v-model="form.reason" rows="2" maxlength="500" auto-resize fluid /><p class="fine">For the recruiters only. They stay in the pool and can be considered for another opening.</p></div>
             <template v-if="mails">
-                <div class="setting recruit-tell">
+                <div class="setting">
                     <div class="setting-copy"><label for="end-tell">Email {{ application.candidate.name }}</label><small>To {{ application.candidate.email }}. A reply comes to you.</small></div>
                     <div class="setting-control"><ToggleSwitch v-model="form.tell" input-id="end-tell" /></div>
                 </div>
@@ -60,7 +60,7 @@ async function save() {
                 </template>
             </template>
             <div class="dialog-actions">
-                <Button label="Cancel" type="button" severity="secondary" text @click="visible = false" />
+                <Button label="Cancel" type="button" severity="secondary" @click="visible = false" />
                 <Button :label="form.stage === 'rejected' ? 'Reject' : 'Mark as withdrawn'" type="submit" severity="danger" :loading="busy" :disabled="mails && form.tell && (!form.subject.trim() || !form.body.trim())" />
             </div>
         </form>

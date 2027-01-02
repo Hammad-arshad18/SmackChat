@@ -1,22 +1,24 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/toast';
 import api, { errorText } from '@/api';
 import AttendanceLedger from '@/components/AttendanceLedger.vue';
+import DayPeek from '@/components/attendance/DayPeek.vue';
+import FloorLine from '@/components/attendance/FloorLine.vue';
+import MonthTable from '@/components/attendance/MonthTable.vue';
+import TeamDay from '@/components/attendance/TeamDay.vue';
+import TeamTable from '@/components/attendance/TeamTable.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiEmpty from '@/components/ui/UiEmpty.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiStat from '@/components/ui/UiStat.vue';
+import UiStats from '@/components/ui/UiStats.vue';
+import UiStepper from '@/components/ui/UiStepper.vue';
+import { dayKind } from '@/lib/attendance';
 import { useAuthStore } from '@/stores/auth';
 import { useOfficeStore } from '@/stores/office';
-import {
-    currentMonth,
-    formatClock,
-    formatFullDay,
-    formatMonth,
-    averageWorkdayMinutes,
-    isoDate,
-    isoDateInZone,
-    minutesLabel,
-    shiftMonth,
-} from '@/time';
+import { averageWorkdayMinutes, currentMonth, formatFullDay, formatMonth, isoDateInZone, minutesLabel, shiftMonth, wallClockLabel } from '@/time';
 
 const route = useRoute();
 const router = useRouter();
@@ -25,7 +27,7 @@ const auth = useAuthStore();
 const toast = useToast();
 
 const EVERYONE = 0;
-const tabs = ['overview', 'ledger', 'team'];
+const tabs = ['overview', 'ledger', ...(office.can('attendance.view') ? ['team'] : [])];
 const tab = ref(tabs.includes(route.query.tab) ? route.query.tab : 'overview');
 const month = ref(route.query.month && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : currentMonth());
 const scope = ref(auth.user.id);
@@ -33,6 +35,9 @@ const scope = ref(auth.user.id);
 const rows = ref([]);
 /** Approved leave days of the month. They have no row of their own unless someone worked. */
 const leave = ref([]);
+/** What each date of the month is for the office, and the working days this person missed (`{ date: how much }`). */
+const officeDays = ref([]);
+const absent = ref({});
 /** The whole team's month, added up by the server. Only asked for when it is shown. */
 const team = ref(null);
 /** People who left and still have days here. */
@@ -42,9 +47,6 @@ const formerReady = ref(false);
 let awaited = '';
 const loading = ref(true);
 const ledger = ref(null);
-const selectedRow = ref(null);
-const detailOpen = ref(false);
-const touches = ref([]);
 
 const manager = computed(() => office.can('attendance.view'));
 const canExport = computed(() => office.can('attendance.export'));
@@ -53,15 +55,22 @@ const hasMachines = computed(() => Boolean(office.workspace?.attendance?.has_mac
 const exportMenu = ref(null);
 /** Which export is being made, so a second click does not start another. */
 const exporting = ref('');
-const exportItems = [
-    { label: 'SmackChat export', detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
-    { label: 'Machine export', detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') },
-];
-const canCorrect = computed(() => office.can('attendance.correct'));
+/** The files there are: where each is, what its name starts with, and whether a chosen status counts in it. */
+const EXPORTS = {
+    smackchat: { label: 'SmackChat export', path: '', file: 'attendance', byStatus: true },
+    'time-card': { label: 'Time card', path: '/time-card', file: 'attendance-time-card' },
+    machine: { label: 'Machine export', path: '/machine', file: 'attendance-machine' },
+};
+const exportItems = computed(() => [
+    { label: EXPORTS.smackchat.label, detail: 'Hours, overtime, leave and absences, as SmackChat worked them out', icon: 'pi pi-table', command: () => download('smackchat') },
+    { label: EXPORTS['time-card'].label, detail: 'Every date for each person: clock in, clock out, total time, late and absent', icon: 'pi pi-calendar', command: () => download('time-card') },
+    ...(hasMachines.value ? [{ label: EXPORTS.machine.label, detail: 'Every punch, as the attendance machine recorded it', icon: 'pi pi-server', command: () => download('machine') }] : []),
+]);
 const people = computed(() => (manager.value ? [...office.members, ...former.value.map((person) => ({ ...person, former: true }))] : []));
 const everyone = computed(() => scope.value === EVERYONE);
-const scopeOptions = computed(() => [{ id: EVERYONE, name: 'Everyone', avatar_color: '#25231f' }, ...people.value]);
-const scopeName = computed(() => scopeOptions.value.find((person) => person.id === scope.value)?.name || 'You');
+const scopeOptions = computed(() => [{ id: EVERYONE, name: 'Everyone' }, ...people.value]);
+const today = computed(() => isoDateInZone(office.workspace.timezone));
+const fullDay = computed(() => office.workspace.standard_officeDayminutes || 480);
 const minutesOf = (row) => row.counted_minutes ?? row.work_minutes ?? 0;
 const sum = (list, value) => list.reduce((total, entry) => total + value(entry), 0);
 
@@ -89,7 +98,6 @@ const openToday = computed(() => {
     return ['open', 'on_break'].includes(office.today?.status) ? [{ ...office.today, user_name: auth.user.name }] : [];
 });
 const nameOf = (row) => row.user_name || memberFor(row.user_id)?.name || 'Teammate';
-const liveNeedsEmail = (row) => openToday.value.filter((other) => nameOf(other).trim().toLowerCase() === nameOf(row).trim().toLowerCase()).length > 1;
 
 const teamSummary = computed(() => (team.value?.people || [])
     .map((entry) => {
@@ -99,36 +107,40 @@ const teamSummary = computed(() => (team.value?.people || [])
             ...entry,
             id: entry.user_id,
             name: entry.user_name,
-            avatar_color: person?.avatar_color || '#0e7c66',
-            avatar_url: person?.avatar_url || null,
-            title: person?.title,
-            online: person?.online,
+            person,
+            title: person ? person.title : 'Former teammate',
+            average: entry.days ? Math.round(entry.worked / entry.days) : 0,
             open: openToday.value.some((row) => row.user_id === entry.user_id),
         };
-    })
-    .sort((a, b) => b.worked - a.worked));
+    }));
 
 const scopeLeave = computed(() => (everyone.value ? team.value?.leave || [] : leave.value));
+
+const nameFor = (id) => people.value.find((person) => person.id === id)?.name || 'Former teammate';
+
+/** The word in a day that is not an ordinary one. */
+function dayLabel(kind, { row, off, day }) {
+    if (row?.needs_review) return 'Needs review';
+    if (kind === 'holiday') return day.holiday;
+    if (kind === 'off') return 'Day off';
+    if (kind === 'leave') return off.type;
+    if (kind === 'unclear') return 'No check-out';
+    if (kind === 'absent') return 'No hours';
+    if (kind === 'short') return `${minutesLabel(row.short_minutes)} short`;
+
+    return off ? `${off.type}, ${off.half}` : '';
+}
 
 /** One person: the type and the pay. Everyone: who. */
 function leaveText(offs) {
     if (!offs.length) return '';
-    if (everyone.value) return `On leave: ${offs.map((off) => people.value.find((person) => person.id === off.user_id)?.name || 'Former teammate').join(', ')}`;
+    if (everyone.value) return `On leave: ${offs.map((off) => nameFor(off.user_id)).join(', ')}`;
     const [off] = offs;
 
     return `${off.type}${off.half ? `, ${off.half} off` : ''} (${off.pay})`;
 }
 
-/** How full a day was: hours for one person, hours for each person who worked for everyone. */
-function levelOf(minutes) {
-    if (!minutes) return 'none';
-    if (minutes < 180) return 'low';
-    if (minutes < 360) return 'mid';
-
-    return minutes < 480 ? 'high' : 'deep';
-}
-
-const heatmap = computed(() => {
+const calendar = computed(() => {
     const [year, part] = month.value.split('-').map(Number);
     const first = new Date(year, part - 1, 1);
     const offset = (first.getDay() + 6) % 7;
@@ -141,25 +153,92 @@ const heatmap = computed(() => {
         const total = everyone.value ? team.value?.dates.find((entry) => entry.date === date) : null;
         const offs = scopeLeave.value.filter((off) => off.date === date);
         const minutes = row ? minutesOf(row) : total?.worked || 0;
-        const hours = total?.people ? `${total.people} ${total.people === 1 ? 'person' : 'people'} · ${minutesLabel(minutes)}` : minutes ? minutesLabel(minutes) : '';
+        const officeDay = officeDays.value.find((entry) => entry.date === date) || null;
+        const off = everyone.value ? null : offs[0] || null;
+        const kind = dayKind({ row, leave: off, day: officeDay, absent: Boolean(absent.value[date]) });
+        const short = total?.short || 0;
+        const label = dayLabel(kind, { row, off, day: officeDay }) || (short ? `${short} short` : '');
+        const hours = total?.people ? `${total.people} ${total.people === 1 ? 'person' : 'people'}, ${minutesLabel(minutes)}` : minutes ? minutesLabel(minutes) : '';
         cells.push({
             date,
             day,
             minutes,
+            kind,
+            label,
+            full: officeDay?.minutes,
+            // Of one person the server says it: half a day of leave makes a full day shorter.
+            overtime: row ? row.overtime_minutes || 0 : undefined,
             row,
-            // Everyone's month is about hours; a single person's shows their days off.
-            leave: !everyone.value && offs.length ? (offs[0].half ? 'leave-half' : 'leave') : '',
+            attention: Boolean(row?.needs_review || row?.missing_checkout),
             people: total?.people || 0,
-            text: [formatFullDay(date), hours || (offs.length ? '' : 'No hours'), leaveText(offs)].filter(Boolean).join(' · '),
-            level: levelOf(total?.people ? minutes / total.people : minutes),
-            weekend: [0, 6].includes(new Date(`${date}T12:00:00`).getDay()),
-            today: date === isoDate(),
+            short,
+            text: [formatFullDay(date), hours || (offs.length || ['off', 'holiday'].includes(kind) ? '' : 'No hours'), leaveText(offs), short ? `${short} with less than a full day` : ['leave', 'absent'].includes(kind) || label.startsWith(off?.type) ? '' : label].filter(Boolean).join(', '),
+            live: ['open', 'on_break'].includes(row?.status),
+            today: date === today.value,
         });
     }
 
     return cells;
 });
-const heatmapWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const views = computed(() => [
+    { value: 'overview', label: 'Overview' },
+    { value: 'ledger', label: 'Ledger' },
+    ...(manager.value ? [{ value: 'team', label: 'Team' }] : []),
+]);
+
+/** Everyone who was in today, whoever is still here first. */
+const floor = computed(() => {
+    const rows = manager.value ? office.floorRows : office.today?.check_in_at ? [{ ...office.today, user_name: auth.user.name }] : [];
+    const order = { open: 0, on_break: 1 };
+
+    return rows
+        .filter((row) => row.check_in_at)
+        .sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2) || new Date(a.check_in_at) - new Date(b.check_in_at))
+        .map((row) => ({ id: row.user_id, name: nameOf(row), person: memberFor(row.user_id), row }));
+});
+const awayToday = computed(() => office.members.length - floor.value.length);
+
+/**
+ * The day that is open beside the page: `{ date, id, row }`, with the person of it. It is in the address as
+ * its date and, for someone else than the page shows, a ref. Someone's own month knows its row by itself.
+ */
+const opened = ref(null);
+const openedRow = computed(() => (tab.value === 'overview' && opened.value?.id === scope.value ? rows.value.find((row) => row.work_date === opened.value.date) : null) || opened.value?.row || null);
+const openedCell = computed(() => calendar.value.find((cell) => cell?.date === opened.value?.date));
+const openedLeave = computed(() => leave.value.find((off) => off.date === opened.value?.date && opened.value.id === scope.value) || null);
+const awayOn = computed(() => scopeLeave.value.filter((off) => off.date === opened.value?.date)
+    .map((off) => ({ id: off.user_id, name: nameFor(off.user_id), person: memberFor(off.user_id), half: off.half })));
+const refOf = (id) => (id === auth.user.id ? undefined : id === EVERYONE ? 'everyone' : people.value.find((person) => person.id === id)?.ref);
+
+function openDay(day) {
+    opened.value = day;
+    router.replace({ query: { ...route.query, day: day?.date, of: day && (tab.value === 'ledger' || day.id !== scope.value) ? refOf(day.id) : undefined } });
+}
+const inspect = (row) => openDay({ date: row.work_date, id: Number(row.user_id), row });
+
+/** A day of the address. In the ledger, or for someone else, its row is asked for by itself. */
+async function openWanted({ day, of }) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '') || tab.value === 'team' || (awaited && !of)) return;
+    if (tab.value === 'overview' && !of) {
+        if (day.startsWith(month.value)) opened.value = { date: day, id: scope.value };
+        return;
+    }
+    const id = !of || !manager.value ? auth.user.id : people.value.find((person) => person.ref === of)?.id;
+    if (!id) return;
+    try {
+        const { data } = await api.get(`/workspaces/${office.slug}/attendance/ledger`, { params: { from: day, to: day, people: [id] } });
+        if (!opened.value && data.rows[0]) opened.value = { date: day, id, row: data.rows[0] };
+    } catch {
+        // The page is complete without it.
+    }
+}
+
+/** From a day of everyone to each of them. The ledger reads its dates from the address. */
+async function showInLedger() {
+    const { date } = opened.value;
+    await router.replace({ query: { ...route.query, from: date, to: date, people: undefined, status: undefined, view: undefined } });
+    tab.value = 'ledger';
+}
 
 onMounted(() => {
     // The address names a person by a ref, never by a number.
@@ -168,7 +247,11 @@ onMounted(() => {
     else if (wanted) scope.value = people.value.find((person) => person.ref === wanted)?.id ?? scope.value;
     if (wanted && scope.value === auth.user.id) awaited = wanted;
     load();
-    loadFormer();
+    const { day, of } = route.query;
+    openWanted({ day, of });
+    loadFormer().then(() => {
+        if (of && !opened.value && route.query.day === day) openWanted({ day, of });
+    });
     window.addEventListener('smack-attendance', refresh);
     window.addEventListener('smack-leave', refresh);
 });
@@ -177,11 +260,11 @@ onBeforeUnmount(() => {
     window.removeEventListener('smack-leave', refresh);
 });
 
-watch([month, scope], () => { pickedDay.value = null; });
 watch([month, scope, tab], ([, nextScope, nextTab], [, previousScope, previousTab]) => {
     if (nextScope !== previousScope) awaited = '';
-    const person = awaited || (scope.value === auth.user.id ? undefined : everyone.value ? 'everyone' : people.value.find((entry) => entry.id === scope.value)?.ref);
-    router.replace({ query: { ...route.query, month: month.value, person, tab: nextTab === 'overview' ? undefined : nextTab } });
+    // A day belongs to the month and the person it was opened from.
+    opened.value = null;
+    router.replace({ query: { ...route.query, month: month.value, person: awaited || refOf(scope.value), tab: nextTab === 'overview' ? undefined : nextTab, day: undefined, of: undefined } });
     if (nextTab === 'ledger' && previousTab !== 'ledger') return;
     load();
 });
@@ -190,6 +273,7 @@ watch(manager, (allowed) => {
     if (allowed) loadFormer();
     if (!allowed) {
         scope.value = auth.user.id;
+        opened.value = null;
         if (tab.value === 'team') tab.value = 'overview';
     }
 });
@@ -212,6 +296,8 @@ async function load({ quiet = false } = {}) {
     if (!silent) {
         rows.value = [];
         leave.value = [];
+        absent.value = {};
+        officeDays.value = [];
         team.value = null;
     }
     try {
@@ -220,9 +306,12 @@ async function load({ quiet = false } = {}) {
             : await api.get(`/workspaces/${office.slug}/attendance`, { params: { month: month.value, user_id: scope.value } });
         // Another person or month was chosen while this one was on its way.
         if (mine !== asked) return;
+        officeDays.value = data.calendar;
         if (totals) {
             team.value = data;
+            absent.value = {};
         } else {
+            absent.value = data.absent;
             rows.value = data.rows;
             leave.value = data.leave;
         }
@@ -262,35 +351,35 @@ function thisMonth() {
 
 /**
  * What is on the screen: the ledger's filters, or this month for whoever is chosen.
- * `machine` is the machines' own punches for the same dates and people.
+ * `machine` is the machines' own punches for the same dates and people, `time-card` a row for each date.
  */
-async function download(kind = 'smackchat') {
+async function download(kind) {
     if (exporting.value) return;
     const onLedger = tab.value === 'ledger' && ledger.value;
     if (onLedger && !ledger.value.ready()) return;
-    const machine = kind === 'machine';
+    const { label, path, file, byStatus } = EXPORTS[kind];
     const { status, ...chosen } = onLedger
         ? ledger.value.params()
         : { month: month.value, ...(everyone.value || tab.value === 'team' ? {} : { people: [scope.value] }) };
-    // A status is about a day, and a punch has none.
-    const params = machine || !status ? chosen : { ...chosen, status };
+    // A punch has no status, and a time card has every date whatever became of it.
+    const params = byStatus && status ? { ...chosen, status } : chosen;
 
     exporting.value = kind;
     try {
-        const response = await api.get(`/workspaces/${office.slug}/attendance/export${machine ? '/machine' : ''}`, {
+        const response = await api.get(`/workspaces/${office.slug}/attendance/export${path}`, {
             params,
             responseType: 'blob',
         });
         const url = URL.createObjectURL(response.data);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `attendance-${machine ? 'machine-' : ''}${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
+        link.download = `${file}-${office.slug}-${params.month || `${params.from}_${params.to}`}.xlsx`;
         link.click();
         URL.revokeObjectURL(url);
     } catch (error) {
         // The answer was asked for as a file, so the reason comes as one too.
         const reason = await error?.response?.data?.text?.().then(JSON.parse).catch(() => null);
-        toast.add({ severity: 'error', summary: machine ? 'Machine export' : 'Export', detail: reason?.message || errorText(error), life: 6000 });
+        toast.add({ severity: 'error', summary: label, detail: reason?.message || errorText(error), life: 6000 });
     } finally {
         exporting.value = '';
     }
@@ -300,451 +389,81 @@ function memberFor(userId) {
     return office.members.find((person) => Number(person.id) === Number(userId)) || null;
 }
 
-/** What the ledger says about a day, worst news first. */
-function dayState(row) {
-    if (row.needs_review) return { label: 'Needs review', severity: 'warn' };
-    if (row.missing_checkout) return { label: 'No check-out', severity: 'danger' };
-    if (row.status === 'completed' && row.provisional) return { label: 'Out', severity: 'secondary' };
-
-    return { label: statusLabel(row.status), severity: statusSeverity(row.status) };
-}
-
-const fix = reactive({ open: false, in: '', out: '', next: false, busy: false });
-
-/** The office's wall clock, whatever zone this browser is in. */
-function officeClock(value) {
-    return value
-        ? new Intl.DateTimeFormat('en-GB', { timeZone: office.workspace.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
-        : '';
-}
-
-/** That wall clock on that date as an exact moment. Asked twice, so a clock change that day is right too. */
-function officeMoment(date, clock) {
-    const wanted = Date.parse(`${date}T${clock}:00Z`);
-    let guess = wanted;
-    for (let pass = 0; pass < 2; pass += 1) {
-        const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-            timeZone: office.workspace.timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-        }).formatToParts(new Date(guess)).map((part) => [part.type, part.value]));
-        guess += wanted - Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:00Z`);
-    }
-
-    return new Date(guess).toISOString();
-}
-
-function nextDate(date) {
-    return new Date(Date.parse(`${date}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
-}
-
-function startFix() {
-    const row = selectedRow.value;
-    Object.assign(fix, {
-        open: true,
-        busy: false,
-        in: officeClock(row.check_in_at),
-        out: officeClock(row.check_out_at),
-        next: !!row.check_out_at && isoDateInZone(office.workspace.timezone, new Date(row.check_out_at)) > row.work_date,
-    });
-}
-
-async function saveDay(request, done) {
-    fix.busy = true;
-    try {
-        const { data } = await request();
-        selectedRow.value = { ...selectedRow.value, ...data.day };
-        fix.open = false;
-        loadTouches(selectedRow.value);
-        toast.add({ severity: 'success', summary: 'Attendance', detail: done, life: 2600 });
-        refresh();
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Attendance', detail: errorText(error), life: 4500 });
-    } finally {
-        fix.busy = false;
-    }
-}
-
-function saveFix() {
-    const date = selectedRow.value.work_date;
-    saveDay(() => api.put(`/workspaces/${office.slug}/attendance/days/${selectedRow.value.id}`, {
-        check_in_at: officeMoment(date, fix.in),
-        check_out_at: officeMoment(fix.next ? nextDate(date) : date, fix.out),
-    }), 'The day is corrected.');
-}
-
-function review(use) {
-    saveDay(() => api.post(`/workspaces/${office.slug}/attendance/days/${selectedRow.value.id}/review`, { use }), use === 'machine' ? 'The machine\'s record is used.' : 'SmackChat\'s record is kept.');
-}
-
-function statusSeverity(status) {
-    if (status === 'completed') return 'success';
-    if (status === 'on_break') return 'warn';
-    if (status === 'open') return 'info';
-
-    return 'secondary';
-}
-
-function statusLabel(status) {
-    if (status === 'completed') return 'Complete';
-    if (status === 'on_break') return 'On break';
-    if (status === 'open') return 'Open';
-
-    return 'Not started';
-}
-
-function notes(row) {
-    return [row.leave ? `On leave: ${row.leave.type}${row.leave.half ? `, ${row.leave.half}` : ''} (${row.leave.pay})` : null, row.holiday_name, row.non_working_day ? 'Off day' : null, row.outside_hours ? 'Outside hours' : null, row.source === 'machine' ? 'From the attendance machine' : null, row.source === 'both' ? 'From SmackChat and the machine' : null, row.corrected ? 'Checked by a manager' : null].filter(Boolean).join(' · ');
-}
-
-function shiftLabel(type) {
-    return {
-        check_in: 'Checked in',
-        break_in: 'Break started',
-        break_out: 'Back to work',
-        check_out: 'Checked out',
-    }[type] || type;
-}
-
 function selectPerson(personId) {
     scope.value = personId;
     tab.value = 'overview';
 }
-
-function inspectRow(row) {
-    selectedRow.value = row;
-    detailOpen.value = true;
-    loadTimeline(row);
-    loadTouches(row);
-}
-
-// The month has the hours of every day, not each punch. Those come when a day is opened.
-async function loadTimeline(row) {
-    try {
-        const { data } = await api.get(`/workspaces/${office.slug}/attendance/days/${row.id}`);
-        if (selectedRow.value?.id === row.id && !fix.busy) {
-            selectedRow.value = { ...selectedRow.value, ...data.day };
-        }
-    } catch {
-        // The card is complete without it.
-    }
-}
-
-// Everything the machine recorded that day, also the touches that did not change the hours.
-async function loadTouches(row) {
-    touches.value = [];
-    if (!row?.id || (row.source === 'app' && !row.needs_review)) {
-        return;
-    }
-
-    try {
-        const { data } = await api.get(`/workspaces/${office.slug}/attendance/days/${row.id}/touches`);
-        if (selectedRow.value?.id === row.id) {
-            touches.value = data.touches;
-        }
-    } catch {
-        // The card is complete without them.
-    }
-}
-
-// Phones have no hover, so the heatmap tooltip never shows. Tapping a day
-// with no record shows its hours here; a day with a record opens its details.
-const pickedDay = ref(null);
-
-function pickDay(cell) {
-    if (cell.row) {
-        pickedDay.value = null;
-        inspectRow(cell.row);
-
-        return;
-    }
-
-    pickedDay.value = cell;
-}
 </script>
 
 <template>
-    <div class="page attendance-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Attendance <template v-if="tab !== 'ledger'"><span class="dot-sep">·</span> {{ formatMonth(month) }}</template></p>
-                <h1 class="display-title">{{ manager ? 'The floor, in focus' : 'Your hours, in focus' }}</h1>
-                <p class="lede">A clear read on who worked, when, and how the month is shaping up.</p>
-            </div>
-            <div class="page-tools">
-                <div v-if="tab !== 'ledger'" class="month-switcher">
-                    <Button icon="pi pi-chevron-left" text rounded aria-label="Previous month" @click="moveMonth(-1)" />
-                    <button type="button" class="month-label" @click="thisMonth">{{ formatMonth(month) }}</button>
-                    <Button icon="pi pi-chevron-right" text rounded aria-label="Next month" @click="moveMonth(1)" />
-                </div>
-                <template v-if="canExport">
-                    <template v-if="hasMachines">
-                        <Button
-                            label="Export"
-                            :icon="exporting ? 'pi pi-spin pi-spinner' : 'pi pi-download'"
-                            severity="secondary"
-                            outlined
-                            :disabled="Boolean(exporting)"
-                            aria-haspopup="true"
-                            aria-controls="attendance-export-menu"
-                            @click="exportMenu.toggle($event)"
-                        />
-                        <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup class="export-menu">
-                            <template #item="{ item, props }">
-                                <a class="export-item" v-bind="props.action">
-                                    <span class="export-item-icon"><i :class="item.icon" /></span>
-                                    <span class="export-item-copy">
-                                        <strong>{{ item.label }}</strong>
-                                        <small>{{ item.detail }}</small>
-                                    </span>
-                                </a>
-                            </template>
-                        </Menu>
+    <UiSplit>
+        <UiBar>
+            <UiSegment v-model="tab" :options="views" aria-label="Part of attendance" />
+            <template #end>
+                <Select v-if="manager && tab === 'overview'" v-model="scope" :options="scopeOptions" option-label="name" option-value="id" filter aria-label="Whose month" class="whose">
+                    <template #option="{ option }">
+                        <span class="select-person"><PersonAvatar v-if="option.id" :person="option" /><span>{{ option.name }}<small v-if="option.former">Former teammate</small></span></span>
                     </template>
-                    <Button v-else label="Export Excel" icon="pi pi-download" severity="secondary" outlined :loading="Boolean(exporting)" @click="download()" />
+                </Select>
+                <UiStepper v-if="tab !== 'ledger'" :label="formatMonth(month)" @step="moveMonth" @now="thisMonth" />
+                <template v-if="canExport">
+                    <Button label="Export" icon="pi pi-download" severity="secondary" :loading="Boolean(exporting)" aria-haspopup="true" aria-controls="attendance-export-menu" @click="exportMenu.toggle($event)" />
+                    <Menu id="attendance-export-menu" ref="exportMenu" :model="exportItems" popup>
+                        <template #item="{ item, props }">
+                            <a v-bind="props.action" class="export"><i :class="item.icon" aria-hidden="true" /><span><strong>{{ item.label }}</strong><small>{{ item.detail }}</small></span></a>
+                        </template>
+                    </Menu>
                 </template>
-            </div>
-        </header>
-
-        <div v-if="tab === 'overview'" class="stat-strip" :aria-busy="loading">
-            <div class="stat-card">
-                <span class="stat-icon"><i class="pi pi-clock" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.worked) }}</strong><small>Total worked</small></div>
-                <Tag v-if="openToday.length && (everyone || !manager)" :value="`${openToday.length} live`" severity="success" />
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-calendar" /></span>
-                <div><strong>{{ loading ? '–' : stats.days }}</strong><small>Days with hours</small></div>
-            </div>
-            <div v-if="stats.leave" class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-calendar-minus" /></span>
-                <div><strong>{{ stats.leave }}</strong><small>{{ stats.leave === 1 ? 'Day' : 'Days' }} of leave</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon blue"><i class="pi pi-chart-line" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.average) }}</strong><small>Average day</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon amber"><i class="pi pi-hourglass" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.overtime) }}</strong><small>Overtime</small></div>
-            </div>
-            <div class="stat-card">
-                <span class="stat-icon rose"><i class="pi pi-pause" /></span>
-                <div><strong>{{ loading ? '–' : minutesLabel(stats.breaks) }}</strong><small>Break time</small></div>
-            </div>
-        </div>
-
-        <Tabs v-model:value="tab" lazy class="attendance-tabs">
-            <TabList>
-                <Tab value="overview"><i class="pi pi-chart-bar" /> Overview</Tab>
-                <Tab value="ledger"><i class="pi pi-list" /> Ledger</Tab>
-                <Tab value="team" v-if="manager"><i class="pi pi-users" /> Team</Tab>
-            </TabList>
-
-            <TabPanels>
-                <TabPanel value="overview">
-                    <div class="attendance-grid">
-                        <section class="panel attendance-heat">
-                            <header class="card-head">
-                                <div>
-                                    <p class="card-kicker">Pulse</p>
-                                    <h2>{{ formatMonth(month) }} <span class="muted">· {{ scopeName }}</span></h2>
-                                </div>
-                                <Select
-                                    v-if="manager"
-                                    v-model="scope"
-                                    :options="scopeOptions"
-                                    option-label="name"
-                                    option-value="id"
-                                    class="scope-select"
-                                    filter
-                                    aria-label="Whose month"
-                                >
-                                    <template #value="slotProps">
-                                        <div v-if="slotProps.value !== null" class="select-person compact">
-                                            <span class="person-dot" :style="{ background: scopeOptions.find((person) => person.id === slotProps.value)?.avatar_color }" />
-                                            <span>{{ scopeOptions.find((person) => person.id === slotProps.value)?.name }}</span>
-                                        </div>
-                                    </template>
-                                    <template #option="slotProps">
-                                        <div class="select-person compact">
-                                            <span class="person-dot" :style="{ background: slotProps.option.avatar_color }" />
-                                            <span>{{ slotProps.option.name }}<small v-if="slotProps.option.former"> · former</small></span>
-                                        </div>
-                                    </template>
-                                </Select>
-                            </header>
-
-                            <div class="heatmap">
-                                <span v-for="day in heatmapWeekdays" :key="day" class="heat-weekday">{{ day }}</span>
-                                <template v-for="(cell, index) in heatmap" :key="cell?.date || `empty-${index}`">
-                                    <span v-if="!cell" class="heat-cell empty" />
-                                    <button
-                                        v-else
-                                        type="button"
-                                        class="heat-cell"
-                                        :class="[`level-${cell.level}`, cell.leave, { weekend: cell.weekend, today: cell.today }]"
-                                        v-tooltip.top="cell.text"
-                                        :aria-label="cell.text"
-                                        @click="pickDay(cell)"
-                                    >
-                                        <span>{{ cell.day }}</span>
-                                        <small v-if="cell.people" class="heat-people"><i class="pi pi-user" /> {{ cell.people }}</small>
-                                        <i v-if="cell.row?.status === 'open' || cell.row?.status === 'on_break'" class="live-dot pulsing" />
-                                    </button>
-                                </template>
-                            </div>
-
-                            <p v-if="pickedDay" class="heat-picked" role="status">
-                                {{ pickedDay.text }}
-                            </p>
-
-                            <div class="heat-legend">
-                                <span>Less</span>
-                                <i class="level-none" /><i class="level-low" /><i class="level-mid" /><i class="level-high" /><i class="level-deep" />
-                                <span>More</span>
-                                <template v-if="!everyone && scopeLeave.length"><i class="leave" /><span>Leave</span></template>
-                                <span class="heat-note">{{ openToday.length ? `${openToday.length} shift${openToday.length === 1 ? '' : 's'} on the clock now` : 'No live shifts' }}</span>
-                            </div>
-                        </section>
-
-                        <section class="panel today-summary">
-                            <header class="card-head">
-                                <div>
-                                    <p class="card-kicker">Today</p>
-                                    <h2>{{ formatFullDay() }}</h2>
-                                </div>
-                                <Tag :value="manager ? 'Team' : 'You'" severity="secondary" />
-                            </header>
-                            <div v-if="openToday.length" class="live-list">
-                                <div v-for="row in openToday" :key="row.user_id" class="live-row">
-                                    <span class="presence-avatar online">
-                                        <PersonAvatar :person="memberFor(row.user_id)" :name="nameOf(row)" />
-                                    </span>
-                                    <span>
-                                        <strong>{{ nameOf(row) }}</strong>
-                                        <small>
-                                            {{ row.status === 'on_break' ? 'On a break' : 'Working now' }}
-                                            · in at {{ formatClock(row.check_in_at) }}
-                                            <template v-if="liveNeedsEmail(row) && row.user_email"> · {{ row.user_email }}</template>
-                                        </small>
-                                    </span>
-                                    <Tag :value="row.status === 'on_break' ? 'Break' : 'Live'" :severity="row.status === 'on_break' ? 'warn' : 'success'" />
-                                </div>
-                            </div>
-                            <div v-else class="empty-mini">
-                                <i class="pi pi-sun" />
-                                <p>{{ manager ? 'No one is on the clock right now.' : 'You are not on the clock right now.' }}</p>
-                            </div>
-                            <Divider />
-                            <div class="today-meta">
-                                <div><span>Working days</span><strong>{{ office.workspace.work_days?.length || 5 }}</strong></div>
-                                <div><span>Office hours</span><strong>{{ office.workspace.work_start }}–{{ office.workspace.work_end }}<template v-if="office.workspace.hours_name"> ({{ office.workspace.hours_name }})</template></strong></div>
-                                <div><span>Timezone</span><strong>{{ office.workspace.timezone }}</strong></div>
-                            </div>
-                        </section>
-                    </div>
-                </TabPanel>
-
-                <TabPanel value="ledger">
-                    <AttendanceLedger ref="ledger" :people="people" :people-ready="formerReady" :sees-everyone="manager" :day-state="dayState" @inspect="inspectRow" />
-                </TabPanel>
-
-                <TabPanel value="team" v-if="manager">
-                    <div class="team-grid">
-                        <button
-                            v-for="person in teamSummary"
-                            :key="person.id"
-                            type="button"
-                            class="team-card"
-                            :class="{ selected: scope === person.id }"
-                            @click="selectPerson(person.id)"
-                        >
-                            <span class="presence-avatar" :class="{ online: person.online }">
-                                <PersonAvatar :person="person" />
-                            </span>
-                            <span class="team-copy">
-                                <strong>{{ person.name }}</strong>
-                                <small>{{ person.title || 'Teammate' }}</small>
-                            </span>
-                            <span class="team-hours">
-                                <strong>{{ minutesLabel(person.worked) }}</strong>
-                                <small>{{ person.days }} day{{ person.days === 1 ? '' : 's' }}<template v-if="person.overtime"> · {{ minutesLabel(person.overtime) }} overtime</template></small>
-                            </span>
-                            <Tag v-if="person.open" value="Live" severity="success" />
-                        </button>
-                        <Skeleton v-for="index in loading ? 4 : 0" :key="index" height="4.5rem" border-radius="16px" />
-                        <div v-if="!loading && !teamSummary.length" class="empty-state small">
-                            <i class="pi pi-users" />
-                            <p>No team attendance in this month yet.</p>
-                        </div>
-                    </div>
-                </TabPanel>
-            </TabPanels>
-        </Tabs>
-
-        <Dialog v-model:visible="detailOpen" modal :style="{ width: '34rem' }" class="smack-dialog" @hide="selectedRow = null; fix.open = false">
-            <template #header>
-                <div class="dialog-title">
-                    <span class="dialog-icon"><i class="pi pi-stopwatch" /></span>
-                    <div>
-                        <strong>{{ selectedRow ? formatFullDay(selectedRow.work_date) : 'Shift' }}</strong>
-                        <small>{{ selectedRow?.user_name }}</small>
-                    </div>
-                </div>
             </template>
-            <div v-if="selectedRow" class="shift-detail">
-                <div class="shift-detail-stats">
-                    <div><span>Worked</span><strong>{{ selectedRow.counted_label || selectedRow.work_label }}</strong></div>
-                    <div><span>Regular</span><strong>{{ selectedRow.regular_label || '0m' }}</strong></div>
-                    <div><span>Overtime</span><strong>{{ selectedRow.overtime_label || '0m' }}</strong></div>
-                    <div><span>Breaks</span><strong>{{ selectedRow.break_label }}</strong></div>
-                </div>
-                <div class="shift-detail-times">
-                    <span><i class="pi pi-sign-in" /> {{ selectedRow.check_in_at ? formatClock(selectedRow.check_in_at) : 'Not checked in' }}</span>
-                    <span><i class="pi pi-sign-out" /> {{ selectedRow.check_out_at ? formatClock(selectedRow.check_out_at) : selectedRow.missing_checkout ? 'No check-out' : 'Still open' }}</span>
-                </div>
-                <ol v-if="selectedRow.events?.length" class="event-timeline">
-                    <li v-for="event in selectedRow.events" :key="`${event.type}-${event.happened_at}`">
-                        <span class="timeline-dot" />
-                        <span>{{ shiftLabel(event.type) }}</span>
-                        <time>{{ formatClock(event.happened_at) }}</time>
-                    </li>
-                </ol>
-                <section v-if="touches.length" class="touch-list" aria-labelledby="touch-list-title">
-                    <h3 id="touch-list-title">Touches at the machine</h3>
-                    <ol class="event-timeline">
-                        <li v-for="(touch, index) in touches" :key="index" :class="{ 'is-uncounted': !touch.counted }">
-                            <span class="timeline-dot" />
-                            <span>{{ touch.counted ? shiftLabel(touch.counted) : 'No change to the hours' }}</span>
-                            <time>{{ formatClock(touch.at) }}</time>
-                        </li>
-                    </ol>
-                </section>
-                <Message v-if="notes(selectedRow)" severity="info" :closable="false">{{ notes(selectedRow) }}</Message>
-                <div v-if="canCorrect && selectedRow.needs_review" class="day-review">
-                    <p>The attendance machine also has punches for this day. These hours are SmackChat's. Which record is right?</p>
-                    <div class="settings-actions">
-                        <Button label="Keep SmackChat's" size="small" severity="secondary" outlined :disabled="fix.busy" @click="review('app')" />
-                        <Button label="Use the machine's" size="small" :disabled="fix.busy" @click="review('machine')" />
-                    </div>
-                </div>
-                <form v-else-if="canCorrect && fix.open" class="day-fix" @submit.prevent="saveFix">
-                    <div class="field">
-                        <label for="fix-in">Check in</label>
-                        <DateField v-model="fix.in" input-id="fix-in" time required />
-                    </div>
-                    <div class="field">
-                        <label for="fix-out">Check out</label>
-                        <DateField v-model="fix.out" input-id="fix-out" time required />
-                    </div>
-                    <label class="day-fix-next"><ToggleSwitch v-model="fix.next" /> Left after midnight</label>
-                    <p class="fine">Office time ({{ office.workspace.timezone }}). Later machine punches will not change this day.</p>
-                    <div class="settings-actions">
-                        <Button type="submit" label="Save times" size="small" :loading="fix.busy" />
-                        <Button label="Cancel" size="small" severity="secondary" text @click="fix.open = false" />
-                    </div>
-                </form>
-                <Button v-else-if="canCorrect && (selectedRow.status === 'completed' && !selectedRow.provisional)" label="Correct times" icon="pi pi-pencil" size="small" severity="secondary" outlined class="day-fix-open" @click="startFix" />
-            </div>
-        </Dialog>
-    </div>
+        </UiBar>
+
+        <template v-if="tab === 'overview'">
+            <UiStats :busy="loading">
+                <UiStat label="Worked" :value="loading ? '–' : minutesLabel(stats.worked)" :note="loading ? '' : `${stats.days} ${stats.days === 1 ? 'day' : 'days'} with hours`" />
+                <UiStat label="Average day" :value="loading ? '–' : minutesLabel(stats.average)" :note="`A full day is ${minutesLabel(fullDay)}`" />
+                <UiStat label="Overtime" :value="loading ? '–' : minutesLabel(stats.overtime)" />
+                <UiStat label="Breaks" :value="loading ? '–' : minutesLabel(stats.breaks)" />
+                <UiStat v-if="stats.leave" label="Leave" :value="`${stats.leave} ${stats.leave === 1 ? 'day' : 'days'}`" />
+            </UiStats>
+            <MonthTable :cells="calendar" :standard="fullDay" :chosen="opened?.id === scope ? opened.date : ''" :busy="loading" @pick="(cell) => openDay({ date: cell.date, id: scope })" />
+
+            <section class="floor" aria-labelledby="floor-title">
+                <header>
+                    <h2 id="floor-title" class="section-title">{{ manager ? `${openToday.length} on the clock` : openToday.length ? 'You are on the clock' : 'Not on the clock' }}</h2>
+                    <p class="muted">{{ formatFullDay() }}<template v-if="manager && awayToday > 0">, {{ awayToday }} {{ awayToday === 1 ? 'person has' : 'people have' }} not been in</template>. The office is open {{ wallClockLabel(office.workspace.work_start) }} to {{ wallClockLabel(office.workspace.work_end) }}<template v-if="office.workspace.hours_name"> ({{ office.workspace.hours_name }})</template>, {{ office.workspace.timezone }} time.</p>
+                </header>
+                <FloorLine v-if="floor.length" :people="floor" :start="office.workspace.work_start" :end="office.workspace.work_end" :zone="office.workspace.timezone" :chosen="opened?.row && opened.date === opened.row.work_date && opened.date === today ? opened.id : null" @pick="(line) => inspect(line.row)" />
+                <UiEmpty v-else icon="pi pi-clock">{{ manager ? 'Nobody has checked in yet today.' : 'You have not checked in today.' }}</UiEmpty>
+            </section>
+        </template>
+
+        <AttendanceLedger v-if="tab === 'ledger'" ref="ledger" :people="people" :people-ready="formerReady" :sees-everyone="manager" :chosen="opened?.row?.id" @inspect="inspect" />
+        <TeamTable v-if="tab === 'team' && manager" :people="teamSummary" :totals="team?.totals" :loading="loading" @pick="selectPerson" />
+
+        <template v-if="opened" #peek>
+            <TeamDay v-if="opened.id === EVERYONE" :key="opened.date" :date="opened.date" :people="openedCell?.people" :minutes="openedCell?.minutes" :away="awayOn" @close="openDay(null)" @ledger="showInLedger" />
+            <DayPeek v-else :key="`${opened.id}-${opened.date}`" :date="opened.date" :row="openedRow" :person="memberFor(opened.id)" :name="openedRow?.user_name || (opened.id === auth.user.id ? auth.user.name : nameFor(opened.id))" :leave="openedLeave" :kind="openedCell?.kind" :office-day="officeDays.find((entry) => entry.date === opened.date)" :loading="loading" @close="openDay(null)" @changed="refresh" />
+        </template>
+    </UiSplit>
 </template>
+
+<style scoped>
+.whose { width: 190px; }
+
+.export { max-width: 320px; height: auto; padding-block: 8px; align-items: flex-start; }
+.export > span { display: grid; gap: 1px; }
+.export strong { font-weight: 500; }
+.export small { color: var(--muted); font-size: var(--type-sm); line-height: 1.4; }
+
+.floor {
+    --row-edge: var(--edge);
+    margin-top: 28px;
+}
+
+.floor header { padding: 0 var(--edge) 12px; }
+.floor :deep(.floor-wrap) { border-block: 1px solid var(--line); }
+
+@media (max-width: 700px) {
+    .whose { flex: 1; width: auto; }
+}
+</style>

@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AssistantChat from '@/components/AssistantChat.vue';
 import AssistantHistory from '@/components/AssistantHistory.vue';
-import TockMark from '@/components/TockMark.vue';
 import { ASSISTANT, clampSpot } from '@/lib/assistant';
 import { useAssistantStore } from '@/stores/assistant';
 import { useOfficeStore } from '@/stores/office';
@@ -130,7 +129,7 @@ function onKey(event) {
         v-if="!open"
         ref="button"
         type="button"
-        class="tock-button"
+        class="tock-button floats"
         :class="[spot.side, { dragging: dragged }]"
         :style="{ '--tock-bottom': `${spot.bottom}px` }"
         :aria-label="unseen ? `Open ${ASSISTANT}. There is a new answer.` : `Open ${ASSISTANT}`"
@@ -140,20 +139,117 @@ function onKey(event) {
         @click="onClick"
         @keydown="onKey"
     >
-        <TockMark :size="52" :thinking="Boolean(assistant.writing)" />
-        <span v-if="unseen" class="tock-unseen" aria-hidden="true" />
+        <i :class="assistant.writing ? 'pi pi-spin pi-spinner' : 'tock-icon'" aria-hidden="true" />
+        <span v-if="unseen" class="unseen" aria-hidden="true" />
     </button>
 
-    <section v-else class="tock-panel" :class="spot.side" role="dialog" :aria-label="ASSISTANT" @keydown.esc="onEscape">
+    <section v-else class="tock-panel floats" :class="spot.side" role="dialog" :aria-label="ASSISTANT" @keydown.esc="onEscape">
         <header>
-            <TockMark :size="30" :thinking="Boolean(assistant.writing)" />
-            <strong>{{ ASSISTANT }}</strong>
-            <Button icon="pi pi-plus" text rounded size="small" severity="secondary" aria-label="New chat" v-tooltip.bottom="'New chat'" @click="pick(null)" />
-            <Button icon="pi pi-history" text rounded size="small" severity="secondary" aria-label="Your chats" aria-haspopup="dialog" v-tooltip.bottom="'Your chats'" @click="history.toggle($event)" />
-            <Button icon="pi pi-expand" text rounded size="small" severity="secondary" aria-label="Open the full page" v-tooltip.bottom="'Full page'" @click="openPage" />
-            <Button icon="pi pi-times" text rounded size="small" severity="secondary" :aria-label="`Close ${ASSISTANT}`" @click="close" />
+            <h2>{{ ASSISTANT }}</h2>
+            <button type="button" class="icon-btn" aria-label="New chat" v-tooltip.bottom="'New chat'" @click="pick(null)"><i class="pi pi-plus" aria-hidden="true" /></button>
+            <button type="button" class="icon-btn" aria-label="Your chats" aria-haspopup="dialog" v-tooltip.bottom="'Your chats'" @click="history.toggle($event)"><i class="pi pi-history" aria-hidden="true" /></button>
+            <button type="button" class="icon-btn" aria-label="Open the full page" v-tooltip.bottom="'Full page'" @click="openPage"><i class="pi pi-expand" aria-hidden="true" /></button>
+            <button type="button" class="icon-btn" :aria-label="`Close ${ASSISTANT}`" @click="close"><i class="pi pi-times" aria-hidden="true" /></button>
             <Popover ref="history"><AssistantHistory class="in-popover" @open="pick" @new="pick(null)" /></Popover>
         </header>
         <AssistantChat ref="chat" compact />
     </section>
 </template>
+
+<style scoped>
+.tock-button {
+    --tock-edge: 20px;
+    position: fixed;
+    bottom: calc(var(--tock-bottom) + env(safe-area-inset-bottom));
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--primary);
+    font-size: 18px;
+    box-shadow: var(--float);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    transition: background var(--motion-fast) ease;
+}
+
+.tock-button.right { right: calc(var(--tock-edge) + env(safe-area-inset-right)); }
+.tock-button.left { left: calc(var(--tock-edge) + env(safe-area-inset-left)); }
+.tock-button:hover { background: var(--hover-strong); }
+.tock-button.dragging { cursor: grabbing; }
+
+.unseen {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--canvas);
+    border-radius: 50%;
+    background: var(--danger);
+}
+
+.tock-panel {
+    position: fixed;
+    bottom: 20px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: 400px;
+    height: min(640px, calc(100dvh - 40px));
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--float-high);
+}
+
+.tock-panel.right { right: 20px; }
+.tock-panel.left { left: 20px; }
+
+header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    min-height: 48px;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid var(--line);
+}
+
+h2 { flex: 1; }
+
+/* On the left it stands beside the menu, not on it. */
+@media (min-width: 1081px) {
+    .tock-button.left,
+    .tock-panel.left { left: calc(var(--side-width) + 20px); }
+}
+
+/* A call has the lower right corner. */
+body:has(.call-dock) .tock-button.right {
+    bottom: max(calc(var(--tock-bottom) + env(safe-area-inset-bottom)), calc(var(--call-dock-h, 0px) + 36px));
+}
+
+@media (max-width: 640px) {
+    .tock-button { --tock-edge: 12px; }
+
+    .tock-panel,
+    .tock-panel.left,
+    .tock-panel.right {
+        inset: 0;
+        z-index: 80;
+        width: 100%;
+        height: 100dvh;
+        border: 0;
+        border-radius: 0;
+    }
+
+    header { padding-top: env(safe-area-inset-top); }
+}
+</style>

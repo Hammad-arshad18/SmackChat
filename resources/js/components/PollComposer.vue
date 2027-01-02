@@ -104,12 +104,9 @@ function send() {
 <template>
     <Dialog v-model:visible="visible" modal :style="{ width: '34rem' }" class="smack-dialog">
         <template #header>
-            <div class="dialog-title">
-                <span class="dialog-icon"><i class="pi pi-chart-bar" /></span>
-                <div><strong>New poll</strong><small v-if="props.channel">Everyone in {{ props.channel }} can vote</small></div>
-            </div>
+            <div class="dialog-title"><div><strong>New poll</strong><small v-if="props.channel">Everyone in {{ props.channel }} can vote</small></div></div>
         </template>
-        <form class="form-stack poll-form" @submit.prevent="send">
+        <form class="form-stack" @submit.prevent="send">
             <div class="field">
                 <label for="poll-question">Question</label>
                 <Textarea id="poll-question" v-model="form.question" rows="2" :maxlength="QUESTION_LENGTH" auto-resize fluid autofocus placeholder="What do you want to know?" />
@@ -117,21 +114,21 @@ function send() {
 
             <div class="field">
                 <span id="poll-options" class="form-label">Options</span>
-                <ol ref="list" class="poll-form-options" aria-labelledby="poll-options">
+                <ol ref="list" class="options" aria-labelledby="poll-options">
                     <li v-for="(option, index) in form.options" :key="option.id">
                         <InputText v-model="option.text" :maxlength="OPTION_LENGTH" :placeholder="`Option ${index + 1}`" :aria-label="`Option ${index + 1}`" fluid @keydown.enter.prevent="next(index)" />
-                        <Button icon="pi pi-times" text rounded size="small" severity="secondary" type="button" :aria-label="`Remove option ${index + 1}`" :disabled="form.options.length <= 2" @click="removeOption(index)" />
+                        <Button icon="pi pi-times" text severity="secondary" type="button" :aria-label="`Remove option ${index + 1}`" :disabled="form.options.length <= 2" @click="removeOption(index)" />
                     </li>
                 </ol>
                 <p v-if="doubled" class="field-error" role="alert">Two options say the same.</p>
-                <Button v-if="form.options.length < MAX_NEW_OPTIONS" label="Add option" icon="pi pi-plus" text size="small" type="button" class="poll-form-add" @click="addOption" />
+                <Button v-if="form.options.length < MAX_NEW_OPTIONS" label="Add option" icon="pi pi-plus" size="small" severity="secondary" type="button" class="add" @click="addOption" />
                 <p v-else class="fine">{{ MAX_NEW_OPTIONS }} options is the most a new poll can have.</p>
             </div>
 
             <div class="field">
                 <span id="poll-several" class="form-label">Each person chooses</span>
-                <div class="poll-form-choice">
-                    <SelectButton v-model="form.several" :options="CHOICES" option-label="label" option-value="value" :allow-empty="false" aria-labelledby="poll-several" />
+                <div class="choice">
+                    <UiSegment v-model="form.several" :options="CHOICES" aria-labelledby="poll-several" />
                     <Select v-if="form.several" v-model="form.most" :options="limits" option-label="label" option-value="value" aria-label="How many options" />
                 </div>
             </div>
@@ -164,9 +161,34 @@ function send() {
 
             <Message v-if="problem" severity="error" :closable="false" role="alert">{{ problem }}</Message>
             <div class="dialog-actions">
-                <Button label="Cancel" text severity="secondary" type="button" @click="visible = false" />
-                <Button type="submit" label="Send poll" icon="pi pi-send" :disabled="!ready" />
+                <Button label="Cancel" severity="secondary" type="button" @click="visible = false" />
+                <Button type="submit" label="Send poll" :disabled="!ready" />
             </div>
         </form>
     </Dialog>
 </template>
+
+<style scoped>
+.options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.options li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.add { justify-self: start; }
+
+.choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+</style>

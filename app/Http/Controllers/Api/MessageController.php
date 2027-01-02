@@ -45,6 +45,9 @@ class MessageController extends ApiController
             'after' => ['nullable', 'integer'],
             'focus' => ['nullable', 'string', 'max:80'],
             'since' => ['nullable', 'date'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'from_id' => ['nullable', 'integer'],
             'peek' => ['sometimes', 'boolean'],
         ]);
 
@@ -64,6 +67,18 @@ class MessageController extends ApiController
             ? null
             : (clone $messages)->whereNull('parent_id')->findOrFail($data['parent_id'])->id;
         $query = (clone $messages)->where('parent_id', $parentId);
+
+        // A period to read, for a summary. It marks nothing as read.
+        if (array_filter([$data['from'] ?? null, $data['to'] ?? null, $data['from_id'] ?? null])) {
+            return response()->json($history->period(
+                $query,
+                $user,
+                empty($data['from']) ? null : Carbon::parse($data['from']),
+                empty($data['to']) ? null : Carbon::parse($data['to']),
+                empty($data['from_id']) ? null : (int) $data['from_id'],
+                empty($data['before']) ? null : (int) $data['before'],
+            ));
+        }
 
         if (! empty($data['after'])) {
             return response()->json($history->after($query, $user, (int) $data['after']));

@@ -3,7 +3,7 @@
  * a Word file is read by the server when it arrives, and a picture has none.
  */
 
-import { isPdf, openPdf } from '@/lib/pdf';
+import { closePdf, isPdf, openPdf } from '@/lib/pdf';
 
 /** A CV is a page or three. What comes after is certificates. */
 const MAX_PAGES = 8;
@@ -22,7 +22,7 @@ export async function readCv(file) {
     } catch {
         return '';
     } finally {
-        await pdf?.loadingTask.destroy();
+        await closePdf(pdf);
     }
 }
 

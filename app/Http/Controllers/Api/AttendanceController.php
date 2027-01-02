@@ -9,11 +9,14 @@ use App\Models\WorkspaceMember;
 use App\Services\AblyPublisher;
 use App\Services\AttendanceLedger;
 use App\Services\AttendanceService;
+use App\Services\AttendanceTally;
 use App\Services\AttendanceWorkbook;
 use App\Services\AuditLogger;
 use App\Services\LeaveCalendar;
 use App\Services\MachineAttendance;
 use App\Services\MachineWorkbook;
+use App\Services\ScheduleInspector;
+use App\Services\TimeCardWorkbook;
 use App\Support\LedgerFilter;
 use App\Support\OpaqueId;
 use App\Support\Permissions;
@@ -26,6 +29,9 @@ use Illuminate\Validation\ValidationException;
 class AttendanceController extends ApiController
 {
     private const MOST_EXPORTED = 5000;
+
+    /** A time card has a row for every date, also the ones without attendance. */
+    private const MOST_CARD_ROWS = 20000;
 
     private const MOST_PUNCHES = 100000;
 
@@ -166,7 +172,7 @@ class AttendanceController extends ApiController
      * A month of days: one person's with `user_id`, your own with `mine`. Someone who may not see
      * attendance always gets their own.
      */
-    public function month(Request $request, AttendanceService $attendance, AttendanceLedger $ledger, LeaveCalendar $calendar)
+    public function month(Request $request, AttendanceService $attendance, AttendanceLedger $ledger, LeaveCalendar $calendar, AttendanceTally $tally, ScheduleInspector $schedule)
     {
         $data = $request->validate([
             'mine' => ['sometimes', 'boolean'],
@@ -188,6 +194,15 @@ class AttendanceController extends ApiController
             'month' => $start->format('Y-m'),
             'rows' => $attendance->listDays($rows, $leave),
             'leave' => $this->presentLeave($leave),
+            'calendar' => $schedule->calendar($workspace, $start, $end),
+            // Working days this person neither came in nor was on leave: the date, and how much of it.
+            'absent' => $person === null ? (object) [] : (object) $tally->absent(
+                array_flip($schedule->workingDates($workspace, $start, $end)),
+                now()->timezone($workspace->timezone)->toDateString(),
+                WorkspaceMember::query()->where('workspace_id', $workspace->id)->where('user_id', $person)->first()?->created_at?->timezone($workspace->timezone)->toDateString(),
+                $rows->mapWithKeys(fn (AttendanceDay $day) => [$day->work_date->toDateString() => true])->all(),
+                $leave,
+            ),
         ]);
     }
 
@@ -212,11 +227,16 @@ class AttendanceController extends ApiController
     }
 
     /** What those days add up to, for each person and each date. */
-    public function summary(Request $request, AttendanceLedger $ledger)
+    public function summary(Request $request, AttendanceLedger $ledger, ScheduleInspector $schedule)
     {
-        $summary = $ledger->summary($this->workspace($request), $this->filter($request));
+        $filter = $this->filter($request);
+        $summary = $ledger->summary($this->workspace($request), $filter);
 
-        return response()->json([...$summary, 'leave' => $this->presentLeave($summary['leave'])]);
+        return response()->json([
+            ...$summary,
+            'leave' => $this->presentLeave($summary['leave']),
+            'calendar' => $schedule->calendar($this->workspace($request), $filter->from, $filter->to),
+        ]);
     }
 
     /** People who left and still have days or leave here, so they can be chosen. */
@@ -299,6 +319,32 @@ class AttendanceController extends ApiController
         return $this->spreadsheet($bytes, 'attendance-machine-'.$workspace->slug.'-'.$filter->period().'.xlsx');
     }
 
+    /** The time card: one row for each person and date, laid out like BioTime's own report. */
+    public function timeCardExport(Request $request, TimeCardWorkbook $workbook, AuditLogger $audit)
+    {
+        $this->requirePermission($request, Permissions::ATTENDANCE_EXPORT);
+        $workspace = $this->workspace($request);
+        $filter = $this->filter($request);
+        $dates = $workbook->dates($workspace, $filter);
+
+        if ($dates === []) {
+            throw ValidationException::withMessages(['from' => 'These dates have not come yet, so there is nothing on the time card.']);
+        }
+
+        $people = $workbook->people($workspace, $filter, $this->membership($request)->allows(Permissions::EMPLOYEES_VIEW));
+        $rows = count($people) * count($dates);
+        if ($rows > self::MOST_CARD_ROWS && ! $filter->wholeMonth()) {
+            throw ValidationException::withMessages([
+                'from' => 'That is '.number_format($rows).' rows, and one file holds '.number_format(self::MOST_CARD_ROWS).'. Choose fewer people or a shorter period.',
+            ]);
+        }
+
+        $bytes = $workbook->render($workspace, $filter, $people, $dates);
+        $this->recordExport($request, $audit, $filter, $rows, 'time-card');
+
+        return $this->spreadsheet($bytes, 'attendance-time-card-'.$workspace->slug.'-'.$filter->period().'.xlsx');
+    }
+
     private function recordExport(Request $request, AuditLogger $audit, LedgerFilter $filter, int $rows, string $kind): void
     {
         $audit->record('attendance.exported', $this->workspace($request), $request->user(), array_filter([
@@ -307,7 +353,7 @@ class AttendanceController extends ApiController
             'from' => $filter->from->toDateString(),
             'to' => $filter->to->toDateString(),
             'member_ids' => $filter->people,
-            'status' => $kind === 'machine' ? null : $filter->status,
+            'status' => $kind === 'smackchat' ? $filter->status : null,
             'rows' => $rows,
         ], fn ($value) => $value !== null), null, $request);
     }

@@ -1,100 +1,80 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import api, { errorText } from '@/api';
 import ApprovalsHint from '@/components/ApprovalsHint.vue';
 import SupplyForm from '@/components/supplies/SupplyForm.vue';
-import SupplyList from '@/components/supplies/SupplyList.vue';
-import { useRefresh } from '@/refresh';
+import SupplyPeek from '@/components/supplies/SupplyPeek.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiRecords from '@/components/ui/UiRecords.vue';
+import UiSearch from '@/components/ui/UiSearch.vue';
+import UiSplit from '@/components/ui/UiSplit.vue';
+import UiState from '@/components/ui/UiState.vue';
+import { shortDay } from '@/lib/employees';
+import { itemsLine, supplyStatus } from '@/lib/supplies';
+import { toneOf, useRecords } from '@/records';
 import { useOfficeStore } from '@/stores/office';
+import { openBeside } from '@/page';
 
-/** Office supplies: their own requests, and the record of everyone's for those who see them. Deciding is on the Approvals page. */
+/** Office supplies: their own requests, and the record of everyone's for those who see them, with the one that is open beside them. Deciding is on the Approvals page. */
 const office = useOfficeStore();
 const route = useRoute();
 const router = useRouter();
-const data = ref(null);
-const failed = ref('');
-const words = ref('');
-const page = ref(1);
 const adding = ref(false);
+const show = ref('');
 const tabs = [{ value: 'mine', label: 'My requests' }, { value: 'all', label: 'All requests' }];
 const filters = [{ value: '', label: 'All' }, { value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }];
 const seesAll = computed(() => Boolean(office.workspace.supplies?.sees_all));
 const tab = computed(() => (seesAll.value && route.query.tab === 'all' ? 'all' : 'mine'));
-const show = ref('');
-const pages = computed(() => Math.max(1, Math.ceil((data.value?.total || 0) / (data.value?.per_page || 1))));
-
-useRefresh('smack-supplies', load);
-let typing = null;
-watch(words, () => {
-    clearTimeout(typing);
-    typing = setTimeout(() => turn(1), 250);
+const list = useRecords('smack-supplies', {
+    path: () => `/workspaces/${office.slug}/supplies`,
+    params: () => ({ of: tab.value, show: show.value || undefined }),
+    key: 'requests',
 });
-watch([show, tab], () => {
-    // Not the other list's rows under this one's name.
-    if (data.value) data.value = { ...data.value, requests: null };
-    turn(1);
-});
-function turn(to) {
-    page.value = to;
+const empty = computed(() => (list.words || show.value ? 'No requests match.' : tab.value === 'all' ? 'Nobody has asked for supplies yet.' : 'You have not asked for anything yet.'));
+/** What is issued still has to be confirmed by whoever asked for it. */
+const state = (row) => (tab.value === 'mine' && row.status === 'issued' ? { label: 'Confirm that you have it', severity: 'warn' } : supplyStatus(row.status));
 
-    return load();
-}
-
-const panel = ref(null);
-/** The buttons are below the list, and the next page is read from its top. */
-async function leaf(to) {
-    await turn(to);
-    await nextTick();
-    panel.value?.scrollIntoView({ block: 'start' });
-}
-
-let asked = 0;
-async function load() {
-    const mine = ++asked;
-    try {
-        const { data: answer } = await api.get(`/workspaces/${office.slug}/supplies`, { params: { of: tab.value, show: show.value || undefined, q: words.value.trim() || undefined, page: page.value } });
-        // Another tab or word was chosen meanwhile.
-        if (mine !== asked) return true;
-        data.value = answer;
-        failed.value = '';
-
-        return true;
-    } catch (error) {
-        if (mine === asked && !data.value?.requests) failed.value = errorText(error);
-
-        return false;
-    }
-}
+const opened = computed(() => route.query.request || null);
+const open = (ref) => openBeside(router, route, 'request', ref);
 </script>
 
 <template>
-    <div class="page asset-page">
-        <header class="page-head">
-            <div>
-                <p class="eyebrow">Supplies</p>
-                <h1 class="display-title">Office supplies</h1>
-                <p class="lede">Ask for what the office needs, and follow it until you have it.</p>
-            </div>
-            <div class="page-tools"><Button label="New request" icon="pi pi-plus" @click="adding = true" /></div>
-        </header>
-        <ApprovalsHint :count="data?.to_decide || 0" />
-        <SelectButton v-if="seesAll" :model-value="tab" :options="tabs" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Whose requests" @update:model-value="(value) => router.push({ query: { tab: value } })" />
-        <section ref="panel" class="panel asset-panel">
-            <div class="asset-filters">
-                <SelectButton v-model="show" :options="filters" option-label="label" option-value="value" :allow-empty="false" class="payroll-tabs" aria-label="Which requests" />
-                <InputText v-model="words" class="asset-search" type="search" :placeholder="tab === 'all' ? 'Number, person, item or code' : 'Number or item'" aria-label="Search supplies requests" maxlength="120" />
-            </div>
-            <template v-if="failed"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></template>
-            <Skeleton v-else-if="!data?.requests" height="10rem" border-radius="14px" />
-            <SupplyList v-else-if="data.requests.length" :rows="data.requests" :mine="tab === 'mine'" />
-            <div v-else class="empty-mini"><i class="pi pi-shopping-bag" /><p>{{ words || show ? 'No requests match.' : tab === 'all' ? 'Nobody has asked for supplies yet.' : 'You have not asked for anything yet.' }}</p></div>
-            <div v-if="pages > 1" class="asset-pages">
-                <Button icon="pi pi-chevron-left" text rounded aria-label="Previous page" :disabled="page <= 1" @click="leaf(page - 1)" />
-                <span class="fine">Page {{ page }} of {{ pages }}</span>
-                <Button icon="pi pi-chevron-right" text rounded aria-label="Next page" :disabled="page >= pages" @click="leaf(page + 1)" />
-            </div>
-        </section>
-        <SupplyForm v-model:visible="adding" />
-    </div>
+    <UiSplit>
+        <UiBar>
+            <UiSegment v-if="seesAll" :model-value="tab" :options="tabs" aria-label="Whose requests" @update:model-value="(value) => router.push({ query: { tab: value } })" />
+            <UiSegment v-else v-model="show" :options="filters" aria-label="Which requests" />
+            <template #end><Button label="New request" icon="pi pi-plus" @click="adding = true" /></template>
+        </UiBar>
+        <UiBar>
+            <UiSearch v-model="list.words" :placeholder="tab === 'all' ? 'Number, person, item or code' : 'Number or item'" />
+            <UiSegment v-if="seesAll" v-model="show" :options="filters" aria-label="Which requests" />
+            <span v-if="list.rows" class="count-note">{{ list.total === 1 ? '1 request' : `${list.total} requests` }}</span>
+        </UiBar>
+        <div v-if="list.data?.to_decide" class="hint"><ApprovalsHint :count="list.data.to_decide" /></div>
+        <UiRecords v-slot="{ sortable }" :list="list" :opened="opened" icon="pi pi-shopping-bag" :empty="empty" :min-width="tab === 'all' ? '760px' : '620px'" @open="(row) => open(row.ref)">
+            <Column field="number" header="Number" :sortable="sortable" class="nowrap">
+                <template #body="{ data }"><button type="button" class="who" :aria-label="`Open ${data.number}`" @click.stop="open(data.ref)"><strong>{{ data.number }}</strong></button></template>
+            </Column>
+            <Column header="Items" style="min-width: 200px"><template #body="{ data }"><span class="items-line">{{ itemsLine(data.items) }}</span></template></Column>
+            <Column v-if="tab === 'all'" field="requested_by" header="Requested by" :sortable="sortable" />
+            <Column field="department" header="Department" :sortable="sortable" />
+            <Column field="requested_on" header="Date" :sortable="sortable" class="nowrap"><template #body="{ data }">{{ shortDay(data.requested_on) }}</template></Column>
+            <Column field="status" header="State" :sortable="sortable" class="nowrap"><template #body="{ data }"><UiState :tone="toneOf(state(data).severity)">{{ state(data).label }}</UiState></template></Column>
+        </UiRecords>
+
+        <template v-if="opened" #peek><SupplyPeek :key="opened" :supply="opened" @close="open()" @changed="list.load()" /></template>
+    </UiSplit>
+    <SupplyForm v-model:visible="adding" />
 </template>
+
+<style scoped>
+.hint { padding: 0 var(--edge) 14px; }
+
+/* Two lines of items at most: all of them are in the request. */
+.items-line {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+</style>

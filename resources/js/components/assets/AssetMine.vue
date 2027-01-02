@@ -1,52 +1,44 @@
 <script setup>
 import { ref } from 'vue';
-import api, { errorText } from '@/api';
-import { useAssetRefresh } from '@/assets';
 import ReportProblem from '@/components/assets/ReportProblem.vue';
+import UiBar from '@/components/ui/UiBar.vue';
+import UiRecords from '@/components/ui/UiRecords.vue';
+import UiState from '@/components/ui/UiState.vue';
 import { assetStatus } from '@/lib/assets';
 import { shortDay } from '@/lib/employees';
+import { toneOf, useRecords } from '@/records';
 import { useOfficeStore } from '@/stores/office';
 
-/** What this person has from the company. */
+/** What this person has from the company. They can only say what is wrong with it, so a row opens nothing. */
 const office = useOfficeStore();
-const assets = ref(null);
-const failed = ref('');
 const reporting = ref(null);
-
-useAssetRefresh(load);
-
-async function load() {
-    try {
-        assets.value = (await api.get(`/workspaces/${office.slug}/assets/mine`)).data.assets;
-        failed.value = '';
-
-        return true;
-    } catch (error) {
-        if (!assets.value) failed.value = errorText(error);
-
-        return false;
-    }
-}
-const detail = (row) => [row.tag, row.category, row.serial, row.held_since ? `yours since ${shortDay(row.held_since)}` : '', row.out?.expected_on ? `back by ${shortDay(row.out.expected_on)}` : ''].filter(Boolean).join(' · ');
+const list = useRecords('smack-assets', { path: () => `/workspaces/${office.slug}/assets/mine`, key: 'assets' });
 </script>
 
 <template>
-    <section v-if="failed" class="panel"><p>{{ failed }}</p><Button label="Try again" size="small" severity="secondary" outlined @click="load" /></section>
-    <Skeleton v-else-if="!assets" height="12rem" border-radius="22px" />
-    <section v-else class="panel">
-        <ul v-if="assets.length" class="asset-list">
-            <li v-for="row in assets" :key="row.ref">
-                <span class="stat-icon"><i class="pi pi-box" aria-hidden="true" /></span>
-                <div class="setting-copy">
-                    <strong>{{ row.name }}</strong>
-                    <small>{{ detail(row) }}</small>
-                    <small v-if="row.problem" class="asset-problem">Reported: {{ row.problem }}</small>
-                </div>
-                <Tag :value="assetStatus(row).label" :severity="assetStatus(row).severity" />
-                <Button v-if="row.status === 'in_use'" :label="row.problem ? 'Report again' : 'Report a problem'" :aria-label="`Report a problem with ${row.name}`" size="small" severity="secondary" outlined @click="reporting = row" />
-            </li>
-        </ul>
-        <div v-else class="empty-mini"><i class="pi pi-box" /><p>You have nothing from the company at the moment.</p></div>
-        <ReportProblem v-model:asset="reporting" @reported="load" />
-    </section>
+    <div class="page flush">
+        <UiBar v-if="$slots.default"><slot /></UiBar>
+        <UiRecords v-slot="{ sortable }" :list="list" plain icon="pi pi-box" empty="You have nothing from the company at the moment." min-width="680px">
+            <Column field="tag" header="Tag" :sortable="sortable" class="nowrap" />
+            <Column field="name" header="Name" :sortable="sortable">
+                <template #body="{ data }"><span class="two-lines"><strong>{{ data.name }}</strong><small v-if="data.serial">{{ data.serial }}</small></span></template>
+            </Column>
+            <Column field="category" header="Type" :sortable="sortable" class="wide-only" header-class="wide-only" />
+            <Column field="held_since" header="Yours since" :sortable="sortable" class="wide-only" header-class="wide-only"><template #body="{ data }">{{ shortDay(data.held_since) }}</template></Column>
+            <Column field="status" header="State" :sortable="sortable">
+                <template #body="{ data }">
+                    <span class="two-lines">
+                        <UiState :tone="toneOf(assetStatus(data).severity)">{{ assetStatus(data).label }}</UiState>
+                        <small v-if="data.problem" class="under wrong">Reported: {{ data.problem }}</small>
+                        <small v-if="data.out?.expected_on" class="under">Back by {{ shortDay(data.out.expected_on) }}</small>
+                    </span>
+                </template>
+            </Column>
+            <Column header-class="num" class="num">
+                <template #header><span class="sr-only">Actions</span></template>
+                <template #body="{ data }"><Button v-if="data.status === 'in_use'" :label="data.problem ? 'Report again' : 'Report a problem'" :aria-label="`Report a problem with ${data.name}`" size="small" severity="secondary" @click="reporting = data" /></template>
+            </Column>
+        </UiRecords>
+        <ReportProblem v-model:asset="reporting" @reported="list.load()" />
+    </div>
 </template>

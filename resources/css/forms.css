@@ -1,0 +1,210 @@
+/* Forms, and what stands in a dialog. */
+
+.form-stack {
+    display: grid;
+    /* Without this the column grows to fit a long row of chips and leaves the dialog. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.form-grid {
+    display: grid;
+    gap: 16px 12px;
+}
+
+.form-grid.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field {
+    display: grid;
+    /* Or a long name in a list makes its field wider than the dialog. */
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field > label,
+.form-label {
+    color: var(--muted-strong);
+    font-size: var(--type-base);
+    font-weight: 500;
+}
+
+.field > :is(small, .fine) {
+    color: var(--muted);
+    font-size: var(--type-sm);
+    line-height: 1.45;
+}
+
+.field > .field-error {
+    color: var(--danger);
+}
+
+.switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 12px 0;
+    border-top: 1px solid var(--line-soft);
+}
+
+.switch-row:first-of-type {
+    border-top: 0;
+}
+
+.switch-row > div {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.switch-row strong {
+    font-weight: 500;
+}
+
+.switch-row small {
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.channel-posting {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 10px;
+}
+
+.select-person {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+
+.select-person > span:last-child {
+    display: grid;
+    min-width: 0;
+}
+
+.select-person strong {
+    font-weight: 500;
+}
+
+.select-person small {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.select-person.compact {
+    gap: 6px;
+}
+
+/* The head of a dialog: what it is, and a line about it. */
+.dialog-title {
+    min-width: 0;
+    padding-top: 4px;
+}
+
+.dialog-title > div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.dialog-title strong {
+    color: var(--ink);
+    font-size: var(--type-lg);
+    line-height: 1.35;
+}
+
+.dialog-title small {
+    color: var(--muted);
+    font-size: var(--type-base);
+    font-weight: 400;
+    line-height: 1.45;
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+@media (max-width: 700px) {
+    .form-grid.two {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---- A setting: what it is on the left, its control at the right. Also a line of a side panel. */
+
+.setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 28px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line-soft);
+}
+
+.setting.stacked {
+    display: grid;
+    justify-content: stretch;
+}
+
+.setting-copy {
+    display: grid;
+    flex: 1 1 0;
+    gap: 1px;
+    min-width: 0;
+}
+
+.setting-copy :is(strong, label) {
+    width: fit-content;
+    max-width: 100%;
+    color: var(--ink);
+    font-size: var(--type-base);
+    font-weight: 500;
+}
+
+.setting-copy small {
+    max-width: 60ch;
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.setting-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+.setting-control.wide {
+    flex: 0 1 360px;
+    min-width: 0;
+}
+
+/* The same look as UiNotice, for the forms that write it by hand. */
+.settings-note {
+    display: flex;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    line-height: 1.5;
+}
+
+.settings-note > .pi {
+    margin-top: 2px;
+    color: var(--muted);
+}

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { useConfirm } from 'primevue/useconfirm';
 import { errorText } from '@/api';
 import PollVoters from '@/components/PollVoters.vue';
+import UiCount from '@/components/ui/UiCount.vue';
 import { ballotOf, hasDoubles, leaders, MAX_OPTIONS, OPTION_LENGTH, press, share, withChoice } from '@/lib/ballot';
 import { addPollOption, closePoll, votePoll } from '@/polls';
 import { useAuthStore } from '@/stores/auth';
@@ -46,9 +47,10 @@ const doubled = computed(() => hasDoubles([...poll.value.options.map((option) =>
 
 const rule = computed(() => {
     const { max_choices: most } = poll.value;
-    if (most === 1) return 'Choose one';
+    // The round marks say that it is one.
+    if (most === 1) return '';
 
-    return most ? `Choose up to ${most}` : 'Choose any number';
+    return most ? `choose up to ${most}` : 'choose any number';
 });
 const turnout = computed(() => {
     const { voters } = poll.value;
@@ -59,12 +61,13 @@ const turnout = computed(() => {
     return people >= voters && people ? `${voters} of ${people} voted` : `${voters} voted`;
 });
 const ending = computed(() => {
-    if (closed.value) return 'Closed';
+    if (closed.value) return 'closed';
     const at = poll.value.closes_at;
     if (!at) return '';
 
-    return `Closes ${isToday(at) ? 'today' : formatDay(at)} at ${formatClock(at)}`;
+    return `closes ${isToday(at) ? '' : `${formatDay(at)} `}at ${formatClock(at)}`;
 });
+const facts = computed(() => [turnout.value, rule.value, poll.value.anonymous && 'anonymous', ending.value].filter(Boolean).join(', '));
 const waiting = computed(() => {
     if (poll.value.results_shown) return '';
     if (closed.value) return 'Counting the votes…';
@@ -122,8 +125,7 @@ function askToClose() {
     confirm.require({
         message: 'Nobody can vote after this, and it cannot be opened again. Everyone in the channel sees the result.',
         header: 'Close this poll',
-        icon: 'pi pi-lock',
-        rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
+        rejectProps: { label: 'Cancel', severity: 'secondary' },
         acceptProps: { label: 'Close poll' },
         accept: async () => {
             try {
@@ -146,36 +148,30 @@ onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
-    <section class="poll" :class="{ closed, preview }" :aria-labelledby="`${id}-question`">
-        <header class="poll-head">
-            <p class="poll-kind">
-                <i class="pi pi-chart-bar" />
-                <span>Poll</span>
-                <span>{{ rule }}</span>
-                <span v-if="poll.anonymous"><i class="pi pi-eye-slash" /> Anonymous</span>
-            </p>
-            <h3 :id="`${id}-question`">{{ poll.question }}</h3>
-        </header>
+    <section class="poll" :class="{ closed }" :aria-labelledby="`${id}-kind ${id}-question`">
+        <span :id="`${id}-kind`" class="sr-only">Poll</span>
+        <h3 :id="`${id}-question`">{{ poll.question }}</h3>
 
         <ul class="poll-options" :aria-labelledby="`${id}-question`">
             <li v-for="option in poll.options" :key="option.key">
                 <button
                     type="button"
                     class="poll-option"
-                    :class="{ mine: option.mine, ahead: ahead.includes(option.key), several: poll.max_choices !== 1 }"
+                    :class="{ chosen: option.mine, ahead: ahead.includes(option.key), several: poll.max_choices !== 1 }"
                     :aria-pressed="option.mine"
                     :disabled="preview || closed || (full && !option.mine)"
+                    :title="poll.results_shown ? countOf(option) : undefined"
                     @click="choose(option)"
                 >
                     <span v-if="poll.results_shown" class="poll-bar" :style="{ width: `${share(option.votes, poll.voters)}%` }" />
-                    <span class="poll-mark"><i v-if="option.mine" class="pi pi-check" /></span>
+                    <span class="poll-mark"><i v-if="option.mine && poll.max_choices !== 1" class="pi pi-check" aria-hidden="true" /></span>
                     <span class="poll-text">
                         {{ option.text || 'This option cannot be read on this device.' }}
                         <small v-if="option.added_by">Added by {{ nameOf(option.added_by) }}</small>
                     </span>
                     <template v-if="poll.results_shown">
-                        <i v-if="ahead.includes(option.key)" class="pi pi-trophy" aria-hidden="true" />
-                        <span class="poll-count" aria-hidden="true"><strong>{{ share(option.votes, poll.voters) }}%</strong> {{ option.votes }}</span>
+                        <span class="poll-share" aria-hidden="true">{{ share(option.votes, poll.voters) }}%</span>
+                        <span class="poll-count" aria-hidden="true"><UiCount :value="option.votes" /></span>
                         <span class="sr-only">{{ countOf(option) }}{{ ahead.includes(option.key) ? ', most votes' : '' }}</span>
                     </template>
                 </button>
@@ -183,19 +179,141 @@ onBeforeUnmount(() => clearTimeout(timer));
         </ul>
 
         <form v-if="canAdd" class="poll-add" @submit.prevent="add">
-            <InputText v-model="adding" size="small" :maxlength="OPTION_LENGTH" placeholder="Add an option" aria-label="Add an option" :invalid="doubled" :disabled="preview" fluid />
-            <Button type="submit" icon="pi pi-plus" size="small" severity="secondary" aria-label="Add this option" :disabled="!adding.trim() || doubled" :loading="busyAdding" />
+            <InputText v-model="adding" :maxlength="OPTION_LENGTH" placeholder="Add an option" aria-label="Add an option" :invalid="doubled" :disabled="preview" fluid />
+            <Button type="submit" icon="pi pi-plus" severity="secondary" aria-label="Add this option" :disabled="!adding.trim() || doubled" :loading="busyAdding" />
         </form>
-        <p v-if="canAdd && doubled" class="poll-note" role="alert">That option is already there.</p>
+        <p v-if="canAdd && doubled" class="poll-note danger-text" role="alert">That option is already there.</p>
         <p v-if="waiting" class="poll-note">{{ waiting }}</p>
 
-        <footer class="poll-foot">
-            <span>{{ turnout }}</span>
-            <span v-if="ending">{{ ending }}</span>
-            <button v-if="!poll.anonymous && poll.results_shown && poll.voters" type="button" @click="namesOpen = true">See who voted</button>
-            <button v-if="canClose" type="button" @click="askToClose">Close poll</button>
+        <footer class="poll-note poll-foot">
+            <span>{{ facts }}</span>
+            <button v-if="!poll.anonymous && poll.results_shown && poll.voters" type="button" class="text-link" @click="namesOpen = true">See who voted</button>
+            <button v-if="canClose" type="button" class="text-link" @click="askToClose">Close poll</button>
         </footer>
 
         <PollVoters v-if="!preview" v-model:visible="namesOpen" :message="message" :poll="poll" />
     </section>
 </template>
+
+<style scoped>
+.poll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    max-width: 490px;
+    margin-top: 6px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: var(--type-base);
+    line-height: 1.45;
+}
+
+h3 { overflow-wrap: anywhere; }
+
+.poll-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poll-option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 12px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--motion-fast) ease;
+}
+
+.poll-option:hover:not(:disabled) { border-color: var(--faint); }
+.poll-option:disabled { cursor: default; }
+.poll-option.chosen { border-color: var(--primary); }
+.poll-option > :not(.sr-only) { position: relative; }
+
+.poll-option > .poll-bar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--surface-3);
+    transition: width var(--motion-slow) var(--curve-out);
+}
+
+.poll-option:is(.chosen, .ahead) > .poll-bar { background: var(--primary-fill); }
+
+.poll-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid var(--faint);
+    border-radius: 50%;
+    background: var(--surface);
+}
+
+.chosen .poll-mark { border: 4px solid var(--primary); }
+.several .poll-mark { border-radius: 3px; }
+
+.several.chosen .poll-mark {
+    border-width: 0;
+    background: var(--primary);
+    color: var(--on-primary);
+}
+
+.poll-mark .pi { font-size: 11px; }
+/* It cannot be chosen any more. The words stay in line with the one that was. */
+.closed .poll-option:not(.chosen) .poll-mark { visibility: hidden; }
+
+.poll-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.poll-text small {
+    display: block;
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.poll-share { position: relative; flex: none; color: var(--muted); font-size: var(--type-sm); }
+.ahead :is(.poll-text, .poll-count) { font-weight: 600; }
+
+.poll-add {
+    display: flex;
+    gap: 6px;
+}
+
+.poll-note {
+    color: var(--muted);
+    font-size: var(--type-sm);
+}
+
+.poll-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+}
+
+@media (pointer: coarse) {
+    .poll-option { min-height: 44px; }
+    .poll-foot button { min-height: 32px; }
+}
+
+.reduce-motion .poll-bar { transition: none; }
+</style>

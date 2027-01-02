@@ -1,0 +1,137 @@
+/*
+   The pop-up that says what happened (dynaura, see toast.js): a piece of pine glass that slides out of
+   the top bar. Its colours are given in toast.js.
+
+   By itself dynaura opens a small pill, grows it after half a second and shrinks it again before it
+   leaves, all by its width and height. That is laid out and painted anew for every frame, so it jerks
+   while the page or the AI on this device is at work. Here it has the size of what it says from the
+   first frame to the last: whatever `data-expanded` and the sizes written by its script say, nothing of
+   it may follow them. It moves by `transform` and `opacity` alone, which the graphics chip does.
+*/
+.dynaura-root.dynaura-root {
+    --dynaura-font: var(--font-body);
+    --dynaura-spring: var(--curve-out);
+    --dynaura-duration: var(--motion-base);
+    font-size: var(--type-base);
+    line-height: 1.45;
+}
+
+.dynaura-root .dynaura-island,
+.dynaura-root .dynaura-island[data-expanded="true"] {
+    width: max-content !important;
+    min-width: min(240px, 92vw);
+    max-width: min(380px, 92vw);
+    height: auto !important;
+    border-radius: 20px !important;
+    box-shadow: 0 0 0 1px var(--dynaura-ring), var(--float);
+    animation-name: toast-in;
+    transition: none;
+    will-change: transform, opacity;
+}
+
+.dynaura-root .dynaura-island[data-open="false"] {
+    animation: toast-out var(--motion-base) ease both;
+}
+
+/* In the flow, so the island is as large as it. */
+.dynaura-root .dynaura-inner,
+.dynaura-root .dynaura-island[data-expanded="true"] .dynaura-inner {
+    position: relative;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+}
+
+.dynaura-root .dynaura-row,
+.dynaura-root .dynaura-island[data-expanded="true"] .dynaura-row {
+    gap: 10px;
+    width: auto;
+    min-height: 44px;
+    padding: 9px 16px 9px 12px;
+}
+
+/* With more to say, the first line stands closer to it. */
+.dynaura-root .dynaura-island .dynaura-row:has(+ .dynaura-body:not([hidden])) {
+    min-height: 0;
+    padding-bottom: 2px;
+}
+
+.dynaura-root .dynaura-title {
+    color: var(--pine-ink);
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* How far something is stands at the end, and does not move when its digits change. */
+.dynaura-root .dynaura-trailing { margin-inline-start: auto; }
+
+.dynaura-root .dynaura-badge:not(.dynaura-avatar) {
+    width: 18px;
+    height: 22px;
+    background: none;
+}
+
+/* A face without a photo gets colours of its own there. Here it is one of ours. */
+.dynaura-root .dynaura-face {
+    background: var(--face-3) !important;
+    color: var(--face-3-ink);
+}
+
+.dynaura-root .dynaura-face:first-child:last-child { box-shadow: none; }
+
+.dynaura-root .dynaura-body,
+.dynaura-root .dynaura-island[data-expanded="true"] .dynaura-body {
+    padding: 0 16px 12px 12px;
+    opacity: 1;
+    filter: none;
+    transform: none;
+    transition: none;
+    pointer-events: auto;
+}
+
+.dynaura-root .dynaura-desc { padding-inline-start: 28px; line-height: 1.45; overflow-wrap: anywhere; }
+.dynaura-root .dynaura-island:has(.dynaura-row .dynaura-avatar:not([hidden])) .dynaura-desc { padding-inline-start: 38px; }
+
+.dynaura-root .dynaura-actions { margin: 10px 0 0 28px; }
+.dynaura-root .dynaura-actions:not(:has(> .dynaura-button:not([hidden]))) { display: none; }
+
+.dynaura-root .dynaura-button {
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--pine-line);
+    color: var(--pine-ink);
+    font-weight: 500;
+}
+
+.dynaura-root .dynaura-button:hover { background: var(--pine-dim); }
+.dynaura-root .dynaura-button:active { transform: none; }
+
+/* Nothing pops, blurs or rolls. */
+.dynaura-root :is(.dynaura-badge, .dynaura-title, .dynaura-face) { animation: none; }
+
+.dynaura-root .dynaura-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+}
+
+.dynaura-root .dynaura-strip { transition: none; }
+
+/* A part of a drawing is turned by the page, the whole of it by the graphics chip. */
+.dynaura-root .dynaura-spin { animation: none; }
+.dynaura-root .dynaura-badge svg:has(.dynaura-spin) { animation: icon-turn 0.9s linear infinite; }
+
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}
+
+@keyframes toast-out {
+    to {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+}

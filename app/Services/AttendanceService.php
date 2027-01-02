@@ -19,6 +19,9 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceService
 {
+    /** A day counts as short from this many missing minutes on. */
+    private const SHORT_FROM = 15;
+
     public function __construct(
         private AttendanceCalculator $calculator,
         private ScheduleInspector $inspector,
@@ -351,7 +354,7 @@ class AttendanceService
      *
      * @param  Collection<int, AttendanceDay>  $days
      * @param  Collection<int, LeaveDay>  $leave  the approved leave of those people on those dates
-     * @return Collection<int, array{day: AttendanceDay, worked: int, breaks: int, overtime: int, full_workday: bool}>
+     * @return Collection<int, array{day: AttendanceDay, worked: int, breaks: int, overtime: int, short: int, full_workday: bool}>
      */
     public function figures(Collection $days, Collection $leave): Collection
     {
@@ -366,6 +369,7 @@ class AttendanceService
                 'worked' => $totals['work_minutes'],
                 'breaks' => $totals['break_minutes'],
                 'overtime' => $this->calculator->portions($totals['work_minutes'], $this->standardMinutes($day, $totals['break_minutes']), $off)['overtime_minutes'],
+                'short' => $this->shortMinutes($day, $totals['work_minutes'], $totals['break_minutes']),
                 // What an average day is made of: finished, and on a day they had to work in full.
                 'full_workday' => $day->status === 'completed' && $totals['work_minutes'] > 0 && ! $off && ! $this->leaveOn($day),
             ];
@@ -423,6 +427,7 @@ class AttendanceService
             'counted_minutes' => $counted,
             'regular_minutes' => $portions['regular_minutes'],
             'overtime_minutes' => $portions['overtime_minutes'],
+            'short_minutes' => $this->shortMinutes($day, $counted, $break),
             'work_label' => Duration::label($counted),
             'counted_label' => Duration::label($counted),
             'regular_label' => Duration::label($portions['regular_minutes']),
@@ -605,6 +610,20 @@ class AttendanceService
     private function offDay(AttendanceDay $day): bool
     {
         return $day->non_working_day || filled($day->holiday_name) || $this->leaveOn($day)?->units === LeaveDay::FULL;
+    }
+
+    /**
+     * How far a day that is over stayed under a full one. Zero on a day off or a holiday, while the hours can
+     * still change, without a check-out, and when only minutes are missing: nobody leaves on the second.
+     */
+    private function shortMinutes(AttendanceDay $day, int $worked, int $breakMinutes): int
+    {
+        if ($day->status !== 'completed' || $day->missing_checkout || $day->isProvisional() || $this->offDay($day)) {
+            return 0;
+        }
+        $short = $this->standardMinutes($day, $breakMinutes) - $worked;
+
+        return $short >= self::SHORT_FROM ? $short : 0;
     }
 
     /** Looked up, not kept on the day: leave can be approved or cancelled long after it. */
