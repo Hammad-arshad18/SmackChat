@@ -2,7 +2,7 @@
 /** Which part of a conversation to sum up. A long one is read by the day, so it is quick and nothing is left out. */
 import { computed, ref, watch } from 'vue';
 import DateField from '@/components/DateField.vue';
-import { recapDays } from '@/lib/recap';
+import { recapDays, recapHas } from '@/lib/recap';
 import { formatDay } from '@/time';
 
 const props = defineProps({
@@ -11,6 +11,10 @@ const props = defineProps({
     today: { type: String, required: true },
     // There is something this person has not read, or had not when they came.
     hasNew: { type: Boolean, default: false },
+    // The day of the last message, when it is known.
+    newest: { type: String, default: '' },
+    // What is counted: messages or check-outs.
+    things: { type: String, default: 'messages' },
     note: { type: String, default: '' },
 });
 const visible = defineModel('visible', { type: Boolean, default: false });
@@ -19,21 +23,23 @@ const emit = defineEmits(['pick']);
 const date = ref('');
 watch(visible, (open) => { if (open) date.value = ''; });
 const ready = computed(() => Boolean(date.value) && date.value <= props.today);
+const has = (choice) => recapHas(choice, props.today, props.newest);
 const span = (choice) => {
+    if (!has(choice)) return `No ${props.things} since ${formatDay(props.newest)}`;
     const { from, to } = recapDays(choice, props.today);
 
     return from === to ? formatDay(from) : `${formatDay(from)} to ${formatDay(to)}`;
 };
 const choices = computed(() => [
     { value: 'new', label: 'New since you last read', says: props.hasNew ? 'From the line that says New' : 'Nothing is marked as new here', off: !props.hasNew },
-    { value: 'today', label: 'Today', says: span('today') },
-    { value: 'yesterday', label: 'Yesterday', says: span('yesterday') },
-    { value: 'week', label: 'Last 7 days', says: span('week') },
+    // A quiet conversation is mostly asked about the day it was last used.
+    ...(props.newest && !has('yesterday') ? [{ value: 'date', date: props.newest, label: `Last day with ${props.things}`, says: formatDay(props.newest) }] : []),
+    ...[['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'Last 7 days']].map(([value, label]) => ({ value, label, says: span(value), off: !has(value) })),
 ]);
 
-function pick(choice) {
+function pick(choice, day = '') {
     visible.value = false;
-    emit('pick', choice, choice === 'date' ? date.value : '');
+    emit('pick', choice, day);
 }
 </script>
 
@@ -43,12 +49,12 @@ function pick(choice) {
             <div class="dialog-title"><div><strong>Summarize {{ label }}</strong><small>{{ note }}</small></div></div>
         </template>
         <div class="choices">
-            <button v-for="choice in choices" :key="choice.value" type="button" :disabled="choice.off" @click="pick(choice.value)">
+            <button v-for="choice in choices" :key="choice.value" type="button" :disabled="choice.off" @click="pick(choice.value, choice.date)">
                 <span class="two-lines"><strong>{{ choice.label }}</strong><small>{{ choice.says }}</small></span>
                 <i v-if="!choice.off" class="pi pi-chevron-right" aria-hidden="true" />
             </button>
         </div>
-        <form class="day" @submit.prevent="ready && pick('date')">
+        <form class="day" @submit.prevent="ready && pick('date', date)">
             <div class="field">
                 <label for="summary-day">Another day</label>
                 <DateField v-model="date" input-id="summary-day" />

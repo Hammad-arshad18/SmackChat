@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recapAsked, recapDays, recapMoments } from './recap.js';
+import { recapAsked, recapDays, recapHas, recapMoments } from './recap.js';
 
 test('a choice is turned into its days', () => {
     assert.deepEqual(recapDays('today', '2027-01-02'), { from: '2027-01-02', to: '2027-01-02' });
@@ -9,6 +9,15 @@ test('a choice is turned into its days', () => {
     assert.deepEqual(recapDays('date', '2027-01-02', '2026-11-05'), { from: '2026-11-05', to: '2026-11-05' });
     assert.equal(recapDays('date', '2027-01-02'), null);
     assert.equal(recapDays('new', '2027-01-02'), null);
+});
+
+test('a period before which the conversation went quiet has nothing in it', () => {
+    const quiet = (choice) => recapHas(choice, '2027-01-02', '2026-12-26');
+    assert.deepEqual(['today', 'yesterday', 'week'].map(quiet), [false, false, false]);
+    assert.equal(recapHas('week', '2027-01-02', '2026-12-27'), true);
+    assert.equal(recapHas('yesterday', '2027-01-02', '2027-01-02'), true);
+    assert.equal(recapHas('today', '2027-01-02', ''), true, 'nobody knows');
+    assert.equal(recapHas('new', '2027-01-02', '2026-12-26'), true);
 });
 
 test('a day begins and ends by the clock of the device', () => {

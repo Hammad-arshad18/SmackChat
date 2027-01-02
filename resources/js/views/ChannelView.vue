@@ -39,9 +39,9 @@ import { isEmojiOnlyText } from '@/lib/emojis';
 import { reportViewing } from '@/push';
 import { createPoll } from '@/lib/poll';
 import { receiptLabels } from '@/lib/receipts';
-import { recapAsked, recapDays, recapMoments } from '@/lib/recap';
+import { recapAsked, recapDays, recapHas, recapMoments } from '@/lib/recap';
 import { useHistoryScroll } from '@/lib/scroll';
-import { addUpTimesheets } from '@/lib/timesheet';
+import { addUpTimesheets, readEntry } from '@/lib/timesheet';
 import { discardMessage, retryMessage, sendMessage, usePending } from '@/outbox';
 import { usePageName } from '@/page';
 import GradualBlur from '@/components/bits/GradualBlur/GradualBlur.vue';
@@ -192,6 +192,15 @@ const composerSubmit = computed(() => (editing.value ? 'Save changes' : 'Send'))
 const isTimesheets = computed(() => current.value?.type === 'attendance');
 /** The days of a chat go by the clock of this device, those of #timesheets by the company's. */
 const recapToday = () => (isTimesheets.value ? isoDateInZone(office.workspace.timezone) : isoDate());
+/** The day of the last message that can be summed up. Empty while the newest ones are not loaded. */
+const newestDay = computed(() => {
+    if (history.hasNewer) return '';
+    // A day is posted when it is filed, which can be after later ones.
+    if (isTimesheets.value) return messages.value.map((item) => readEntry(item)?.day || '').reduce((last, day) => (day > last ? day : last), '');
+    const last = messages.value.findLast((item) => !item.system_type && messagePlainForAi(item));
+
+    return last ? isoDate(new Date(last.created_at)) : '';
+});
 /** Where what is new begins: the line on the screen, or where it was when the person came. */
 const newFrom = computed(() => unreadFrom.value || chat.state.firstUnreadId);
 const threadHasSummaryMaterial = computed(() => replies.value.some((item) => messagePlainForAi(item)));
@@ -635,10 +644,10 @@ const channelSummaryNote = computed(() => {
     return `${read.quoted ? 'The messages that matter most, as they were written' : 'Made on this device'}, from ${all}. Not sent anywhere.`;
 });
 
-/** Someone asked in words. When they named the period there is nothing to choose. */
+/** Someone asked in words. When they named a period that has something in it there is nothing to choose. */
 function askSummary(words = '') {
     const choice = recapAsked(words);
-    if (choice && (choice !== 'new' || newFrom.value)) summarizeChannel(choice);
+    if (choice && (choice !== 'new' || newFrom.value) && recapHas(choice, recapToday(), newestDay.value)) summarizeChannel(choice);
     else summaryPick.value = true;
 }
 
@@ -1608,7 +1617,7 @@ onBeforeUnmount(() => {
         <PollComposer v-model:visible="pollOpen" :channel="current?.label" @send="post" />
         <ChannelDetails v-model:visible="detailsOpen" :channel="current" :can-post="canPost" :files="files" />
         <ConversationSearch v-model:visible="searchOpen" :channel="props.channel" @open="goToResult" />
-        <SummaryPick v-if="current" v-model:visible="summaryPick" :label="current.label" :today="recapToday()" :has-new="Boolean(newFrom)" :note="isTimesheets ? 'Adds up the hours people worked' : 'It is made on this device and sent nowhere'" @pick="summarizeChannel" />
+        <SummaryPick v-if="current" v-model:visible="summaryPick" :label="current.label" :today="recapToday()" :has-new="Boolean(newFrom)" :newest="newestDay" :things="isTimesheets ? 'check-outs' : 'messages'" :note="isTimesheets ? 'Adds up the hours people worked' : 'It is made on this device and sent nowhere'" @pick="summarizeChannel" />
         <AiDownloadDialog v-model:visible="downloadConfirm" :busy="downloadBusy" @confirm="confirmDownload" @cancel="cancelDownload" />
     </div>
 </template>

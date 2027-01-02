@@ -14,6 +14,16 @@ export function recapDays(choice, today, date = '') {
     }[choice] || null;
 }
 
+/**
+ * Whether a choice can have anything in it, when the last message is of the day `newest`. Without one nobody
+ * knows, and every choice stays open.
+ */
+export function recapHas(choice, today, newest) {
+    const days = recapDays(choice, today);
+
+    return !days || !newest || newest >= days.from;
+}
+
 /** The moments a day begins and the one after it, by the clock of this device, as the days of a chat are. */
 export function recapMoments({ from, to }) {
     const begins = (day) => {
