@@ -94,7 +94,7 @@ async function hydrate(item) {
     }
 
     if (!sources[id]) {
-        const url = await fetchAttachmentBlobUrl(id, refFor(item), item.direct);
+        const url = await fetchAttachmentBlobUrl(id, refFor(item), item.direct || item.sealed);
         if (!url) {
             failed[id] = true;
             return;
@@ -114,7 +114,7 @@ function openPreview(item) {
 
 /** Without opening it. */
 async function download(item) {
-    const url = await fetchAttachmentBlobUrl(idFor(item), refFor(item), item.direct);
+    const url = await fetchAttachmentBlobUrl(idFor(item), refFor(item), item.direct || item.sealed);
     if (!url) {
         toast.add({ severity: 'error', summary: 'The file did not download', detail: 'Check your connection, then try again.', life: 3500 });
         return;

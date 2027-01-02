@@ -16,7 +16,7 @@ class BucketCheck
     /** What is wrong, in words for the owner, or null when the bucket works. */
     public function problem(StorageBucket $bucket): ?string
     {
-        $path = FileStore::newPath(self::FOLDER, 'txt');
+        $path = FileStore::plainPath(self::FOLDER, 'txt');
         $contents = Str::random(32);
 
         try {

@@ -8,6 +8,7 @@ use App\Models\Channel;
 use App\Models\Message;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\FileCipher;
 use App\Support\UploadRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -39,10 +40,26 @@ class ChatFiles
         return (bool) $this->store->activeBucket($workspace)?->direct;
     }
 
-    /** @return array{upload: string, method: string, url: string, headers: array<string, string>, expires_at: string} */
-    public function issue(Channel $channel, User $user, string $name, int $size): array
+    /**
+     * What `workspace.uploads` says of it. `direct`: as they are. `sealed`: only by an app that
+     * encrypts them first, so one that does not know how sends its files through this server.
+     *
+     * @return array{direct: bool, sealed: bool}
+     */
+    public function uploads(?Workspace $workspace): array
     {
-        abort_unless($this->direct($channel->workspace), 409, 'Direct uploads are not set up for this workspace.');
+        $direct = $this->direct($workspace);
+
+        return ['direct' => $direct && ! FileCipher::on(), 'sealed' => $direct && FileCipher::on()];
+    }
+
+    /**
+     * @param  bool  $seals  the app encrypts the file itself, with the `key` in the answer
+     * @return array{upload: string, method: string, url: string, headers: array<string, string>, expires_at: string, key?: string}
+     */
+    public function issue(Channel $channel, User $user, string $name, int $size, bool $seals = false): array
+    {
+        abort_unless($this->direct($channel->workspace) && ($seals || ! FileCipher::on()), 409, 'Direct uploads are not set up for this workspace.');
 
         $extension = UploadRules::accept($name, $size);
         $expires = now()->addMinutes((int) config('smackchat.uploads.url_minutes'));
@@ -66,8 +83,10 @@ class ChatFiles
             'upload' => $upload->ref(),
             'method' => 'PUT',
             'url' => $link,
-            'headers' => ['Content-Type' => $type],
+            'headers' => ['Content-Type' => FileStore::sealed($path) ? FileCipher::STORED_AS : $type],
             'expires_at' => $expires->toIso8601String(),
+            // What the app encrypts the file with before it sends it. Whoever has the file has this anyway.
+            ...(FileStore::sealed($path) ? ['key' => $this->store->keyFor($path)] : []),
         ];
     }
 
@@ -142,7 +161,8 @@ class ChatFiles
         abort_unless($this->store->exists($file->disk, $file->path), 422, 'A file of that message is no longer there.');
 
         $disk = $this->store->diskFor($channel->workspace);
-        $path = $this->newPath($disk, $channel, $file->extension);
+        // In the same bucket the copy keeps the key of the original, so the bucket makes it itself.
+        $path = $this->newPath($disk, $channel, $file->extension, $disk === $file->disk ? $file->path : null);
 
         try {
             $disk === $file->disk
@@ -163,10 +183,15 @@ class ChatFiles
         }
     }
 
-    /** @return array{url: string, expires_at: string|null} */
-    public function downloadLink(Attachment $attachment): array
+    /**
+     * @param  bool  $opens  the app can open an encrypted file itself, with the `key` in the answer
+     * @return array{url: string, expires_at: string|null, key?: string, type?: string}
+     */
+    public function downloadLink(Attachment $attachment, bool $opens = false): array
     {
-        if (! $this->store->direct($attachment->disk)) {
+        $sealed = FileStore::sealed($attachment->path);
+
+        if (! $this->store->direct($attachment->disk) || ($sealed && ! $opens)) {
             return ['url' => $attachment->url(), 'expires_at' => null];
         }
 
@@ -183,6 +208,8 @@ class ChatFiles
                 'ResponseCacheControl' => 'private, max-age=604800, immutable',
             ]),
             'expires_at' => $expires->toIso8601String(),
+            // The link gives the file as it is stored. Only someone who may read it gets here.
+            ...($sealed ? ['key' => $this->store->keyFor($attachment->path), 'type' => $attachment->mime_type] : []),
         ];
     }
 
@@ -297,7 +324,7 @@ class ChatFiles
 
     private function admit(AttachmentUpload $upload): Attachment
     {
-        $path = $this->newPath($upload->disk, $upload->channel, $upload->extension);
+        $path = $this->newPath($upload->disk, $upload->channel, $upload->extension, $upload->path);
 
         return $this->uploads->settle($upload->disk, $upload->path, $path, $upload->size, $upload->extension, UploadRules::CHAT, fn (int $size, string $head) => DB::transaction(function () use ($upload, $path, $size, $head) {
             $attachment = $this->record($upload->channel_id, $upload->user_id, $upload->disk, $path, $upload->original_name, $upload->extension, $size, $head);
@@ -326,9 +353,15 @@ class ChatFiles
         ]);
     }
 
-    /** Files on this server keep the folders the backup knows. */
-    private function newPath(string $disk, Channel $channel, string $extension): string
+    /**
+     * Files on this server keep the folders the backup knows.
+     *
+     * @param  string|null  $of  the file on the same disk that this will be a copy of
+     */
+    private function newPath(string $disk, Channel $channel, string $extension, ?string $of = null): string
     {
-        return FileStore::newPath($disk === FileStore::LOCAL ? 'attachments/'.$channel->workspace_id.'/'.$channel->id : 'chats/'.$channel->id, $extension);
+        $folder = $disk === FileStore::LOCAL ? 'attachments/'.$channel->workspace_id.'/'.$channel->id : 'chats/'.$channel->id;
+
+        return $of === null ? FileStore::newPath($folder, $extension) : FileStore::copyPath($folder, $of, $extension);
     }
 }

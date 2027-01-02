@@ -109,7 +109,7 @@ SmackChat is a Laravel API with a Vue single-page app that installs as a PWA. Th
 - **Roles and access:** owner, admin and member, plus single permissions the owner gives on one page, by person or by permission.
 - **Closing access:** revoke someone's access and restore it later without removing them, or reset their password with a link that only they get.
 - **Employee records:** work details and documents, with on-device reading of passports, IDs and visas. People add their own documents, several at once, and each waits until someone the owner chose approves it.
-- **Company storage:** each company can connect its own Cloudflare R2 bucket.
+- **Company storage:** each company can connect its own Cloudflare R2 bucket. Every file is encrypted before it is stored there, each with a key of its own.
 - **Audit log:** administrative changes, visible to the owner and admins.
 
 ### AI
@@ -214,6 +214,7 @@ The defaults in [`.env.example`](.env.example) are enough for local development.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web push | No web push |
 | `SMACKCHAT_CALL_TURN_*` or `SMACKCHAT_CALL_CLOUDFLARE_TURN_*` | Relay for calls across strict networks | Some remote calls cannot connect |
 | `R2_*` | The server's own bucket, for backups | Backups stay on local disk |
+| `SMACKCHAT_FILES_KEY` | The secret that files are encrypted with before they are stored | `APP_KEY` is used |
 | `SMACKCHAT_SERVER_NAME` | Your company's name in the mobile app when someone connects | The app shows the address |
 | `APNS_*`, `FCM_*` | Native push and call ringing for an app you build yourself | The app from the store is reached through Expo |
 | `VITE_PRIMEVUE_LICENSE_KEY` | PrimeVue license, read at build time | PrimeVue shows a license notice |
@@ -235,7 +236,7 @@ Not everything is end-to-end encrypted:
 | Messages people write | End-to-end encrypted |
 | Welcome posts and timesheet entries | Written by the server, encrypted at rest |
 | Polls | The question and options are end-to-end encrypted. The server can read the votes |
-| Attachments, photos and employee documents | Private storage, readable by the server |
+| Attachments, photos, employee documents and every other file | Encrypted before they are stored (AES-256-GCM, a key for each file), so what is in the bucket cannot be read. The server has the keys. Not end-to-end |
 | The feed: posts, comments, reactions and files | Words encrypted at rest, readable by the server. Not end-to-end |
 | ID, passport and visa numbers, home address | Encrypted at rest |
 | Call audio and video | Peer to peer over WebRTC. The server can read the signaling |

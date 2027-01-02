@@ -13,6 +13,7 @@ use App\Models\StaleFile;
 use App\Models\StorageBucket;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Support\FileCipher;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -20,9 +21,11 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Brings a company's older files into the bucket it uses now. A row points at the copy only
- * after the copy was checked, so it can stop at any moment and go on later. Originals are kept
- * (StaleFile) until `smackchat:delete-old-copies`, or until the file itself is deleted.
+ * Brings a company's older files into the bucket it uses now, and encrypts the ones that were
+ * stored before files were: those become a new, encrypted file in the place they are in, also for
+ * a company without a bucket. A row points at the copy only after the copy was checked, so it can
+ * stop at any moment and go on later. Originals are kept (StaleFile) until
+ * `smackchat:delete-old-copies`, or until the file itself is deleted.
  */
 class FileMover
 {
@@ -40,11 +43,17 @@ class FileMover
     /** @return array{chat: int, documents: int, receipts: int, letterheads: int, assets: int, candidates: int, feed: int, feed_previews: int, photos: int, logo: int} */
     public function waiting(Workspace $workspace): array
     {
+        return array_map(fn (array $kind) => $kind['query']->count(), $this->kinds($workspace, $this->store->activeBucket($workspace)));
+    }
+
+    /** Of those, the files that are in the bucket already and only have to be encrypted there. */
+    public function waitingInPlace(Workspace $workspace): int
+    {
         $bucket = $this->store->activeBucket($workspace);
 
-        return $bucket
-            ? array_map(fn (array $kind) => $kind['query']->count(), $this->kinds($workspace, $bucket))
-            : ['chat' => 0, 'documents' => 0, 'receipts' => 0, 'letterheads' => 0, 'assets' => 0, 'candidates' => 0, 'feed' => 0, 'feed_previews' => 0, 'photos' => 0, 'logo' => 0];
+        return $bucket && FileCipher::on()
+            ? array_sum(array_map(fn (array $kind) => $kind['query']->where($kind['disk'], $bucket->disk())->count(), $this->kinds($workspace, $bucket)))
+            : 0;
     }
 
     /**
@@ -58,7 +67,7 @@ class FileMover
         $done = ['moved' => 0, 'missing' => 0, 'failed' => 0];
         $bucket = $this->store->activeBucket($workspace);
 
-        if (! $bucket) {
+        if (! $bucket && ! FileCipher::on()) {
             return $done;
         }
 
@@ -68,7 +77,7 @@ class FileMover
 
         foreach ($this->kinds($workspace, $bucket) as $kind) {
             foreach ($kind['query']->lazyById(100) as $row) {
-                if ($late() || ! $this->stillActive($bucket)) {
+                if ($late() || ! $this->stillSo($workspace, $bucket)) {
                     break 2;
                 }
 
@@ -80,7 +89,8 @@ class FileMover
                     continue;
                 }
 
-                $result = $this->move($row, $kind, $bucket->disk(), $workspace->id, $bucket);
+                // Without a bucket a file stays where it is, and is encrypted there.
+                $result = $this->move($row, $kind, $bucket?->disk() ?? $from, $workspace->id, $bucket);
 
                 if ($result === 'stopped') {
                     break 2;
@@ -91,7 +101,7 @@ class FileMover
                 $done[$result === 'unreachable' ? 'failed' : $result]++;
 
                 if ($failuresInARow >= self::SUSPICIOUS) {
-                    if (! $this->answers($bucket->disk())) {
+                    if ($bucket && ! $this->answers($bucket->disk())) {
                         $done['failed'] = array_sum($this->waiting($workspace)) - $done['missing'];
 
                         break 2;
@@ -102,7 +112,7 @@ class FileMover
             }
         }
 
-        $bucket->forceFill(['last_move' => [...$done, 'at' => now()->toIso8601String()]])->saveQuietly();
+        $bucket?->forceFill(['last_move' => [...$done, 'at' => now()->toIso8601String()]])->saveQuietly();
 
         return $done;
     }
@@ -141,6 +151,47 @@ class FileMover
                 ->whereDoesntHave('allWorkspaces', fn ($workspaces) => $workspaces->whereKey($bucket->workspace_id))
                 ->eachById(fn (User $user) => $this->takeOutPhoto($user, $bucket->workspace_id));
         });
+    }
+
+    /**
+     * Photos that no company's round takes and that are not encrypted: of someone who has no
+     * company open, or is in none. They are on this server or in its own bucket.
+     *
+     * @return Builder<User>
+     */
+    public function strayPhotos(): Builder
+    {
+        return FileStore::wherePlain(User::query()->whereNotNull('avatar_path')->whereIn('avatar_disk', [FileStore::LOCAL, FileStore::SHARED]), 'avatar_path')
+            ->where(fn (Builder $nobodys) => $nobodys
+                ->whereNull('current_workspace_id')
+                ->orWhereDoesntHave('workspaces', fn ($workspaces) => $workspaces->whereColumn('workspaces.id', 'users.current_workspace_id')));
+    }
+
+    /**
+     * Encrypts those where they are. The original is kept for a company the person is in. Of
+     * someone who is in none it goes once the copy was compared: nobody could be asked about it.
+     *
+     * @param  Closure(): bool  $late
+     * @return array{moved: int, missing: int, failed: int}
+     */
+    public function encryptStrayPhotos(Closure $late): array
+    {
+        $done = ['moved' => 0, 'missing' => 0, 'failed' => 0];
+
+        if (! FileCipher::on()) {
+            return $done;
+        }
+
+        foreach ($this->strayPhotos()->lazyById(100) as $user) {
+            if ($late()) {
+                break;
+            }
+
+            $result = $this->move($user, $this->photo(), $user->avatar_disk, $user->allWorkspaces()->value('workspaces.id'));
+            $done[in_array($result, ['moved', 'missing'], true) ? $result : 'failed']++;
+        }
+
+        return $done;
     }
 
     /** @return array{deleted: int, kept: int} */
@@ -235,6 +286,14 @@ class FileMover
         return StorageBucket::query()->whereKey($bucket->id)->where('active', true)->exists();
     }
 
+    /** The same for a company that had no bucket when the round began. */
+    private function stillSo(Workspace $workspace, ?StorageBucket $bucket): bool
+    {
+        return $bucket
+            ? $this->stillActive($bucket)
+            : ! StorageBucket::query()->where('workspace_id', $workspace->id)->where('active', true)->exists();
+    }
+
     private function answers(string $disk): bool
     {
         try {
@@ -246,19 +305,30 @@ class FileMover
         }
     }
 
-    /** @return array<string, array{query: Builder<Model>, disk: string, path: string, to: Closure, type: Closure}> */
-    private function kinds(Workspace $workspace, StorageBucket $bucket): array
+    /**
+     * The files that are not where they should be, or not encrypted there.
+     *
+     * @return array<string, array{query: Builder<Model>, disk: string, path: string, to: Closure, type: Closure}>
+     */
+    private function kinds(Workspace $workspace, ?StorageBucket $bucket): array
     {
-        $disk = $bucket->disk();
+        $disk = $bucket?->disk();
+        $seals = FileCipher::on();
         // A photo in the bucket of another company its owner is in stays there.
-        $photosFrom = StorageBucket::query()->where('workspace_id', $workspace->id)->whereKeyNot($bucket->id)->get()
+        $photosFrom = StorageBucket::query()->where('workspace_id', $workspace->id)->when($bucket, fn ($former) => $former->whereKeyNot($bucket->id))->get()
             ->map(fn (StorageBucket $former) => $former->disk())
             ->push(FileStore::LOCAL, FileStore::SHARED);
+        $waiting = fn (Builder $query, string $diskColumn = 'disk', string $pathColumn = 'path') => $query->where(function (Builder $rows) use ($disk, $seals, $diskColumn, $pathColumn) {
+            $disk === null ? $rows->whereRaw('1 = 0') : $rows->where($diskColumn, '!=', $disk);
+
+            if ($seals) {
+                $rows->orWhere(fn (Builder $plain) => FileStore::wherePlain($plain, $pathColumn));
+            }
+        });
 
         return [
             'chat' => [
-                'query' => Attachment::query()
-                    ->where('disk', '!=', $disk)
+                'query' => $waiting(Attachment::query())
                     ->whereHas('channel', fn ($channels) => $channels->where('workspace_id', $workspace->id)),
                 'disk' => 'disk',
                 'path' => 'path',
@@ -266,42 +336,42 @@ class FileMover
                 'to' => fn (Attachment $file) => FileStore::newPath('chats/'.$file->channel_id, $file->extension ?: (pathinfo($file->path, PATHINFO_EXTENSION) ?: 'bin')),
             ],
             'documents' => [
-                'query' => EmployeeDocument::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(EmployeeDocument::query())->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn (EmployeeDocument $file) => $file->mime(),
                 'to' => fn (EmployeeDocument $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'receipts' => [
-                'query' => ExpenseClaim::query()->whereNotNull('path')->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(ExpenseClaim::query()->whereNotNull('path'))->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn (ExpenseClaim $file) => $file->mime(),
                 'to' => fn (ExpenseClaim $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'letterheads' => [
-                'query' => PayslipDesign::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(PayslipDesign::query())->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn () => 'image/jpeg',
                 'to' => fn (PayslipDesign $file) => FileStore::newPath($file->folder(), 'jpg'),
             ],
             'assets' => [
-                'query' => AssetFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(AssetFile::query())->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn (AssetFile $file) => $file->mime(),
                 'to' => fn (AssetFile $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'candidates' => [
-                'query' => CandidateFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(CandidateFile::query())->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn (CandidateFile $file) => $file->mime(),
                 'to' => fn (CandidateFile $file) => FileStore::newPath($file->folder(), $file->extension),
             ],
             'feed' => [
-                'query' => FeedFile::query()->where('disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(FeedFile::query())->where('workspace_id', $workspace->id),
                 'disk' => 'disk',
                 'path' => 'path',
                 'type' => fn (FeedFile $file) => $file->mime(),
@@ -309,7 +379,7 @@ class FileMover
             ],
             // The small copy of a picture is a file of its own, and is moved by itself.
             'feed_previews' => [
-                'query' => FeedFile::query()->whereNotNull('thumb_path')->where('thumb_disk', '!=', $disk)->where('workspace_id', $workspace->id),
+                'query' => $waiting(FeedFile::query()->whereNotNull('thumb_path'), 'thumb_disk', 'thumb_path')->where('workspace_id', $workspace->id),
                 'disk' => 'thumb_disk',
                 'path' => 'thumb_path',
                 'type' => fn (FeedFile $file) => $file->thumbMime(),
@@ -319,12 +389,22 @@ class FileMover
                 ...$this->photo(),
                 'query' => User::query()
                     ->whereNotNull('avatar_path')
-                    ->whereIn('avatar_disk', $photosFrom)
-                    ->where('current_workspace_id', $workspace->id)
-                    ->whereHas('workspaces', fn ($workspaces) => $workspaces->whereKey($workspace->id)),
+                    ->where(function (Builder $photos) use ($workspace, $photosFrom, $disk, $seals) {
+                        // Those of people who have this company open: into its bucket, or encrypted where they are.
+                        $photos->where(fn (Builder $theirs) => $theirs
+                            ->whereIn('avatar_disk', $photosFrom)
+                            ->where('current_workspace_id', $workspace->id)
+                            ->whereHas('workspaces', fn ($workspaces) => $workspaces->whereKey($workspace->id))
+                            ->when($disk === null, fn (Builder $plain) => FileStore::wherePlain($plain, 'avatar_path')));
+
+                        // And whatever is in this company's bucket as it came, whoever it is of.
+                        if ($disk !== null && $seals) {
+                            $photos->orWhere(fn (Builder $here) => FileStore::wherePlain($here->where('avatar_disk', $disk), 'avatar_path'));
+                        }
+                    }),
             ],
             'logo' => [
-                'query' => Workspace::query()->whereKey($workspace->id)->whereNotNull('logo_path')->where('logo_disk', '!=', $disk),
+                'query' => $waiting(Workspace::query()->whereKey($workspace->id)->whereNotNull('logo_path'), 'logo_disk', 'logo_path'),
                 'disk' => 'logo_disk',
                 'path' => 'logo_path',
                 'type' => fn (Workspace $row) => $this->store->imageType($row->logo_disk, $row->logo_path),
@@ -365,7 +445,8 @@ class FileMover
         try {
             $type = $kind['type']($row);
             $to = $kind['to']($row, $type);
-            $this->store->transfer($fromDisk, $from, $toDisk, $to, $type);
+            // The original may be deleted one day: an encrypted copy is read back and compared, all of it.
+            $this->store->transfer($fromDisk, $from, $toDisk, $to, $type, compare: FileStore::sealed($to));
         } catch (Throwable) {
             return 'failed';
         }

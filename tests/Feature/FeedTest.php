@@ -202,7 +202,7 @@ class FeedTest extends TestCase
 
         // What the person called it is shown, and is never part of where it is kept.
         $file = FeedFile::query()->where('extension', 'pptx')->sole();
-        $this->assertMatchesRegularExpression('#^feed/'.$this->workspace->id.'/[0-9a-f-]{36}\.pptx$#', $file->path);
+        $this->assertMatchesRegularExpression('#^feed/'.$this->workspace->id.'/[0-9a-f-]{36}\.enc[0-9a-f]{40}\.pptx$#', $file->path);
         Storage::disk('local')->assertExists($file->path);
         // Chat still takes what it took, and nothing new.
         $this->assertArrayNotHasKey('pptx', config('smackchat.uploads.types'));
@@ -474,6 +474,8 @@ class FeedTest extends TestCase
 
     public function test_a_picture_is_made_smaller_before_it_is_kept_whichever_way_it_came(): void
     {
+        // What is stored is looked at here.
+        $this->storeFilesAsTheyAre();
         $photo = TestPictures::withPart(TestPictures::jpeg(95), 0xE1, TestPictures::exif(6));
         $send = function (string $contents) {
             $this->as($this->grace)->post($this->url('feed/files'), ['file' => UploadedFile::fake()->createWithContent('Offsite.jpg', $contents)], ['Accept' => 'application/json'])->assertCreated();
@@ -504,6 +506,7 @@ class FeedTest extends TestCase
 
     public function test_with_a_bucket_the_app_uploads_and_loads_pictures_itself(): void
     {
+        $this->storeFilesAsTheyAre();
         $disk = $this->bucket();
         $png = UploadedFile::fake()->image('Offsite.png', 400, 300)->getContent();
 
@@ -627,6 +630,7 @@ class FeedTest extends TestCase
     public function test_nobody_collects_files_without_posting_them_and_links_count_too(): void
     {
         config(['smackchat.feed.unsent_most' => 3]);
+        $this->storeFilesAsTheyAre();
         $this->bucket();
         $this->upload($this->grace);
         $this->upload($this->grace);

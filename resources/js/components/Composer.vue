@@ -796,7 +796,8 @@ async function uploadFile(item) {
             api,
             path: item.path,
             file: item.file,
-            direct: office.workspace?.uploads?.direct,
+            // `sealed`: straight to the bucket as well, encrypted here first.
+            direct: office.workspace?.uploads?.direct || office.workspace?.uploads?.sealed,
             job: item.job,
             signal: stop.signal,
             onProgress: (value) => { item.progress = value; },
@@ -854,8 +855,8 @@ function submit() {
 
     const text = editor.value.getText().trim();
     const document = text ? editor.value.getJSON() : emptyDocument();
-    const files = attachments.value.map(({ id, ref, name, mime, extension, size, width, height, kind, url, direct }) => (
-        { id, ref, name, mime, extension, size, width, height, kind, url, direct }
+    const files = attachments.value.map(({ id, ref, name, mime, extension, size, width, height, kind, url, direct, sealed }) => (
+        { id, ref, name, mime, extension, size, width, height, kind, url, direct, sealed }
     ));
 
     emit('send', { document, attachments: files });

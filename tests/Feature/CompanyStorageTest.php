@@ -132,6 +132,8 @@ class CompanyStorageTest extends TestCase
     /** Each request to the bucket is a wait for the person: it says whether the file is there, how big it is, and brings it. */
     public function test_a_file_is_opened_with_one_request_to_the_bucket(): void
     {
+        // The bucket answers with the file as it is here.
+        $this->storeFilesAsTheyAre();
         $disk = $this->connected();
         $this->addEverything();
         $document = EmployeeDocument::query()->sole();
@@ -560,7 +562,10 @@ class CompanyStorageTest extends TestCase
         Storage::disk($disk)->put(ltrim(parse_url($link, PHP_URL_PATH), '/'), 'x');
         $this->putJson($this->url('storage/browser-check'), ['ok' => true])->assertOk()->assertJsonPath('storage.direct', true);
         $this->assertSame([], Storage::disk($disk)->allFiles());
-        $this->getJson($this->url())->assertJsonPath('workspace.uploads.direct', true);
+        // Straight to the bucket, by an app that encrypts the file first. One that cannot sends it through this server.
+        $this->getJson($this->url())->assertJsonPath('workspace.uploads.sealed', true)->assertJsonPath('workspace.uploads.direct', false);
+        $this->storeFilesAsTheyAre();
+        $this->getJson($this->url())->assertJsonPath('workspace.uploads.sealed', false)->assertJsonPath('workspace.uploads.direct', true);
 
         $this->putJson($this->url('storage/browser-check'), ['ok' => false])->assertOk()->assertJsonPath('storage.direct', false);
     }

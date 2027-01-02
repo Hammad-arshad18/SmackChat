@@ -97,7 +97,7 @@ class WorkspaceController extends ApiController
                 'feed' => app(Feed::class)->status($workspace, $this->membership($request)),
                 'recruitment' => app(Recruitment::class)->status($workspace, $this->membership($request), $request->user()),
                 'uploads' => [
-                    'direct' => app(ChatFiles::class)->direct($workspace),
+                    ...app(ChatFiles::class)->uploads($workspace),
                     'types' => UploadRules::limits(),
                 ],
                 'calls' => [

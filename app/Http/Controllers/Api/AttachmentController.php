@@ -58,9 +58,10 @@ class AttachmentController extends ApiController
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'size' => ['required', 'integer', 'min:0'],
+            'sealed' => ['sometimes', 'boolean'],
         ]);
 
-        return response()->json($this->files->issue($channelModel, $request->user(), $data['name'], (int) $data['size']), 201);
+        return response()->json($this->files->issue($channelModel, $request->user(), $data['name'], (int) $data['size'], $request->boolean('sealed')), 201, ['Cache-Control' => 'private, no-store']);
     }
 
     /** The app says the upload is done. The file is checked before anyone can use it. */
@@ -86,7 +87,7 @@ class AttachmentController extends ApiController
     {
         [$model] = $this->attachment($request, $attachment);
 
-        return response()->json($this->files->downloadLink($model), 200, ['Cache-Control' => 'private, no-store']);
+        return response()->json($this->files->downloadLink($model, $request->boolean('sealed')), 200, ['Cache-Control' => 'private, no-store']);
     }
 
     /** The uploader, or someone who may delete other people's messages. */

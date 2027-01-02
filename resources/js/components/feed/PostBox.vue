@@ -90,7 +90,7 @@ async function upload(item) {
         // Made smaller and without the camera's notes, once: a second try sends the same file.
         item.ready ??= await prepare(item.file);
         const made = await sendFile({
-            api, path: path(), files: path(), file: item.ready.file, direct: feed.uploads.direct, job: item.job,
+            api, path: path(), files: path(), file: item.ready.file, direct: feed.uploads.direct || feed.uploads.sealed, job: item.job,
             onProgress: (percent) => { item.progress = percent; }, signal: item.controller.signal,
         });
         item.ref = made.ref;

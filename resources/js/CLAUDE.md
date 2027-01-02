@@ -10,6 +10,7 @@ Vue 3 SPA with Pinia, PrimeVue, and a TipTap composer. Laravel serves one Blade 
 - `realtime.js`: the Ably client. `bindOffice` is called by the office store; views do not subscribe on their own.
 - `e2e.js`: device key, channel keys, seal, reveal, search.
 - `time.js`: all date, duration, and money formatting. Reuse it instead of formatting inline.
+- `lib/sealed.js`: files in a company's bucket are encrypted. A file that the browser sends there itself is encrypted here first, with the key that came with the upload link (`sendFile` in `lib/uploads.js` does it), and one it loads from there is opened here with the key that came with the download link (`lib/attachments.js`, `feedFiles.js`). It is the same format as `App\Support\FileCipher`. A file that goes through this server needs none of it.
 - `lib/heic.js`: a HEIC photo of an iPhone becomes a JPEG here before it is used. A new file chooser, drop zone or paste handler passes its files through `withoutHeic` or `withoutHeicToast` first and adds `HEIC_ACCEPT` to `accept`.
 - Form fields are PrimeVue components, registered in `app.js`. A date or time is `components/DateField.vue` (`YYYY-MM-DD`, or `HH:mm` with `time`), never `type="date"`.
 - `views/ChannelView.vue` (with `components/chat/`) and `components/Composer.vue` (with `components/composer/`) are the two largest files. Read the part you need rather than the whole file.

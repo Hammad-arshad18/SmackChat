@@ -1,9 +1,11 @@
 import axios from 'axios';
+import { sealFile } from './sealed.js';
 
 /**
  * Sends one chat file. When browsers can reach the company's bucket it goes
  * straight there with a short-lived link and this server only checks it
- * afterwards; otherwise it goes through this server.
+ * afterwards; otherwise it goes through this server. A link that comes with a
+ * `key` wants the file encrypted with it first: nothing is stored as it came.
  *
  * Only the upload to R2 is tried again by itself, waiting longer each time.
  * Anything this server refuses waits for the person to press Retry.
@@ -71,7 +73,7 @@ async function put(link, file, { onProgress, signal, send, wait }) {
  * is deleted, as for `discardFile`: one that was taken back while it went through this server is
  * deleted there as soon as the server has answered.
  */
-export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause, files = '/attachments' }) {
+export async function sendFile({ api, path, file, direct, job = {}, onProgress = () => {}, signal, send = axios.put, wait = pause, files = '/attachments', seal = sealFile }) {
     const throughServer = () => {
         const form = new FormData();
         form.append('file', file);
@@ -104,14 +106,15 @@ export async function sendFile({ api, path, file, direct, job = {}, onProgress =
     if (!job.sent) {
         let link;
         try {
-            ({ data: link } = await api.post(`${path}/uploads`, { name: file.name, size: file.size }, { signal }));
+            // `sealed` says that this app can encrypt: without it the server gives no link for an encrypted file.
+            ({ data: link } = await api.post(`${path}/uploads`, { name: file.name, size: file.size, sealed: true }, { signal }));
         } catch (error) {
             // The owner disconnected or changed the bucket after this page was loaded.
             if (error?.response?.status === 409) return throughServer();
             throw error;
         }
         job.upload = link.upload;
-        await put(link, file, { onProgress, signal, send, wait });
+        await put(link, link.key ? await seal(file, link.key) : file, { onProgress, signal, send, wait });
         job.sent = link.upload;
     }
 

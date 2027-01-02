@@ -159,3 +159,45 @@ test('goes through the server when the bucket stopped taking uploads from browse
     assert.deepEqual(calls.api, ['/c/attachments/uploads', '/c/attachments']);
     assert.equal(calls.put, 0);
 });
+
+test('a link that comes with a key gets the file encrypted, and says that this app can', async () => {
+    const asked = [];
+    const sent = [];
+    const args = {
+        path: '/c/attachments',
+        file,
+        direct: true,
+        job: {},
+        api: {
+            async post(url, body) {
+                asked.push(body);
+                return url.endsWith('/uploads') ? { data: { ...link, key: 'a2V5' } } : { data: { attachment: { id: 7 } } };
+            },
+        },
+        async send(url, body) {
+            sent.push(body);
+        },
+        seal: async (plain, key) => ({ sealed: plain, key }),
+    };
+
+    assert.deepEqual(await sendFile(args), { id: 7 });
+    assert.deepEqual(asked[0], { name: 'plan.pdf', size: 10, sealed: true });
+    // What goes to the bucket is never the file as it is.
+    assert.deepEqual(sent, [{ sealed: file, key: 'a2V5' }]);
+});
+
+test('a link without a key sends the file as it is', async () => {
+    const { calls, args } = setup();
+    const sent = [];
+    const send = args.send;
+    args.send = async (url, body, options) => {
+        sent.push(body);
+        return send(url, body, options);
+    };
+    args.seal = async () => assert.fail('Nothing to encrypt with.');
+
+    await sendFile(args);
+    assert.deepEqual(sent, [file]);
+    assert.equal(calls.put, 1);
+});
+

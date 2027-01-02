@@ -19,6 +19,13 @@ SmackChat is Laravel 12 + Vue 3 + PrimeVue office chat: channels, DMs, threads, 
 - One company's files never go into another company's bucket, or into the server's own (`R2_*`): that one is for backups, which hold what is still on this server, and for chat files and photos from before.
 - Delete with `erase` (row stays when it fails) or `eraseOrRemember` (row is gone already). Never drop a row and hope: the original of a moved file is deleted along with it, and only there.
 - The keys of a bucket are the owner's secrets. Never return, log or audit them, and never log a raw S3 error. The address is built from the account ID, never taken as typed.
+- A file is stored encrypted, and only `FileStore` with `FileCipher` does that. A name for a new file comes from `FileStore::newPath`, never made by hand: the name is what says that the file is encrypted and which key it has. A copy inside a bucket gets its name from `copyPath`. `plainPath` is only for a file that tries a bucket.
+- Never put the key of a file, or the server's secret for files, in a row, a log, the audit log, a notice or a URL. The key of one file goes only to someone who may read that file, in the answer that brings its link, and never to an app that did not ask for it with `sealed`.
+- Do not believe what an app put in the bucket: a direct upload is taken only when it opens with the key it was given and is the file that was announced. Never take a file that was sent as it is to a name that says it is encrypted.
+- Pass on only what was checked. A file that was changed or cut short ends there: do not fall back to giving it as it is stored.
+- Never change the format of version 1 in place. `FileCipher` and `lib/sealed.js` change together, with a new version byte, and the sample bytes in both tests stay.
+- Never delete an original of a company's file because its encrypted copy was made. That is `smackchat:delete-old-copies`, or `smackchat:encrypt-files --delete-originals`, which whoever runs the server starts.
+- Do not call files end to end encrypted: this server opens them.
 
 ## Auth and workspace
 

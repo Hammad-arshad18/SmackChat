@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\DirectUploads;
 use App\Services\FileStore;
 use App\Services\Pictures;
+use App\Support\FileCipher;
 use App\Support\UploadRules;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -42,10 +43,26 @@ class FeedFiles
         return (bool) $this->store->activeBucket($workspace)?->direct;
     }
 
-    /** @return array{upload: string, method: string, url: string, headers: array<string, string>, expires_at: string} */
-    public function issue(Workspace $workspace, User $user, string $name, int $size): array
+    /**
+     * What `uploads` of the feed says of it. `direct`: as they are. `sealed`: only by an app that
+     * encrypts them first.
+     *
+     * @return array{direct: bool, sealed: bool}
+     */
+    public function uploads(Workspace $workspace): array
     {
-        abort_unless($this->direct($workspace), 409, 'Direct uploads are not set up for this workspace.');
+        $direct = $this->direct($workspace);
+
+        return ['direct' => $direct && ! FileCipher::on(), 'sealed' => $direct && FileCipher::on()];
+    }
+
+    /**
+     * @param  bool  $seals  the app encrypts the file itself, with the `key` in the answer
+     * @return array{upload: string, method: string, url: string, headers: array<string, string>, expires_at: string, key?: string}
+     */
+    public function issue(Workspace $workspace, User $user, string $name, int $size, bool $seals = false): array
+    {
+        abort_unless($this->direct($workspace) && ($seals || ! FileCipher::on()), 409, 'Direct uploads are not set up for this workspace.');
 
         $extension = UploadRules::accept($name, $size, UploadRules::FEED);
         $this->roomFor($workspace, $user);
@@ -70,8 +87,10 @@ class FeedFiles
             'upload' => $upload->ref(),
             'method' => 'PUT',
             'url' => $link,
-            'headers' => ['Content-Type' => $type],
+            'headers' => ['Content-Type' => FileStore::sealed($path) ? FileCipher::STORED_AS : $type],
             'expires_at' => $expires->toIso8601String(),
+            // What the app encrypts the file with before it sends it. Whoever has the file has this anyway.
+            ...(FileStore::sealed($path) ? ['key' => $this->store->keyFor($path)] : []),
         ];
     }
 
@@ -165,13 +184,15 @@ class FeedFiles
      * A link to load a file straight from the company's bucket, or nulls when it has to come through
      * this server. Making one asks nobody: a page of pictures is one request here.
      *
-     * @return array{url: string|null, expires_at: string|null}
+     * @param  bool  $opens  the app can open an encrypted file itself, with the `key` in the answer
+     * @return array{url: string|null, expires_at: string|null, key?: string, type?: string}
      */
-    public function link(FeedFile $file, bool $small): array
+    public function link(FeedFile $file, bool $small, bool $opens = false): array
     {
         [$disk, $path, $type] = $this->place($file, $small);
+        $sealed = FileStore::sealed($path);
 
-        if (! $this->store->direct($disk)) {
+        if (! $this->store->direct($disk) || ($sealed && ! $opens)) {
             return ['url' => null, 'expires_at' => null];
         }
 
@@ -185,6 +206,8 @@ class FeedFiles
                 'ResponseCacheControl' => self::CACHED,
             ]),
             'expires_at' => $expires->toIso8601String(),
+            // The link gives the file as it is stored. Only someone who may read it gets here.
+            ...($sealed ? ['key' => $this->store->keyFor($path), 'type' => $type] : []),
         ];
     }
 
@@ -205,10 +228,18 @@ class FeedFiles
         ], $this->disposition($file));
     }
 
-    /** Whether the app can load the file itself. */
-    public function reachable(FeedFile $file): bool
+    /**
+     * Whether the app can load the file itself. `direct`: with a link alone, the file and its small
+     * copy both. `sealed`: with links, of which at least one gives an encrypted file and its key.
+     *
+     * @return array{direct: bool, sealed: bool}
+     */
+    public function reachable(FeedFile $file): array
     {
-        return $this->store->direct($file->disk);
+        $direct = $this->store->direct($file->disk) && (! $file->thumb_path || $this->store->direct($file->thumb_disk));
+        $sealed = FileStore::sealed($file->path) || ($file->thumb_path && FileStore::sealed($file->thumb_path));
+
+        return ['direct' => $direct && ! $sealed, 'sealed' => $direct && $sealed];
     }
 
     /**
@@ -323,7 +354,8 @@ class FeedFiles
 
     private function admit(FeedUpload $upload): FeedFile
     {
-        $path = FileStore::newPath(FeedFile::folder($upload->workspace_id), $upload->extension);
+        // With the key of what was uploaded: the bucket makes the copy itself.
+        $path = FileStore::copyPath(FeedFile::folder($upload->workspace_id), $upload->path, $upload->extension);
 
         return $this->uploads->settle($upload->disk, $upload->path, $path, $upload->size, $upload->extension, UploadRules::FEED, fn (int $size, string $head) => DB::transaction(function () use ($upload, $path, $size, $head) {
             $file = $this->record($upload->workspace_id, $upload->user_id, $upload->disk, $path, $upload->original_name, $upload->extension, $size, $head);

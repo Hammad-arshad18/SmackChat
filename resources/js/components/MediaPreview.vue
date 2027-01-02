@@ -117,7 +117,7 @@ async function loadCurrent() {
 
 async function loadAttachment(item) {
     const id = item.id || attachmentIdFromUrl(item.url) || attachmentRefFromUrl(item.url);
-    const url = id ? await fetchAttachmentBlobUrl(id, item.ref || attachmentRefFromUrl(item.url), item.direct) : null;
+    const url = id ? await fetchAttachmentBlobUrl(id, item.ref || attachmentRefFromUrl(item.url), item.direct || item.sealed) : null;
 
     return { url: url || '', blob: url ? cachedAttachmentBlob(id) : null };
 }

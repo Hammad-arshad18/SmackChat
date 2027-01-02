@@ -5,16 +5,21 @@ namespace App\Services;
 use App\Models\StaleFile;
 use App\Models\StorageBucket;
 use App\Models\Workspace;
+use App\Support\DamagedFile;
+use App\Support\FileCipher;
 use App\Support\UploadRules;
 use Aws\Exception\AwsException;
 use Closure;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -28,6 +33,10 @@ use Throwable;
  *   `bucket:{id}`  a company's own bucket (StorageBucket)
  *   `local`        this server, storage/app/private
  *   `r2`           this server's own bucket: backups, and chat files and photos from before companies had theirs
+ *
+ * A file is encrypted before it is stored and opened when it is read (FileCipher). Its name says
+ * whether it is, so a file from before is still read as it is. Everything here takes and gives
+ * the file as people know it: its size, its first bytes and its contents are those of the opened file.
  */
 class FileStore
 {
@@ -80,10 +89,54 @@ class FileStore
             ->every(fn (string $name) => filled(config('filesystems.disks.'.self::SHARED.'.'.$name)));
     }
 
-    /** A name of its own for every file. What the person called it is never part of it. */
+    /** A name of its own for every file. What the person called it is never part of it. It says that the file is encrypted. */
     public static function newPath(string $folder, string $extension): string
     {
+        return $folder.'/'.Str::uuid()->toString().'.'.(FileCipher::on() ? FileCipher::newSeal().'.' : '').$extension;
+    }
+
+    /** A name for something that is stored as it is: a file that only tries a bucket. */
+    public static function plainPath(string $folder, string $extension): string
+    {
         return $folder.'/'.Str::uuid()->toString().'.'.$extension;
+    }
+
+    /**
+     * A name for a copy of a file on the same disk. It has the key of the original, so the bucket
+     * can make the copy itself. Of a file from before, which has no key, the copy gets one of its
+     * own: `duplicate` then brings it through this server, and the copy is encrypted.
+     */
+    public static function copyPath(string $folder, string $of, string $extension): string
+    {
+        $seal = FileCipher::sealOf($of);
+
+        return $seal === null ? self::newPath($folder, $extension) : $folder.'/'.Str::uuid()->toString().'.'.$seal.'.'.$extension;
+    }
+
+    public static function sealed(string $path): bool
+    {
+        return FileCipher::sealOf($path) !== null;
+    }
+
+    /**
+     * Rows whose file is not encrypted.
+     *
+     * @param  Builder<Model>  $query
+     */
+    public static function wherePlain(Builder $query, string $column): Builder
+    {
+        return $query->where($column, 'not like', FileCipher::NAME_LIKE);
+    }
+
+    /**
+     * The key of a file, for an app that loads it from the bucket itself and may read it: base64, or
+     * null for a file that is stored as it is. Never for anyone who could not open the file here.
+     */
+    public function keyFor(string $path): ?string
+    {
+        $key = FileCipher::keyFor($path);
+
+        return $key === null ? null : base64_encode($key);
     }
 
     /**
@@ -96,7 +149,10 @@ class FileStore
      */
     public function keep(string $disk, string $path, UploadedFile $file, string $type, Closure $record): mixed
     {
-        $stored = $this->remote(fn () => $this->disk($disk)->putFileAs(dirname($path), $file, basename($path), ['ContentType' => $type]));
+        self::mustBeSealed($path);
+        $stored = $this->remote(fn () => ($key = FileCipher::keyFor($path)) === null
+            ? $this->disk($disk)->putFileAs(dirname($path), $file, basename($path), ['ContentType' => $type])
+            : $this->write($this->disk($disk), $path, $this->encrypted(fopen($file->getRealPath(), 'rb'), $key), FileCipher::STORED_AS));
         abort_if($stored === false, 503, 'That file could not be stored. Try again in a moment.');
 
         try {
@@ -115,7 +171,16 @@ class FileStore
 
     public function size(string $disk, string $path): int
     {
-        return $this->remote(fn () => $this->disk($disk)->size($path));
+        return $this->remote(function () use ($disk, $path) {
+            $stored = $this->disk($disk)->size($path);
+
+            try {
+                return self::sealed($path) ? FileCipher::plainSize($stored) : $stored;
+            } catch (DamagedFile) {
+                // Not a size any file has: whoever compares it finds that it is not the file it should be.
+                return -1;
+            }
+        });
     }
 
     /** The first bytes: enough to tell what a file is. */
@@ -125,7 +190,12 @@ class FileStore
             $stream = $this->disk($disk)->readStream($path);
 
             try {
-                return (string) stream_get_contents($stream, UploadRules::HEAD_BYTES);
+                return ($key = FileCipher::keyFor($path)) === null
+                    ? (string) stream_get_contents($stream, UploadRules::HEAD_BYTES)
+                    : FileCipher::open($stream, $key, UploadRules::HEAD_BYTES);
+            } catch (DamagedFile) {
+                // An app put something there that is not the encrypted file: it is no kind of file at all.
+                return '';
             } finally {
                 fclose($stream);
             }
@@ -141,7 +211,9 @@ class FileStore
         }
 
         try {
-            return (string) stream_get_contents($file[0]);
+            return ($key = FileCipher::keyFor($path)) === null
+                ? (string) stream_get_contents($file[0])
+                : $this->remote(fn () => FileCipher::open($file[0], $key));
         } finally {
             fclose($file[0]);
         }
@@ -151,28 +223,60 @@ class FileStore
     public function replace(string $disk, string $path, string $contents, string $type): void
     {
         $this->remote(function () use ($disk, $path, $contents, $type) {
-            if ($this->disk($disk)->put($path, $contents, ['ContentType' => $type]) === false) {
+            $key = FileCipher::keyFor($path);
+            $stored = $key === null
+                ? $this->disk($disk)->put($path, $contents, ['ContentType' => $type])
+                : $this->disk($disk)->put($path, FileCipher::seal($contents, $key), ['ContentType' => FileCipher::STORED_AS]);
+
+            if ($stored === false) {
                 throw new RuntimeException('The file could not be written.');
             }
         });
     }
 
-    /** Within one disk. R2 does this itself, without the file passing through here. */
+    /**
+     * Within one disk. R2 does this itself, without the file passing through here, when the copy
+     * has the key of the original (`copyPath`).
+     */
     public function duplicate(string $disk, string $from, string $to): void
     {
+        if (FileCipher::sealOf($from) !== FileCipher::sealOf($to)) {
+            $this->transfer($disk, $from, $disk, $to, FileCipher::STORED_AS);
+
+            return;
+        }
+
         $this->remote(fn () => $this->disk($disk)->copy($from, $to));
     }
 
-    /** Copies a file to another disk and checks the copy. When this returns, the copy is complete. */
-    public function transfer(string $fromDisk, string $from, string $toDisk, string $to, string $type): void
+    /**
+     * Copies a file to another place and checks the copy. When this returns, the copy is complete.
+     * A file that is not encrypted becomes so on the way, when the name of the copy says it is.
+     *
+     * @param  bool  $compare  also read the copy back and compare all of it: for an original that will be deleted
+     */
+    public function transfer(string $fromDisk, string $from, string $toDisk, string $to, string $type, bool $compare = false): void
     {
+        self::mustBeSealed($to);
         try {
-            $complete = $this->remote(function () use ($fromDisk, $from, $toDisk, $to, $type) {
+            $complete = $this->remote(function () use ($fromDisk, $from, $toDisk, $to, $type, $compare) {
                 $source = $this->disk($fromDisk);
                 $target = $this->disk($toDisk);
-                $this->write($target, $to, $source->readStream($from), $type);
 
-                return $source->size($from) === $target->size($to);
+                if (FileCipher::sealOf($from) === FileCipher::sealOf($to)) {
+                    // As it is stored: both have the same key, or neither has one.
+                    $this->write($target, $to, $source->readStream($from), self::sealed($to) ? FileCipher::STORED_AS : $type);
+
+                    return $source->size($from) === $target->size($to) && (! $compare || $this->hash($fromDisk, $from) === $this->hash($toDisk, $to));
+                }
+
+                $opened = $this->opened($source->readStream($from), FileCipher::keyFor($from));
+                $size = fstat($opened)['size'];
+                $hash = $compare ? $this->hashOf($opened) : null;
+                $key = FileCipher::keyFor($to);
+                $this->write($target, $to, $key === null ? $opened : $this->encrypted($opened, $key), $key === null ? $type : FileCipher::STORED_AS);
+
+                return $this->size($toDisk, $to) === $size && (! $compare || $this->hash($toDisk, $to) === $hash);
             });
             abort_unless($complete, 503, 'The copy is not complete.');
         } catch (Throwable $exception) {
@@ -194,10 +298,25 @@ class FileStore
         $file = $this->gone($disk) ? null : $this->remote(fn () => $this->open($disk, $path));
         abort_unless($file, 404);
         [$stream, $size] = $file;
+        $key = $this->remote(fn () => FileCipher::keyFor($path));
+        $size = $key === null ? $size : $this->remote(fn () => FileCipher::plainSize($size));
 
-        return new StreamedResponse(function () use ($stream) {
-            fpassthru($stream);
-            fclose($stream);
+        return new StreamedResponse(function () use ($stream, $key, $path) {
+            try {
+                if ($key === null) {
+                    fpassthru($stream);
+                } else {
+                    FileCipher::decrypt($stream, $key, function (string $piece) {
+                        echo $piece;
+                        flush();
+                    });
+                }
+            } catch (Throwable $exception) {
+                // The answer has begun: it ends short, which the app takes as a failed download.
+                $this->note($exception, $path);
+            } finally {
+                fclose($stream);
+            }
         }, 200, [
             'X-Content-Type-Options' => 'nosniff',
             'Content-Length' => (string) $size,
@@ -244,7 +363,7 @@ class FileStore
     {
         $extension = pathinfo($path, PATHINFO_EXTENSION);
 
-        return $disk !== self::LOCAL && in_array($extension, self::IMAGE_TYPES, true) ? UploadRules::mime($extension) : null;
+        return ($disk !== self::LOCAL || self::sealed($path)) && in_array($extension, self::IMAGE_TYPES, true) ? UploadRules::mime($extension) : null;
     }
 
     /** From what the picture is, never from the name it came with. */
@@ -260,15 +379,28 @@ class FileStore
         return collect(self::IMAGE_TYPES)->first(fn (string $known) => UploadRules::mime($known) === $type, 'bin');
     }
 
-    /** A link an app can upload one file to. */
+    /**
+     * A link an app can upload one file to. To a name that says the file is encrypted, the app
+     * encrypts it first, with `keyFor`, and sends it as `FileCipher::STORED_AS`.
+     */
     public function uploadLink(string $disk, string $path, DateTimeInterface $expires, string $type): string
     {
+        $type = self::sealed($path) ? FileCipher::STORED_AS : $type;
+
         return $this->remote(fn () => $this->disk($disk)->temporaryUploadUrl($path, $expires, ['ContentType' => $type]))['url'];
     }
 
-    /** @param  array<string, string>  $options */
+    /**
+     * What comes from the link of an encrypted file is the file as it is stored: the app opens it with `keyFor`.
+     *
+     * @param  array<string, string>  $options
+     */
     public function downloadLink(string $disk, string $path, DateTimeInterface $expires, array $options = []): string
     {
+        if (self::sealed($path)) {
+            $options = [...$options, 'ResponseContentType' => FileCipher::STORED_AS, 'ResponseContentDisposition' => 'attachment'];
+        }
+
         return $this->remote(fn () => $this->disk($disk)->temporaryUrl($path, $expires, $options));
     }
 
@@ -409,8 +541,109 @@ class FileStore
         return [$file['Body']->detach(), (int) $file['ContentLength']];
     }
 
+    /**
+     * While files are encrypted, no new file is stored as it is: a name that was made by hand, and
+     * so has no key, is a mistake in the code and stops here, before anything is written.
+     */
+    private static function mustBeSealed(string $path): void
+    {
+        if (FileCipher::on() && ! self::sealed($path)) {
+            throw new LogicException('A new file needs a name from FileStore::newPath: this one would be stored without being encrypted.');
+        }
+    }
+
+    /**
+     * What is left of a file, encrypted, to be read from the start.
+     *
+     * @param  resource|false|null  $plain  closed here
+     * @return resource
+     */
+    private function encrypted($plain, string $key)
+    {
+        if (! is_resource($plain)) {
+            throw new RuntimeException('The file could not be read.');
+        }
+
+        $sealed = self::scratch();
+
+        try {
+            FileCipher::encrypt($plain, $sealed, $key);
+            rewind($sealed);
+
+            return $sealed;
+        } catch (Throwable $exception) {
+            fclose($sealed);
+
+            throw $exception;
+        } finally {
+            fclose($plain);
+        }
+    }
+
+    /**
+     * A stored file as people know it, to be read from the start.
+     *
+     * @param  resource|null  $stored  closed here
+     * @return resource
+     */
+    private function opened($stored, ?string $key)
+    {
+        if (! is_resource($stored)) {
+            throw new RuntimeException('The file could not be read.');
+        }
+
+        $plain = self::scratch();
+
+        try {
+            $key === null
+                ? stream_copy_to_stream($stored, $plain)
+                : FileCipher::decrypt($stored, $key, fn (string $piece) => fwrite($plain, $piece) === strlen($piece) ?: throw new RuntimeException('The file could not be written.'));
+            rewind($plain);
+
+            return $plain;
+        } catch (Throwable $exception) {
+            fclose($plain);
+
+            throw $exception;
+        } finally {
+            fclose($stored);
+        }
+    }
+
+    /** What the opened file comes to, to compare a copy with its original. */
+    private function hash(string $disk, string $path): string
+    {
+        $opened = $this->opened($this->disk($disk)->readStream($path), FileCipher::keyFor($path));
+
+        try {
+            return $this->hashOf($opened);
+        } finally {
+            fclose($opened);
+        }
+    }
+
+    /** @param  resource  $stream  left at its start */
+    private function hashOf($stream): string
+    {
+        $hash = hash_init('sha256');
+        hash_update_stream($hash, $stream);
+        rewind($stream);
+
+        return hash_final($hash);
+    }
+
+    /**
+     * In memory while it is small, in a temporary file beyond that.
+     *
+     * @return resource
+     */
+    private static function scratch()
+    {
+        return fopen('php://temp/maxmemory:'.(4 * 1024 * 1024), 'w+b');
+    }
+
     /** @param  resource|null  $stream */
-    private function write(FilesystemAdapter $disk, string $path, $stream, string $type): void
+    private function write(FilesystemAdapter $disk, string $path, $stream, string $type): bool
     {
         if (! is_resource($stream)) {
             throw new RuntimeException('The file could not be read.');
@@ -425,6 +658,8 @@ class FileStore
                 fclose($stream);
             }
         }
+
+        return true;
     }
 
     private function disk(string $name): FilesystemAdapter

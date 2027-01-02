@@ -36,6 +36,7 @@ class AttachmentStorageTest extends TestCase
     {
         parent::setUp();
 
+        $this->storeFilesAsTheyAre();
         $this->owner = User::factory()->create();
         $workspace = app(WorkspaceProvisioner::class)->create($this->owner, 'Northwind Studio', 'Asia/Dubai');
         $this->slug = $workspace->slug;

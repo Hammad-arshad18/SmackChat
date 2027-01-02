@@ -8,6 +8,7 @@ use App\Services\AuditLogger;
 use App\Services\BucketCheck;
 use App\Services\FileMover;
 use App\Services\FileStore;
+use App\Support\FileCipher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -99,7 +100,7 @@ class StorageSettingsController extends ApiController
     {
         $this->requireOwner($request);
         $bucket = $this->connected($this->workspace($request));
-        $path = FileStore::newPath(BucketCheck::FOLDER, 'pdf');
+        $path = FileStore::plainPath(BucketCheck::FOLDER, 'pdf');
         $expires = now()->addMinutes(5);
         Cache::put($this->checkKey($bucket), $path, $expires);
 
@@ -151,7 +152,10 @@ class StorageSettingsController extends ApiController
                 'bucket' => $bucket?->bucket,
                 'key' => $bucket?->maskedKey(),
                 'direct' => (bool) $bucket?->direct,
-                'files' => $bucket ? $this->mover->held($bucket) : 0,
+                // New files are encrypted before they are stored, and older ones as they are gone through.
+                'encrypted' => FileCipher::on(),
+                // The ones that are as they should be: in the bucket, and encrypted when files are.
+                'files' => $bucket ? max(0, $this->mover->held($bucket) - $this->mover->waitingInPlace($workspace)) : 0,
                 'waiting' => $waiting,
                 'waiting_total' => array_sum($waiting),
                 // Of the last round: files that are not where they should be, and ones that did not copy.

@@ -1,4 +1,5 @@
 import api from '@/api';
+import { openSealed } from '@/lib/sealed';
 import { useUiStore } from '@/stores/ui';
 
 /**
@@ -6,7 +7,8 @@ import { useUiStore } from '@/stores/ui';
  *
  * From a bucket that browsers can reach, a picture is fetched with a short-lived link and kept
  * (in memory, and in CacheStorage for the next visit), so a page of pictures is one request to
- * this server. The page's policy does not let an <img> point at the bucket, so it is always a blob.
+ * this server. What is in the bucket is encrypted: such a link comes with the key, and the file is
+ * opened here. The page's policy does not let an <img> point at the bucket, so it is always a blob.
  * Otherwise a picture is an ordinary address of this server, which the browser keeps by itself.
  */
 // Not `smack-…`: the service worker clears those when it is updated.
@@ -75,22 +77,25 @@ const live = (link) => Boolean(link?.url) && (!link.expires_at || Date.parse(lin
 async function fromBucket(slug, file, small) {
     let link = small ? file.thumb : null;
     if (!live(link)) {
-        ({ data: link } = await api.get(`${base(slug, file)}/link`, { params: small ? { size: 'thumb' } : {} }));
+        ({ data: link } = await api.get(`${base(slug, file)}/link`, { params: { sealed: 1, ...(small ? { size: 'thumb' } : {}) } }));
     }
     if (!link?.url) return null;
 
     const answer = await fetch(link.url, { credentials: 'omit' });
     if (!answer.ok) throw new Error('The bucket did not give the file.');
 
-    return answer.blob();
+    return link.key ? openSealed(await answer.blob(), link.key, link.type) : answer.blob();
 }
+
+/** The app can load it from the bucket itself, as it is or encrypted. */
+const reachable = (file) => file.direct || file.sealed;
 
 /**
  * Where an <img> gets the small copy of a picture. Null when it could not be loaded from the bucket:
  * the caller then shows `streamUrl`, which always works.
  */
 export function pictureUrl(slug, file) {
-    if (!file.direct) return Promise.resolve(streamUrl(slug, file, true));
+    if (!reachable(file)) return Promise.resolve(streamUrl(slug, file, true));
     if (urls.has(file.ref)) return Promise.resolve(urls.get(file.ref));
     if (loading.has(file.ref)) return loading.get(file.ref);
 
@@ -112,7 +117,7 @@ export function pictureUrl(slug, file) {
 /** The whole file, to look at or to download: `{ url, blob }`. Whoever asked gives the address back. */
 async function whole(slug, file) {
     let blob = null;
-    if (file.direct) blob = await fromBucket(slug, file, false).catch(() => null);
+    if (reachable(file)) blob = await fromBucket(slug, file, false).catch(() => null);
     if (!blob) ({ data: blob } = await api.get(base(slug, file), { responseType: 'blob', headers: { Accept: '*/*' } }));
 
     return { url: URL.createObjectURL(blob), blob };
