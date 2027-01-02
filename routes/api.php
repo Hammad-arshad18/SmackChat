@@ -226,6 +226,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/leave/settings', [LeaveSettingsController::class, 'index']);
         Route::post('/leave/types', [LeaveSettingsController::class, 'store'])->middleware('throttle:presence');
         Route::put('/leave/types/{type}', [LeaveSettingsController::class, 'update'])->whereNumber('type')->middleware('throttle:presence');
+        Route::delete('/leave/types/{type}', [LeaveSettingsController::class, 'destroy'])->whereNumber('type')->middleware('throttle:presence');
         Route::put('/leave/approver', [LeaveSettingsController::class, 'updateApprover'])->middleware('throttle:presence');
         Route::put('/members/{user}/leave-approver', [LeaveSettingsController::class, 'updateMemberApprover'])->whereNumber('user')->middleware('throttle:presence');
         Route::put('/members/{user}/leave-quotas/{type}', [LeaveSettingsController::class, 'updateQuota'])->whereNumber(['user', 'type'])->middleware('throttle:presence');

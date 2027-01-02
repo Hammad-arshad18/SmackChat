@@ -286,6 +286,8 @@ Attendance machines (`MachineAttendance`, set in Settings → Attendance):
 
 Types and quotas are set in Settings → Leave (`LeaveSettingsController`); asking and deciding are on the Leave page (`LeaveController`). `LeaveService` owns the changes.
 
+- A type is deleted (`DELETE /leave/types/{type}`, `LeaveService::deleteType`) only while nobody ever asked for it; any request, a withdrawn one too, makes it a 409. Then it can be turned off, which keeps its history. `types[].requests` says how many there are. Deleting also takes it out of Payroll's `leave_payout_types`.
+
 - Amounts are stored as whole half days (`units`, 2 = a day). The API speaks days.
 - A type counts `working` days (weekends and holidays inside a request are free) or `calendar` days. Quota null is no limit; 0 is leave that is always unpaid.
 - The leave year is the calendar year. Balances are worked out on read by `LeaveLedger` from `leave_quotas` and `leave_days`; nothing is stored and nothing rolls over on 1 January. `leave_quotas` holds what applies from a year on, for everyone (`scope_key` 0) or one person, so a change this year leaves earlier years alone.

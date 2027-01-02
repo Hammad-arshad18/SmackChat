@@ -30,7 +30,7 @@ class LeaveSettingsController extends ApiController
         $this->requirePermission($request, Permissions::LEAVE_MANAGE);
         $workspace = $this->workspace($request)->fresh();
         $year = $this->balances->year($workspace);
-        $types = $workspace->leaveTypes()->with('quotas')->orderBy('name')->get();
+        $types = $workspace->leaveTypes()->with('quotas')->withCount('requests')->orderBy('name')->get();
         $members = $this->leave->members($workspace);
 
         return response()->json([
@@ -43,6 +43,8 @@ class LeaveSettingsController extends ApiController
                     'id' => $type->id,
                     'name' => $type->name,
                     'active' => $type->active,
+                    // With any, it can only be turned off.
+                    'requests' => $type->requests_count,
                     'counting' => $type->counting,
                     'first_year' => $type->first_year,
                     'quota_days' => $quota?->units === null ? null : $quota->units / 2,
@@ -93,6 +95,16 @@ class LeaveSettingsController extends ApiController
         ]);
         $this->setQuota($type, 0, LeaveQuota::DAYS, $data['quota_days'], $data['carry_days']);
         $this->changed($request, 'leave.type_changed', $data, $type);
+
+        return $this->index($request);
+    }
+
+    /** Only a type nobody ever asked for: the others are turned off. */
+    public function destroy(Request $request, string $workspace, LeaveType $type)
+    {
+        $this->requirePermission($request, Permissions::LEAVE_MANAGE);
+        $this->leave->deleteType($this->ownType($request, $type), $type);
+        $this->changed($request, 'leave.type_deleted', ['name' => $type->name], $type);
 
         return $this->index($request);
     }
