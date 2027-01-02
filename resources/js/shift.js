@@ -101,7 +101,7 @@ export function useShift() {
                     life: 4000,
                 });
             } else if (action === 'check_in') {
-                toast.add({ severity: 'success', summary: 'Checked in', life: 2400 });
+                toast.add({ severity: 'success', summary: 'Checked in', life: 2400, confetti: true });
             }
         } catch (error) {
             toast.add({ severity: 'warn', summary: 'Attendance', detail: errorText(error), life: 4000 });

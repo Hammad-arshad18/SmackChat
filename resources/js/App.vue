@@ -15,6 +15,6 @@ const ui = useUiStore();
     </MotionConfig>
     <MediaPreview />
     <CallDock />
-    <Toaster position="top" :offset="16" :theme="toastTheme" queue :max-queue="3" :haptics="false" :timer="false" />
+    <Toaster position="top" :offset="16" :theme="toastTheme" queue :max-queue="3" :haptics="false" />
     <ConfirmDialog />
 </template>

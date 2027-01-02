@@ -72,7 +72,7 @@ White sheets that float on a softly lit ground, one accent, which is evergreen u
 
 **Type and size:** 13.5px text, 14.5px messages, 15.5px titles of cards, 17px dialogs, 21px the top bar, 23px the name of a record, 26px a figure, 52px the clock of the shift, 12px table heads and second lines, 11px only in a mark. Large type is set tighter. No capitals. Controls 34px (small 28px). Corners grow with what they are of: 7px inside a control, 10px a control, 16px a card, 22px a sheet. Faces are soft squares.
 
-**The pop-up** is dynaura (`toast.js`, `toast.css`). Its script wants to grow and shrink the island by width and height, which jerks while a model is at work. `toast.css` holds it at the size of what it says and moves it by `transform` and `opacity` alone: keep it so, also after an update of the package, and check that its size stays the same while it is open.
+**The pop-up** is dynaura (`toast.js`, `toast.css`), used as its makers meant it: it opens as a pill, springs open and closes by itself. Give it colours through its `theme` and a typeface through `--dynaura-font`, and nothing else. CSS that sets a size, a `transition` or an `animation` on a part of it makes it stand still, as it once did.
 
 **The viewer** (`MediaPreview.vue`, `components/viewer/`): documents follow the theme and have `ViewerTools`; pictures and videos of a chat or the feed are dark. A new kind of file gets a view of its own there, and its tools only when `handled` says so.
 

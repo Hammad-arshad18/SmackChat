@@ -130,6 +130,7 @@ async function punch(action) {
             summary: { check_in: 'Checked in', check_out: 'Checked out', break_in: 'On a break', break_out: 'Back to work' }[action],
             detail: action === 'check_out' ? `${result.day.work_label} of work is in Timesheets.` : '',
             life: 2800,
+            confetti: action === 'check_in',
         });
     } catch (error) {
         toast.add({ severity: 'warn', summary: 'Attendance', detail: errorText(error), life: 3500 });

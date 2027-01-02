@@ -10,7 +10,7 @@ const kinds = {
     contrast: 'info',
 };
 
-/** Names from tokens.css, so it follows the theme by itself. How it stands and moves is in toast.css. */
+/** Names from tokens.css, so it follows the theme by itself. How it stands and moves is dynaura's own: see toast.css. */
 export const toastTheme = {
     background: 'var(--pine)',
     foreground: 'var(--pine-ink)',
@@ -37,12 +37,13 @@ function avatarOf(person) {
     };
 }
 
-function show(kind, { id, title, description, duration, avatar, button, progress, onClick }) {
+function show(kind, { id, title, description, duration, confetti, avatar, button, progress, onClick }) {
     return dynaura[kind]({
         id,
         title,
         description,
         duration,
+        confetti: Boolean(confetti),
         avatar,
         button,
         progress,
@@ -51,12 +52,12 @@ function show(kind, { id, title, description, duration, avatar, button, progress
 }
 
 /**
- * The call shape the rest of the app already uses, plus a face, a progress bar and an action.
- * Mounted once in App.vue. `confetti` is still sent by some and does nothing.
+ * The call shape the rest of the app already uses, plus a face, a progress bar, confetti and an action.
+ * Mounted once in App.vue.
  */
 export function useToast() {
     return {
-        add({ severity = 'info', summary = '', detail = '', life, person = null, avatar = null, button, id, onClick } = {}) {
+        add({ severity = 'info', summary = '', detail = '', life, confetti = false, person = null, avatar = null, button, id, onClick } = {}) {
             const kind = kinds[severity] || 'info';
             const title = summary || detail || 'Notice';
 
@@ -65,6 +66,7 @@ export function useToast() {
                 title,
                 description: summary && detail ? detail : undefined,
                 duration: life ?? 4000,
+                confetti,
                 avatar: avatar || avatarOf(person),
                 button,
                 onClick,
